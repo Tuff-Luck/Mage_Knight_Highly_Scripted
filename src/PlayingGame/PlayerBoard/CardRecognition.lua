@@ -296,9 +296,11 @@ local function resourceCardsApplyFameRep(seat)
     if player==nil or player.seatPos~=seat then return end
     local base=scan~=nil and scan.fameRepBase or nil
     local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    local conditionalFame,conditionalRep=0,0
+    if site~=nil and base==nil then conditionalFame,conditionalRep=combatConfig.startingCardConditionalFameRep() end
     resourceFameRepApply(gStates.turnNumber,
-        (base~=nil and base.fame or 0)+combatDefeatFameRep.fame+(site~=nil and (site.fame or 0) or 0),
-        (base~=nil and base.rep or 0)+combatDefeatFameRep.rep+(site~=nil and (site.rep or 0) or 0))
+        (base~=nil and base.fame or conditionalFame)+combatDefeatFameRep.fame+(site~=nil and (site.fame or 0) or 0),
+        (base~=nil and base.rep or conditionalRep)+combatDefeatFameRep.rep+(site~=nil and (site.rep or 0) or 0))
 end
 -- The calculator runs only while the Resource Tracker details are open and an enemy is in play.
 local combatCalcOn=false
@@ -3512,8 +3514,11 @@ function resourceCardsResetZigguratEncounter(seat)
     local scan=resourceCardScanBySeat[seat]
     local base=scan~=nil and scan.fameRepBase or nil
     if site~=nil and base~=nil then
-        site.fame=(site.fame or 0)+(base.fame or 0)
-        site.rep=(site.rep or 0)+(base.rep or 0)
+        -- Conditional starting-card rewards already persist in the true
+        -- turn history and are included again by every future scan.
+        local conditionalFame,conditionalRep=combatConfig.startingCardConditionalFameRep()
+        site.fame=(site.fame or 0)+(base.fame or 0)-conditionalFame
+        site.rep=(site.rep or 0)+(base.rep or 0)-conditionalRep
     end
     resourceCardScanBySeat[seat]=nil
     gStates.combatWoundApplication=nil

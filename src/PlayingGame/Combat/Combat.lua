@@ -3637,6 +3637,7 @@ function zigguratPyramidCleanup(site)
 	site.committedMana=site.committedMana or {}
 	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
 	local forfeited=gStates.turnForfeited
+	site.cleanupPending={}
 	for guid in pairs(guids) do
 		local obj=getObjectFromGUID(guid)
 		if obj~=nil then
@@ -3645,6 +3646,7 @@ function zigguratPyramidCleanup(site)
 			local rewardDiscardGUID=combatRewardDiscardByNotes[notes]
 			if site.traps[guid] or notes=="Trap Reminder Token" then
 				gStates.monsterPerks[guid]=nil
+				site.cleanupPending[guid]=true
 				obj.destruct()
 			elseif skill~=nil then
 				if not zigguratPyramidSourceSpent(guid) then
@@ -3653,6 +3655,9 @@ function zigguratPyramidCleanup(site)
 					if replacement~=nil then site.spent[replacement]=true end
 					if skill.skillType=="Turn" or skill.skillType=="Round" then
 						cleanupPlayedSkillAtEndTurn(obj,playerIndex)
+						if gStates.mageSkills~=nil and gStates.mageSkills[replacement or guid]~=nil then
+							site.cleanupPending[replacement or guid]=true
+						end
 						site.cleanedSkills[guid]=true
 						if replacement~=nil then site.cleanedSkills[replacement]=true end
 					end
@@ -3661,12 +3666,18 @@ function zigguratPyramidCleanup(site)
 				local bag=getObjectFromGUID(rewardDiscardGUID)
 				if bag==nil then error("Faction reward discard missing") end
 				obj.setRotation({0,180,180})
+				site.cleanupPending[guid]=true
 				bag.putObject(obj)
 			elseif obj.type=="Card" and not alreadyDiscarded[guid] and not zigguratPyramidSourceSpent(guid) then
 				local data=gameCards[guid]
 				if data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
-					cardDestination=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination)
-					if getObjectFromGUID(guid)~=nil and objectInPlayerCombatArea(guid) then
+					local disposition
+					cardDestination,disposition=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination,true)
+					if disposition=="removed" then
+						site.cleanupPending[guid]=true
+					else
+						-- No stale scripting-zone result may mark a discarded
+						-- deed permanently spent if legitimately recovered later.
 						site.spent[guid]=true
 					end
 				end
@@ -3675,6 +3686,7 @@ function zigguratPyramidCleanup(site)
 				or ((scriptObjectId(obj)=="Green Potion" or scriptObjectId(obj)=="Red Potion"
 				or scriptObjectId(obj)=="Blue Potion" or scriptObjectId(obj)=="White Potion")
 				and not obj.is_face_down) then
+				site.cleanupPending[guid]=true
 				getObjectFromGUID(trashCan).putObject(obj)
 			end
 		end
@@ -3682,7 +3694,10 @@ function zigguratPyramidCleanup(site)
 	for guid in pairs(site.committedMana or {}) do
 		site.spent[guid]=true
 		local mana=getObjectFromGUID(guid)
-		if mana~=nil and isManaTokenFigurine(mana) then mana.destruct() end
+		if mana~=nil and isManaTokenFigurine(mana) then
+			site.cleanupPending[guid]=true
+			mana.destruct()
+		end
 	end
 	gStates.turnForfeited=forfeited
 	gStates.throwAwayCleanupByGUID=nil
@@ -3733,8 +3748,9 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		local trapBag=ziggurat and monsterPiles.zigguratTrap or monsterPiles.pyramidTrap
 		local fights=ziggurat and {monsterPiles.green,monsterPiles.purple,monsterPiles.tan}
 			or {monsterPiles.gray,monsterPiles.white,monsterPiles.red}
-		safeWaitFrames("Combat",function()
+		local function deploy()
 			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
+			site.cleanupPending=nil
 			site.deploying=true
 			site.deployed={}
 			if climb then
@@ -3772,7 +3788,22 @@ function zigguratPyramidInteract(player,mouseButton,id)
 				rewindTransactionFinish(owner)
 				safeBroadcastToColor("Site deployment did not finish. Use TTS Rewind to recover.",player.color,warningColor)
 			end)
-		end,12)
+		end
+		safeWaitFrames("Combat",function()
+			safeWaitCondition("Combat",deploy,function()
+				if zigguratPyramidState()~=site then return true end
+				local present={}
+				for _,obj in ipairs(playerCombatObjects(site.seat)) do present[obj.guid]=true end
+				for guid in pairs(site.cleanupPending or {}) do
+					local obj=getObjectFromGUID(guid)
+					if obj~=nil and (present[guid] or obj.isSmoothMoving()) then return false end
+				end
+				return true
+			end,8,function()
+				rewindTransactionFinish(owner)
+				safeBroadcastToColor("Site cleanup did not settle. Use TTS Rewind to recover.",player.color,warningColor)
+			end)
+		end,2)
 	end,owner)
 end
 

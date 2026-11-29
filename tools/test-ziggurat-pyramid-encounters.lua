@@ -78,6 +78,7 @@ site.spent.skillAlt=true
 eq(env.zigguratPyramidSourceSpent("skill"),true,"Replacement skill GUID cannot be reused")
 -- The transition coordinator must reset the board before each draw. The
 -- cleanup's actual object disposal is covered below separately.
+local realCleanup=env.zigguratPyramidCleanup
 env.zigguratPyramidCleanup=function(s)
     cleanupCalls=cleanupCalls+1
     eq(s.phase,"transition","Cleanup is guarded against re-entry")
@@ -119,6 +120,75 @@ eq(cleanupCalls,3,"Cleanup before all three transitions")
 eq(rewindStarts,rewindFinishes,"Each transition closes its rewind transaction")
 env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractFight3")
 eq(#draws,5,"Duplicate Fight callback cannot deploy again")
+-- Exercise real intermediate cleanup with the same physical object categories
+-- used by the genuine end-turn routine, without a TTS runtime.
+local removed,retained,cleaned,reset={},{},{},0
+site.phase="transition" site.spent={} site.cleanedSkills={} site.traps={}
+site.committedObjects={} site.committedMana={mana=true,die=true} site.previewMana={}
+objects={}
+env.gStates.mageSkills={turnSkill={1,1,1}}
+env.gStates.turnForfeited=false
+env.gStates.monsterOffsetX=10 env.gStates.monsterOffsetZ=5
+local function object(guid,kind,notes)
+    local obj={guid=guid,type=kind,getGMNotes=function() return notes or "" end,
+        setRotation=function() end,isSmoothMoving=function() return false end}
+    obj.destruct=function() removed[guid]=true objects[guid]=nil end
+    objects[guid]=obj
+    return obj
+end
+object("trap","Tile","Trap Reminder Token")
+site.traps.trap=true env.gStates.monsterPerks.trap={attack={P={1}}}
+object("ordinary","Card") object("deferred","Card") object("oldDiscard","Card")
+object("turnSkill","Tile") object("coopSkill","Tile")
+object("reward","Tile","Apocalypse Cult Reward")
+object("mana","Figurine") object("die","Dice") object("unusedMana","Figurine")
+local discard={guid="discard",getObjects=function() return {objects.oldDiscard} end}
+env.deedDeckDiscardZones={[1]="discard"}
+env.trashCan="trash"
+env.combatRewardDiscardByNotes={["Apocalypse Cult Reward"]="rewardBag"}
+local trash={putObject=function(obj) obj.destruct() end}
+local oldLookup=env.getObjectFromGUID
+env.getObjectFromGUID=function(guid)
+    if guid=="discard" then return discard end
+    if guid=="trash" or guid=="rewardBag" then return trash end
+    return oldLookup(guid)
+end
+env.skillTokens={turnSkill={skillType="Turn"},coopSkill={skillType="Coop"}}
+env.gameCards={}
+env.resourceCardsMaximalEffectBeforeEndTurn=function() end
+env.manaClaimRegisterForTurn=function() end
+env.scriptObjectId=function() return "" end
+env.isManaTokenFigurine=function(obj) return obj.type=="Figurine" end
+env.cleanupPlayedSkillAtEndTurn=function(obj) cleaned[obj.guid]=true;objects[obj.guid]=nil end
+env.cleanupPlayedCardAtEndTurn=function(obj,_,destination,intermediate)
+    eq(intermediate,true,"Only intermediate card cleanup")
+    if obj.guid=="deferred" then retained[obj.guid]=true return destination,"retained" end
+    assert(obj.guid~="oldDiscard","Already discarded card is never put into itself")
+    obj.destruct()
+    return destination,"removed"
+end
+env.resourceCardsResetZigguratEncounter=function() reset=reset+1 end
+realCleanup(site)
+eq(removed.trap,true,"Trap removed")
+eq(env.gStates.monsterPerks.trap,nil,"Trap perk cleared")
+eq(removed.ordinary,true,"Normal card discarded")
+eq(site.spent.ordinary,nil,"A legitimately recovered discarded card is not blocked")
+eq(retained.deferred,true,"Deferred effect card retained")
+eq(site.spent.deferred,true,"Deferred card cannot regenerate resources")
+eq(cleaned.turnSkill,true,"Turn skill returned once")
+eq(site.spent.turnSkill,true,"Turn skill remains spent")
+eq(cleaned.coopSkill,nil,"Cooperative skill circulation deferred")
+eq(site.spent.coopSkill,true,"Cooperative skill cannot regenerate resources")
+eq(removed.reward,true,"Reward token discarded")
+eq(removed.mana,true,"Used mana token removed")
+eq(removed.die,nil,"Source die remains until actual turn ends")
+eq(site.spent.die,true,"Source die cannot pay again")
+eq(removed.unusedMana,nil,"Unused mana preserved")
+eq(site.spent.unusedMana,nil,"Unused mana remains available")
+eq(env.gStates.monsterOffsetX,0,"Cleanup resets horizontal offset")
+eq(env.gStates.monsterOffsetZ,0,"Cleanup resets vertical offset")
+eq(reset,1,"Calculator reset once")
+eq(env.gStates.turnForfeited,false,"Cleanup does not change turn state")
 -- Ensure the new zero-wound branch is executable without actually drawing
 -- any cards, and the ordinary zero-wound case is still a no-op.
 local woundEnv={
