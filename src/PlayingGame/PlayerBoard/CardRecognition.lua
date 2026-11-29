@@ -2276,6 +2276,7 @@ function resourceCardsRequestCombatWounds(player)
     if ledger==nil then return end
     local trapGUID=nil
     local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site~=nil and site.deploying then return end
     if site~=nil and site.phase~="fight" then
         trapGUID=zigguratPyramidTrapReady()
         local preview=ledger.phaseLock or combatConfig.phasePreview
@@ -2489,6 +2490,7 @@ combatConfig.woundConfirmChoice=function(player,id)
             end
             confirmation.ledger.phaseLock=combatFrozenCopy(preview)
         end
+        if confirmation.trapGUID~=nil then zigguratPyramidCaptureCommit() end
         local ok,startedOrError=pcall(resourceCardsApplyCombatWounds,player,
             function(success,_,physicallyTouched)
                 if success and confirmation.trapGUID~=nil then
@@ -2763,7 +2765,7 @@ end
 -- An in-progress physical transfer is always held until its queue finishes.
 function combatWoundsEndTurnReminder(color)
     local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
-    if site~=nil and site.phase~="fight" then
+    if site~=nil and (site.phase~="fight" or site.deploying) then
         safeBroadcastToColor("Resolve the trap and choose the next Ziggurat/Pyramid encounter before ending the turn.",color,warningColor)
         return true
     end

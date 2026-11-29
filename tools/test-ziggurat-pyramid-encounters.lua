@@ -1,0 +1,142 @@
+-- Sequential adventure-site encounter regression. Run from repo root with Lua 5.2.
+local function read(path)
+    local f=assert(io.open(path,"r"))
+    local s=f:read("*a")
+    f:close()
+    return s
+end
+local function isolate(source,first,last,env)
+    local a=assert(source:find(first,1,true),first)
+    local b=assert(source:find(last,a+#first,true),last)
+    setmetatable(env,{__index=_G})
+    assert(load(source:sub(a,b-1),"site regression","t",env))()
+end
+local function eq(actual,expected,label)
+    assert(actual==expected,(label or "Mismatch")..": expected "..tostring(expected)..", got "..tostring(actual))
+end
+local combat=read("src/PlayingGame/Combat/Combat.lua")
+local recognition=read("src/PlayingGame/PlayerBoard/CardRecognition.lua")
+local objects,attributes,draws={},{},{}
+local cleanupCalls,rewindStarts,rewindFinishes=0,0,0
+local hero={seatPos=1,avatarLocation="ziggurat"}
+local site={seat=1,turn=1,floor=1,phase="trap",claimed={},traps={},spent={},cleanedSkills={},history={}}
+local env={
+    gStates={turnNumber=1,zigguratPyramidEncounter=site,monsterPerks={},monsterOffsetX=5,monsterOffsetZ=5},
+    turnOrder={hero},
+    getObjectFromGUID=function(guid) return objects[guid] end,
+    playerCombatObjects=function()
+        local list={}
+        for _,obj in pairs(objects) do list[#list+1]=obj end
+        return list
+    end,
+    UI={setAttribute=function(id,key,value) attributes[id..":"..key]=value end},
+    joinLang=function(parts) local s="" for _,part in ipairs(parts) do s=s..tostring(part) end return s end,
+    resourceCardsPlayerCanEdit=function() return true end,
+    rewindTransactionCanStartFresh=function() return true end,
+    rewindTransactionStart=function(fn) rewindStarts=rewindStarts+1 fn() return true end,
+    rewindTransactionFinish=function() rewindFinishes=rewindFinishes+1 end,
+    safeWaitFrames=function(_,fn) fn() end,
+    safeWaitCondition=function(_,fn,predicate) assert(predicate(),"deployment ready");fn() end,
+    resourceCardsSourceChanged=function() end,
+    monsterPiles={zigguratTrap="zTrap",pyramidTrap="pTrap",green="green",purple="purple",tan="tan",
+        gray="gray",white="white",red="red",possessed="possessed"},
+    skillStateReplacement={skill="skillAlt"},
+}
+local function trap(guid,down)
+    local obj={guid=guid,is_face_down=down,resting=true,isSmoothMoving=function() return false end}
+    objects[guid]=obj
+    site.traps[guid]=true
+    env.gStates.monsterPerks[guid]={attack={P={3}}}
+    return obj
+end
+isolate(combat,"function zigguratPyramidState()","-- Public Fame/Reputation-integrated entry points.",env)
+local a,b,c=trap("a",false),trap("b",false),trap("c",false)
+eq(env.zigguratPyramidTrapReady(),nil,"Multiple face-up traps are not resolved")
+b.is_face_down=true c.is_face_down=true
+eq(env.zigguratPyramidTrapReady(),"a","One selected trap")
+a.is_face_down=true
+eq(env.zigguratPyramidTrapReady(),nil,"No selected trap")
+a.is_face_down=false
+objects.c=nil
+eq(env.zigguratPyramidTrapReady(),nil,"Missing rolled trap blocks commitment")
+objects.c=c
+env.zigguratPyramidRefresh()
+eq(attributes["zigguratPyramidInteractClimb1:interactable"],"false","Ascend gated")
+env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractClimb1")
+eq(rewindStarts,0,"Unresolved direct callback cannot advance")
+site.previewMana={die=true}
+env.zigguratPyramidCaptureCommit()
+site.previewMana={}
+env.zigguratPyramidTrapResolved("a")
+eq(site.committedMana.die,true,"Committed mana survives subsequent scan")
+eq(attributes["zigguratPyramidInteractClimb1:interactable"],"true","Resolved trap unlocks Ascend")
+site.claimed["1"]=true
+env.zigguratPyramidRefresh()
+eq(attributes["zigguratPyramidInteractFight1:interactable"],"false","Claimed floor remains blocked")
+eq(attributes["zigguratPyramidInteractFight1Image:color"],"Red","Claimed floor remains red")
+site.spent.skillAlt=true
+eq(env.zigguratPyramidSourceSpent("skill"),true,"Replacement skill GUID cannot be reused")
+-- The transition coordinator must reset the board before each draw. The
+-- cleanup's actual object disposal is covered below separately.
+env.zigguratPyramidCleanup=function(s)
+    cleanupCalls=cleanupCalls+1
+    eq(s.phase,"transition","Cleanup is guarded against re-entry")
+    objects={}
+    env.gStates.monsterOffsetX=0 env.gStates.monsterOffsetZ=0
+end
+env.drawMonster=function(pile,player,id,faction)
+    eq(player,hero,"Deployment remains on the current Hero mat")
+    eq(env.gStates.monsterOffsetZ,0,"Every deployment uses the top row")
+    draws[#draws+1]={pile=pile,id=id,faction=faction}
+    local guid="draw"..#draws
+    if pile=="zTrap" or pile=="pTrap" then trap(guid,false)
+    else objects[guid]={guid=guid,resting=true,isSmoothMoving=function() return false end} end
+    site.deployed[guid]=true
+end
+env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractClimb1")
+eq(cleanupCalls,1,"First intermediate cleanup")
+eq(site.floor,2,"Ascend to floor two")
+eq(#draws,2,"Two floor-two traps")
+eq(site.history["1"].trap,"a","Previous trap archived")
+local selected=nil
+for guid,obj in pairs(objects) do
+    if selected==nil then selected=guid else obj.is_face_down=true end
+end
+env.zigguratPyramidTrapResolved(selected)
+env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractClimb2")
+eq(site.floor,3,"Ascend to floor three")
+eq(#draws,3,"Floor three deploys ONLY the final trap")
+eq(draws[3].pile,"zTrap","No enemy deployed yet")
+eq(attributes["zigguratPyramidInteractFight3:interactable"],"false","Third Fight button waits")
+env.zigguratPyramidTrapResolved("draw3")
+eq(attributes["zigguratPyramidInteractFight3:interactable"],"true","Third Fight button restored")
+env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractFight3")
+eq(site.phase,"fight","Final fight is a separate encounter")
+eq(#draws,5,"Possessed pair deployed together")
+eq(draws[4].pile,"possessed","Possessed modifier")
+eq(draws[5].pile,"tan","Ziggurat floor three enemy")
+eq(cleanupCalls,3,"Cleanup before all three transitions")
+eq(rewindStarts,rewindFinishes,"Each transition closes its rewind transaction")
+env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractFight3")
+eq(#draws,5,"Duplicate Fight callback cannot deploy again")
+-- Ensure the new zero-wound branch is executable without actually drawing
+-- any cards, and the ordinary zero-wound case is still a no-op.
+local woundEnv={
+    gStates={turnNumber=1,combatWoundApplication={seat=1,phaseLock={}}},
+    turnOrder={{seatPos=1}},combatConfig={},
+    resourceCardsPanelOpen=function() return true end,
+    resourceCardsPlayerCanEdit=function() return true end,
+    resourceCardsSourceChanged=function() end,
+    zigguratPyramidTrapReady=function() return "selected" end,
+}
+woundEnv.combatConfig.woundLedger=function() return woundEnv.gStates.combatWoundApplication end
+woundEnv.combatConfig.woundPending=function() return {},0,0,false,{handDiscard=false,destroyCount=0,stagedDiscardCount=0,unitCommitPending=false} end
+isolate(recognition,"function resourceCardsApplyCombatWounds(player,onComplete)","function combatWoundsEndTurnReminder(color)",woundEnv)
+local completions=0
+eq(woundEnv.resourceCardsApplyCombatWounds({color="Red"},function(ok) eq(ok,true);completions=completions+1 end),true,"Zero-wound trap commits")
+eq(completions,1,"Zero-wound trap completes once")
+woundEnv.zigguratPyramidTrapReady=function() return nil end
+eq(woundEnv.resourceCardsApplyCombatWounds({color="Red"}),false,"Ordinary zero-wound commit remains a no-op")
+assert(combat:find('drawID:sub(1,23)~="zigguratPyramidInteract"',1,true),"Interface-specific camera suppression")
+assert(recognition:find('gStates.combatWoundApplication=nil',1,true),"Encounter damage ledger reset")
+print("Ziggurat/Pyramid sequential encounter regressions passed")

@@ -226,7 +226,7 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
         local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
         local trap=site~=nil and site.phase~="fight"
         local trapReady=trap and site.phase=="trap" and zigguratPyramidTrapReady()~=nil
-        local showTotal=trap or totalHeroWounds>0 or knockout or effects.destroyCount>0
+        local showTotal=totalHeroWounds>0 or knockout or effects.destroyCount>0 or trap
             or effects.handDiscard or effects.stagedDiscardCount>0
             or (effects.unitAssignments or 0)>0
         combatConfig.combatPanelShowsWounds=showTotal

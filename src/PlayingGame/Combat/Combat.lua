@@ -2418,7 +2418,7 @@ function attackLocation(playerDud, mouseButton, id)
 										local shieldPos=mapSpatial.positions[shieldCheck.guid] or shieldCheck.getPosition()
 										if isShieldObject(shieldCheck) and volkarePursuitShieldRegistered(shieldCheck)~=true and math.sqrt(((shieldPos[1]-avPos[1])^2)+((shieldPos[3]-avPos[3])^2))<1.5 then
 											local floor=zigguratPyramidFloorFromPosition(terrain,avPos,shieldPos)
-											if floor~=nil then gStates.zigguratPyramidEncounter.claimed[floor]=true end
+											if floor~=nil then gStates.zigguratPyramidEncounter.claimed[tostring(floor)]=true end
 											if floor==1 then
 												UI.setAttribute("zigguratPyramidInteractFight1Image", "color", "Red")
 												UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "false")
@@ -2507,6 +2507,10 @@ function drawMonster(color, player, id, possessedFaction)
 		local monsterDrawn=pile.takeObject({position={(player.seatPos*40)-96+gStates.monsterOffsetX,2.5,-39-gStates.monsterOffsetZ},rotation={0.00,180.00,0.00}})
 		if monsterDrawn==nil then return end
 		if trapDraw then siteDraw.traps[monsterDrawn.guid]=true end
+		if siteDraw~=nil and gStates.zigguratPyramidEncounter==siteDraw
+			and siteDraw.deploying and drawID:sub(1,23)=="zigguratPyramidInteract" then
+			siteDraw.deployed[monsterDrawn.guid]=true
+		end
 		if drawID=="ConquerHoldOwned" and gStates.conquerHoldAssault~=nil then
 			gStates.conquerHoldAssault.monsters[monsterDrawn.guid]=true
 		end
@@ -3541,14 +3545,16 @@ end
 
 function zigguratPyramidTrapReady()
 	local site=zigguratPyramidState()
-	if site==nil or site.phase~="trap" then return nil end
+	if site==nil or site.phase~="trap" or site.deploying then return nil end
+	local present={}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do present[obj.guid]=true end
 	local selected,count=nil,0
 	for guid in pairs(site.traps) do
 		local obj=getObjectFromGUID(guid)
 		local perks=gStates.monsterPerks[guid]
 		if obj==nil or (obj.held_by_color~=nil and obj.held_by_color~="")
 			or obj.isSmoothMoving() or perks==nil or type(perks.attack)~="table"
-			or not objectInPlayerCombatArea(guid) then return nil end
+			or not present[guid] then return nil end
 		count=count+1
 		if obj.is_face_down~=true then
 			if selected~=nil then return nil end
@@ -3561,8 +3567,20 @@ end
 function zigguratPyramidRefresh()
 	local site=zigguratPyramidState()
 	if site==nil then return end
+	local floorText=joinLang({"{en}Floor {it}Piano {ru}Этаж {zh-tw}樓層 {zh-cn}楼层 {ko}층 {es}Piso {fr}Étage {pt-br}Andar {de}Etage ",site.floor,"\n"})
+	local status
+	if site.phase=="resolved" then
+		status="{en}Trap resolved. Choose your next encounter.{it}Trappola risolta. Scegli il prossimo incontro.{ru}Ловушка пройдена. Выберите следующую встречу.{zh-tw}陷阱已處理。選擇下一場遭遇。{zh-cn}陷阱已处理。选择下一场遭遇。{ko}함정 해결. 다음 조우를 선택하세요.{es}Trampa resuelta. Elige el siguiente encuentro.{fr}Piège résolu. Choisissez la prochaine rencontre.{pt-br}Armadilha resolvida. Escolha o próximo encontro.{de}Falle abgehandelt. Wähle die nächste Begegnung."
+	elseif site.phase=="fight" then
+		status="{en}Fight the possessed enemy.{it}Combatti il nemico posseduto.{ru}Сразитесь с одержимым врагом.{zh-tw}與附身敵人戰鬥。{zh-cn}与附身敌人战斗。{ko}빙의된 적과 전투하세요.{es}Lucha contra el enemigo poseído.{fr}Combattez l'ennemi possédé.{pt-br}Enfrente o inimigo possuído.{de}Bekämpfe den besessenen Gegner."
+	elseif site.phase=="transition" or site.deploying then
+		status="{en}Preparing next encounter…{it}Preparazione del prossimo incontro…{ru}Подготовка следующей встречи…{zh-tw}準備下一場遭遇…{zh-cn}准备下一场遭遇…{ko}다음 조우 준비 중…{es}Preparando el siguiente encuentro…{fr}Préparation de la prochaine rencontre…{pt-br}Preparando o próximo encontro…{de}Nächste Begegnung wird vorbereitet…"
+	else
+		status="{en}Leave one trap face up. Resolve it in the calculator.{it}Lascia una trappola scoperta. Risolvila nel calcolatore.{ru}Оставьте одну ловушку лицом вверх. Разрешите её в калькуляторе.{zh-tw}保留一個正面朝上的陷阱。使用計算器處理。{zh-cn}保留一个正面朝上的陷阱。使用计算器处理。{ko}함정 하나를 앞면으로 남기고 계산기에서 해결하세요.{es}Deja una trampa boca arriba. Resuélvela en la calculadora.{fr}Laissez un piège visible. Résolvez-le dans le calculateur.{pt-br}Deixe uma armadilha virada para cima. Resolva-a na calculadora.{de}Lass eine Falle offen. Handle sie im Rechner ab."
+	end
+	UI.setAttribute("zigguratPyramidInteractText2","text",joinLang({floorText,status}))
 	for floor=1,3 do
-		local claimed=site.claimed[floor]==true
+		local claimed=site.claimed[tostring(floor)]==true
 		local fight="zigguratPyramidInteractFight"..floor
 		local enabled=site.phase=="resolved" and site.floor==floor and not claimed
 		UI.setAttribute(fight,"interactable",enabled and "true" or "false")
@@ -3571,7 +3589,7 @@ function zigguratPyramidRefresh()
 			or (enabled and "White") or "Gray")
 		if floor<3 then
 			local higher=false
-			for nextFloor=floor+1,3 do if not site.claimed[nextFloor] then higher=true end end
+			for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
 			local climb="zigguratPyramidInteractClimb"..floor
 			local canClimb=site.phase=="resolved" and site.floor==floor and higher
 			UI.setAttribute(climb,"interactable",canClimb and "true" or "false")
@@ -3580,15 +3598,21 @@ function zigguratPyramidRefresh()
 	end
 end
 
+function zigguratPyramidCaptureCommit()
+	local site=zigguratPyramidState()
+	if site==nil or site.phase~="trap" then return end
+	site.committedObjects=site.committedObjects or {}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do site.committedObjects[obj.guid]=true end
+	site.committedMana=site.committedMana or {}
+	for manaGUID in pairs(site.previewMana or {}) do site.committedMana[manaGUID]=true end
+end
+
 function zigguratPyramidTrapResolved(guid)
 	local site=zigguratPyramidState()
 	if site==nil or site.phase~="trap" or site.traps[guid]~=true then return end
+	zigguratPyramidCaptureCommit()
 	site.phase="resolved"
 	site.selected=guid
-	site.committedObjects={}
-	for _,obj in ipairs(playerCombatObjects(site.seat)) do site.committedObjects[obj.guid]=true end
-	site.committedMana={}
-	for manaGUID in pairs(site.previewMana or {}) do site.committedMana[manaGUID]=true end
 	zigguratPyramidRefresh()
 end
 
@@ -3599,8 +3623,10 @@ function zigguratPyramidCleanup(site)
 	local discardZone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
 	if discardZone==nil or getObjectFromGUID(trashCan)==nil then error("Site cleanup destination missing") end
 	local cardDestination=nil
+	local alreadyDiscarded={}
 	for _,obj in ipairs(discardZone.getObjects()) do
-		if obj.type=="Card" or obj.type=="Deck" then cardDestination=obj break end
+		alreadyDiscarded[obj.guid]=true
+		if cardDestination==nil and (obj.type=="Card" or obj.type=="Deck") then cardDestination=obj end
 	end
 	resourceCardsMaximalEffectBeforeEndTurn(site.seat)
 	manaClaimRegisterForTurn(playerIndex)
@@ -3608,6 +3634,7 @@ function zigguratPyramidCleanup(site)
 	for _,obj in ipairs(playerCombatObjects(site.seat)) do guids[obj.guid]=true end
 	for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
 	for guid in pairs(site.traps) do guids[guid]=true end
+	site.committedMana=site.committedMana or {}
 	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
 	local forfeited=gStates.turnForfeited
 	for guid in pairs(guids) do
@@ -3635,7 +3662,7 @@ function zigguratPyramidCleanup(site)
 				if bag==nil then error("Faction reward discard missing") end
 				obj.setRotation({0,180,180})
 				bag.putObject(obj)
-			elseif obj.type=="Card" then
+			elseif obj.type=="Card" and not alreadyDiscarded[guid] and not zigguratPyramidSourceSpent(guid) then
 				local data=gameCards[guid]
 				if data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
 					cardDestination=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination)
@@ -3670,18 +3697,22 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		or player==nil or not resourceCardsPlayerCanEdit(player.color) then return end
 	local floor=site.floor
 	local climb=id=="zigguratPyramidInteractClimb"..floor and floor<3
-	local fight=id=="zigguratPyramidInteractFight"..floor and not site.claimed[floor]
+	local fight=id=="zigguratPyramidInteractFight"..floor and not site.claimed[tostring(floor)]
 	if climb then
 		local higher=false
-		for nextFloor=floor+1,3 do if not site.claimed[nextFloor] then higher=true end end
+		for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
 		if not higher then return end
 	elseif not fight then return end
 	if not rewindTransactionCanStartFresh() then return end
 	local owner="Ziggurat/Pyramid encounter"
 	rewindTransactionStart(function()
 		if zigguratPyramidState()~=site or site.phase~="resolved" then rewindTransactionFinish(owner) return end
-		for _,obj in ipairs(playerCombatObjects(site.seat)) do
-			if obj.held_by_color~=nil and obj.held_by_color~="" then
+		local guids={}
+		for _,obj in ipairs(playerCombatObjects(site.seat)) do guids[obj.guid]=true end
+		for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
+		for guid in pairs(guids) do
+			local obj=getObjectFromGUID(guid)
+			if obj~=nil and obj.held_by_color~=nil and obj.held_by_color~="" then
 				rewindTransactionFinish(owner)
 				safeBroadcastToColor("Release played objects before continuing.",player.color,warningColor)
 				return
@@ -3695,7 +3726,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
 			return
 		end
-		site.history[floor]={trap=site.selected,resolved=true}
+		site.history[tostring(floor)]={trap=site.selected,resolved=true}
 		site.traps={} site.selected=nil site.previewMana={} site.committedMana={} site.committedObjects={}
 		local hero=turnOrder[gStates.turnNumber]
 		local ziggurat=hero.avatarLocation=="ziggurat"
@@ -3704,6 +3735,8 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			or {monsterPiles.gray,monsterPiles.white,monsterPiles.red}
 		safeWaitFrames("Combat",function()
 			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
+			site.deploying=true
+			site.deployed={}
 			if climb then
 				site.floor=floor+1
 				site.phase="trap"
@@ -3715,8 +3748,30 @@ function zigguratPyramidInteract(player,mouseButton,id)
 				drawMonster(fights[floor],hero,id)
 			end
 			zigguratPyramidRefresh()
-			resourceCardsSourceChanged()
-			rewindTransactionFinish(owner)
+			local expected=climb and (4-site.floor) or 2
+			local function settled()
+				if zigguratPyramidState()~=site then return true end
+				local count=0
+				for guid in pairs(site.deployed) do
+					local obj=getObjectFromGUID(guid)
+					if obj==nil or obj.resting~=true or obj.isSmoothMoving() then return false end
+					if climb and (gStates.monsterPerks[guid]==nil or type(gStates.monsterPerks[guid].attack)~="table") then return false end
+					count=count+1
+				end
+				return count==expected
+			end
+			safeWaitCondition("Combat",function()
+				if zigguratPyramidState()==site then
+					site.deploying=nil
+					site.deployed=nil
+					zigguratPyramidRefresh()
+					resourceCardsSourceChanged()
+				end
+				rewindTransactionFinish(owner)
+			end,settled,20,function()
+				rewindTransactionFinish(owner)
+				safeBroadcastToColor("Site deployment did not finish. Use TTS Rewind to recover.",player.color,warningColor)
+			end)
 		end,12)
 	end,owner)
 end
