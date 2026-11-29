@@ -676,6 +676,7 @@ local function turnResetCompletedTurnState()
 	UI.setAttribute("NightTacticSix", "active", "false")
 	UI.setAttribute("zigguratPyramidInteract", "active", "false")
 	gStates.preEndTurn=false
+	gStates.playAreaCleanup=nil
 	rewardClaimSoftLockClear()
 	gStates.levelingUp=false
 	gStates.crytalRuin=false

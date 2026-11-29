@@ -107,6 +107,10 @@ local prepareCode=slice("local function combatPreEndTurnPreparePlayArea(cleanupP
     "local function combatTrackReturningObject(state,obj)")
 prepareCode="local combatReleaseAllSummonedEnemies = _ENV.combatReleaseAllSummonedEnemies\n"..
     prepareCode.."\nreturn combatPreEndTurnPreparePlayArea"
+local shared=read("src/Shared.lua")
+local cleanupStart=assert(shared:find("playAreaCleanup={}",1,true))
+local cleanupEnd=assert(shared:find("--Shared physical dice roller",cleanupStart,true))
+assert(load(shared:sub(cleanupStart,cleanupEnd-1),"shared cleanup","t",env))()
 local prep=assert(load(prepareCode,"cleanup preparation","t",env))()
 local destination,settle=prep(1,env.gStates.combatPreEndTurnRecovery)
 equal(destination,nil,"No discard destination")

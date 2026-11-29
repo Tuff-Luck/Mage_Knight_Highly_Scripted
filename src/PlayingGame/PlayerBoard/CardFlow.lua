@@ -1245,19 +1245,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 				cardDestination.setScale({1.5,1,1.5})
 				local cardPos=card.getPosition()
 				card.setPosition({cardPos[1],1.9,cardPos[3]})
-				local site=intermediate and gStates.zigguratPyramidEncounter or nil
-				if site~=nil and site.phase=="transition" and cardDestination.type=="Card" then
-					-- Authorize only this scripted Card-to-Card discard. Do not
-					-- pretend the turn has ended or allow unrelated cards to stack.
-					local permit={destination=cardDestination.guid,source=card.guid}
-					site.cleanupCardMerge=permit
-					local ok,merged=pcall(cardDestination.putObject,card)
-					site.cleanupCardMerge=nil
-					if not ok then error(merged) end
-					cardDestination=merged
-				else
-					cardDestination=cardDestination.putObject(card)
-				end
+				cardDestination=playAreaCleanup.merge(cardDestination,card,turnOrder[playerIndex].seatPos)
 			end
 			return cardDestination,"removed","discard"
 		end

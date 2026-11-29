@@ -49,6 +49,7 @@ local function trap(guid,down)
     env.gStates.monsterPerks[guid]={attack={P={3}}}
     return obj
 end
+isolate(read("src/Shared.lua"),"playAreaCleanup={}","--Shared physical dice roller",env)
 isolate(combat,"function zigguratPyramidState()","-- Public Fame/Reputation-integrated entry points.",env)
 local a,b,c=trap("a",false),trap("b",false),trap("c",false)
 eq(env.zigguratPyramidTrapReady(),nil,"Multiple face-up traps are not resolved")
@@ -124,6 +125,7 @@ eq(draws[4].pile,"possessed","Possessed modifier")
 eq(draws[5].pile,"tan","Ziggurat floor three enemy")
 eq(cleanupCalls,3,"Cleanup before all three transitions")
 eq(rewindStarts,rewindFinishes,"Each transition closes its rewind transaction")
+eq(env.gStates.playAreaCleanup,nil,"Encounter completion releases shared scope")
 env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractFight3")
 eq(#draws,5,"Duplicate Fight callback cannot deploy again")
 -- Exercise real intermediate cleanup with the same physical object categories

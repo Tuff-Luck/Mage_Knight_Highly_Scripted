@@ -133,6 +133,167 @@ function safeWaitCondition(scope, callback, condition, timeout, timeoutCallback)
 	return Wait.condition(safeCallbackRun,condition,timeout,safeTimeout)
 end
 
+-- Shared play-area cleanup primitives. Callers own game-rule policy and
+-- completion (turn rewards, encounter advancement), not the transfers.
+playAreaCleanup={}
+
+function playAreaCleanup.begin(seat,mode)
+	local current=gStates.playAreaCleanup
+	if current~=nil then
+		if current.seat~=seat or current.mode~=mode then error("Another play-area cleanup is active") end
+		return current
+	end
+	current={seat=seat,mode=mode}
+	gStates.playAreaCleanup=current
+	return current
+end
+
+function playAreaCleanup.finish(scope)
+	if gStates~=nil and gStates.playAreaCleanup==scope then gStates.playAreaCleanup=nil end
+end
+
+function playAreaCleanup.active()
+	if gStates==nil then return false end
+	-- Keep existing locks on legacy transition saves and reward boundaries.
+	local site=gStates.zigguratPyramidEncounter
+	return gStates.playAreaCleanup~=nil or gStates.preEndTurn==true
+		or (site~=nil and site.phase=="transition")
+end
+
+function playAreaCleanup.mergePermitted(destination,source)
+	local permit=playAreaCleanup.mergePermit
+	return permit~=nil and gStates~=nil and gStates.playAreaCleanup==permit.scope
+		and ((permit.destination==destination and permit.source==source)
+			or (permit.destination==source and permit.source==destination))
+end
+
+function playAreaCleanup.merge(destination,source,seat)
+	local scope=gStates~=nil and gStates.playAreaCleanup or nil
+	if scope==nil or scope.seat~=seat or gStates.preEndTurn==true or destination.type~="Card" then
+		return destination.putObject(source)
+	end
+	-- Only this exact scripted transfer may bypass the stacking guard.
+	-- Never persist the temporary permit in saved game state.
+	local previous=playAreaCleanup.mergePermit
+	playAreaCleanup.mergePermit={scope=scope,destination=destination.guid,source=source.guid}
+	local ok,merged=pcall(destination.putObject,source)
+	playAreaCleanup.mergePermit=previous
+	if not ok then error(merged) end
+	return merged
+end
+
+function playAreaCleanup.prepareCards(seat,alreadyPrepared)
+	if not alreadyPrepared then resourceCardsMaximalEffectBeforeEndTurn(seat) end
+end
+
+function playAreaCleanup.findDiscard(seat,unfiltered)
+	local zone=getObjectFromGUID(deedDeckDiscardZones[seat])
+	if zone==nil then error("Cleanup discard destination missing") end
+	local pile,seen=nil,{}
+	local objects=unfiltered and zone.getObjects(true) or zone.getObjects()
+	for _,obj in pairs(objects) do
+		if obj.guid~=nil then seen[obj.guid]=true end
+		if pile==nil and (obj.type=="Card" or obj.type=="Deck") then pile=obj end
+	end
+	return pile,seen
+end
+
+function playAreaCleanup.card(obj,playerIndex,destination,intermediate)
+	return cleanupPlayedCardAtEndTurn(obj,playerIndex,destination,intermediate)
+end
+
+function playAreaCleanup.skill(obj,playerIndex)
+	return cleanupPlayedSkillAtEndTurn(obj,playerIndex)
+end
+
+function playAreaCleanup.consumable(obj,wholeTurn)
+	if wholeTurn then
+		local notes=obj.getGMNotes()
+		if notes=="Unit Wound" or notes=="Volkare Reminder Token" or notes=="Trap Reminder Token" or notes=="Oasis Reminder Token" then return true end
+	end
+	local id=scriptObjectId(obj)
+	if id=="Green Shard" or id=="Red Shard" or id=="Blue Shard" or id=="White Shard" then return true end
+	if id=="Green Potion" or id=="Red Potion" or id=="Blue Potion" or id=="White Potion" then
+		if wholeTurn then return obj.is_face_down==false end
+		return not obj.is_face_down
+	end
+	return wholeTurn and obj.getName()=="" and obj.type=="Tile" and monsterPugs[obj.guid]==nil
+end
+
+function playAreaCleanup.discardConsumable(obj)
+	getObjectFromGUID(trashCan).putObject(obj)
+end
+
+function playAreaCleanup.discardReward(obj,bagGUID,strict)
+	if bagGUID==nil then return false end
+	local bag=getObjectFromGUID(bagGUID)
+	if strict and bag==nil then error("Faction reward discard missing") end
+	obj.setRotation({0,180,180})
+	if bag~=nil then bag.putObject(obj) return true end
+	return false
+end
+
+function playAreaCleanup.consumeMana(guids,spent,pending)
+	for guid in pairs(guids or {}) do
+		spent[guid]=true
+		local mana=getObjectFromGUID(guid)
+		if mana~=nil and isManaTokenFigurine(mana) then
+			pending[guid]=true
+			mana.destruct()
+		end
+	end
+end
+
+-- Preserve the normal absolute three-frame schedule. Callers requiring a
+-- completion boundary can stop remaining callbacks after an error.
+function playAreaCleanup.schedule(queue,process,onComplete,isCurrent)
+	local stopped=false
+	local function complete(ok,problem)
+		if stopped then return end
+		stopped=true
+		if onComplete~=nil then onComplete(ok,problem) end
+	end
+	for index,guid in ipairs(queue) do
+		local currentGUID=guid
+		safeWaitFrames("Combat",function()
+			if stopped then return end
+			if isCurrent~=nil and not isCurrent() then complete(false,"Cleanup state changed") return end
+			if onComplete==nil then process(currentGUID) return end
+			local ok,problem=pcall(process,currentGUID)
+			if not ok then complete(false,problem) end
+		end,index*3)
+	end
+	local frames=#queue*3
+	if onComplete~=nil then
+		safeWaitFrames("Combat",function()
+			if isCurrent~=nil and not isCurrent() then complete(false,"Cleanup state changed") return end
+			complete(true)
+		end,frames+3)
+	end
+	return frames
+end
+
+function playAreaCleanup.settled(seat,pending,expected)
+	local present={}
+	for _,obj in ipairs(playerCombatObjects(seat)) do present[obj.guid]=true end
+	for guid in pairs(pending or {}) do
+		local obj=getObjectFromGUID(guid)
+		if obj~=nil and (present[guid] or obj.isSmoothMoving()) then return false end
+	end
+	if next(expected or {})==nil then return true end
+	local zone=getObjectFromGUID(deedDeckDiscardZones[seat])
+	if zone==nil then return false end
+	local found={}
+	for _,obj in ipairs(zone.getObjects(true)) do
+		if obj.type=="Card" then found[obj.guid]=true
+		elseif obj.type=="Deck" then
+			for _,entry in ipairs(obj.getObjects()) do found[entry.guid]=true end
+		end
+	end
+	for guid in pairs(expected) do if not found[guid] then return false end end
+	return true
+end
+
 --Shared physical dice roller, extracted from the working Quest crystal-reward roll.
 --Let creation/fall physics settle before randomize(), then let the throw start before reading resting.
 function rollPhysicalDice(scope,dieGUIDs,onSettled,onFailure)

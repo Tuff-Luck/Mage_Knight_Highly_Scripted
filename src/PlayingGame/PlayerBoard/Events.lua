@@ -533,9 +533,7 @@ local function playerBoardCrookedUnderOverlaps(a,b)
 end
 
 local function playerBoardUnderCleanupActive()
-    local site=gStates~=nil and gStates.zigguratPyramidEncounter or nil
-    return gStates~=nil and (gStates.preEndTurn==true
-        or (site~=nil and site.phase=="transition"))
+    return playAreaCleanup.active()
 end
 
 function playerBoardSendCardUnder(card,top,finished,isCurrent)

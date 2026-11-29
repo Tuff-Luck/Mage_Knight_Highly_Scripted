@@ -903,15 +903,9 @@ end
 local function combatPreEndTurnPreparePlayArea(cleanupPlayer,recovery)
 	-- Reconcile Maximal Effect's red-X throw-away marks before any card moves.
 	-- A resumed cleanup must keep its original verdict instead of recalculating.
-	if recovery==nil or recovery.playAreaPrepared~=true then
-		resourceCardsMaximalEffectBeforeEndTurn(turnOrder[cleanupPlayer].seatPos)
-	end
-	-- Locate the discard pile, which can legitimately be a Deck. An unexpected Deck
-	-- in the *play area* is different: leave it intact and do not process its cards.
-	local cardDestination=nil
-	for _, deckSearch in pairs(getObjectFromGUID(deedDeckDiscardZones[turnOrder[cleanupPlayer].seatPos]).getObjects()) do
-		if deckSearch.type=="Card" or deckSearch.type=="Deck" then cardDestination=deckSearch break end
-	end
+	playAreaCleanup.prepareCards(turnOrder[cleanupPlayer].seatPos,recovery~=nil and recovery.playAreaPrepared==true)
+	-- An unexpected Deck in the play area is still left intact.
+	local cardDestination=playAreaCleanup.findDiscard(turnOrder[cleanupPlayer].seatPos,false)
 
 	-- Releasing summons, lifted neighbours and Possessed attachments can disturb
 	-- otherwise stable objects. Only those changed objects need a settling check.
@@ -1123,7 +1117,7 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 	local function beginCleanup()
 		if started==true or gStates.preEndTurn~=true or turnOrder[cleanupPlayer]==nil then return end
 		started=true
-		local tokenWait=0
+		local scope=playAreaCleanup.begin(turnOrder[cleanupPlayer].seatPos,"turn")
 		--Get objects from player area to clean them up
 		local state={
 			returningObjects={},
@@ -1133,158 +1127,150 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 		gStates.turnForfeited=true
 		--Goblin Warrens is resolved by the normal monster-cleanup result below. Fresh Goblins begin
 		--face up, so checking them here would incorrectly count an untouched/failed fight as success.
-		for _, playAreaObj in pairs(playerCombatObjects(turnOrder[cleanupPlayer].seatPos)) do
-			-- Deck objects brought into the play area are not played cards. Ignore them.
-			if playAreaObj.type~="Deck" then
-				local cleanupObjectGUID=playAreaObj.guid
-				safeWaitFrames("Combat",function()
-					if recovery~=nil then
-						recovery.processedObjects=recovery.processedObjects or {}
-						if recovery.processedObjects[cleanupObjectGUID]==true then return end
-						recovery.processedObjects[cleanupObjectGUID]=true
-					end
-					--Returning an airborne Dragon head restores its real image with reload(), which invalidates
-					--the old TTS Object userdata for all four captured head objects. Identify them by GUID before
-					--touching that userdata, return the set once, and stop this object's ordinary cleanup here.
-					local dragonAirborneCleanup=againstDragonFullAttendInProgress~=nil and againstDragonFullAttendInProgress(cleanupPlayer)==true and againstDragonAirborneHeadGUID~=nil and againstDragonAirborneHeadGUID(cleanupObjectGUID)==true
-					if dragonAirborneCleanup==true then
-						againstDragonReturnAirborneHeads()
-						--The avatar is still raised at this cleanup boundary. Resolve site protection now so
-						--the Destroyed Site marker can settle underneath it before the avatar comes back down.
-						local pendingDragonAttack=gStates~=nil and gStates.apocalypseDragonPendingAttack or nil
-						if againstDragonResolveAirborneProtection~=nil then againstDragonResolveAirborneProtection(pendingDragonAttack) end
-						return
-					end
-					playAreaObj=getObjectFromGUID(cleanupObjectGUID)
-					if playAreaObj==nil then return end
-
-					-- A multi-defender Ruin is conquered only after the FINAL defender.
-					-- Return its revealed token beside survivors; do not send it to the
-					-- Ruin discard or award a premature adventure-site Shield/reward.
-					local ruinPosition=recovery~=nil and recovery.ruinReturns
-						and recovery.ruinReturns[cleanupObjectGUID] or nil
-					if ruinPosition~=nil then
-						combatTrackReturningObject(state,playAreaObj)
-						playAreaObj.setRotation({0,180,0})
-						playAreaObj.setPositionSmooth(ruinPosition,false,false)
-						return
-					end
-
-					--Return any Mana dice
-					if playAreaObj.type=="Dice" and not manaClaimDieHeld(playAreaObj.guid) then
-						combatReturnPreEndTurnDie(cleanupPlayer,playAreaObj.guid)
-					end
-
-					--Delete wound tokens, shards and face up potions.
-					if playAreaObj.getGMNotes()=="Unit Wound" or playAreaObj.getGMNotes()=="Volkare Reminder Token" or playAreaObj.getGMNotes()=="Trap Reminder Token" or playAreaObj.getGMNotes()=="Oasis Reminder Token" or
-						scriptObjectId(playAreaObj)=="Green Shard" or scriptObjectId(playAreaObj)=="Red Shard" or scriptObjectId(playAreaObj)=="Blue Shard" or scriptObjectId(playAreaObj)=="White Shard" or
-						((scriptObjectId(playAreaObj)=="Green Potion" or scriptObjectId(playAreaObj)=="Red Potion" or scriptObjectId(playAreaObj)=="Blue Potion" or scriptObjectId(playAreaObj)=="White Potion") and playAreaObj.is_face_down==false) or
-						(playAreaObj.getName()=="" and playAreaObj.type=="Tile" and monsterPugs[playAreaObj.guid]==nil) then
-						getObjectFromGUID(trashCan).putObject(playAreaObj)
-					end
-
-					--Return face down Potion
-					if ((scriptObjectId(playAreaObj)=="Green Potion" or scriptObjectId(playAreaObj)=="Red Potion" or scriptObjectId(playAreaObj)=="Blue Potion" or scriptObjectId(playAreaObj)=="White Potion") and playAreaObj.is_face_down==true) then
-						if gStates.mageSkills[playAreaObj.guid]~=nil then playAreaObj.setPositionSmooth(gStates.mageSkills[playAreaObj.guid],false,false) end
-					end
-
-					--Mark mine monster as defeated.
-					for _, monsters in pairs(gStates.mineMonsterQty) do
-						if monsters[playAreaObj.guid]~=nil and combatEnemyTokenDefeated(playAreaObj)==true then
-							monsters[playAreaObj.guid]="dead"
-							break
-						end
-					end
-
-					local dragonGroundCleanup=apocalypseDragonGroundCombatForPlayer~=nil and apocalypseDragonGroundCombatForPlayer(cleanupPlayer)==true and apocalypseDragonGroundCombatToken~=nil and select(1,apocalypseDragonGroundCombatToken(playAreaObj.guid))==true
-					if dragonGroundCleanup==true then
-						apocalypseDragonGroundResolveToken(playAreaObj)
-						apocalypseDragonGroundTryApplyLevelsBeforeRewards(cleanupPlayer)
-						return
-					end
-
-					-- Return surviving enemies using the calculator's recorded result, or
-					-- the manual face-down convention when the calculator was closed.
-					local enemyRegistered=monsterPugs[playAreaObj.guid]~=nil
-					local enemyDefeated=enemyRegistered and combatEnemyTokenDefeated(playAreaObj)==true
-					local enemyPartial=enemyRegistered and combatBossPartialRewardEligible(playAreaObj.guid)==true
-					if enemyRegistered and not enemyDefeated and not enemyPartial and dragonGroundCleanup~=true then
-						if gStates.monsterPlayLocation[playAreaObj.guid]==nil or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" then
-							--if manual drawn assign the avatar location as return spot.
-							if (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) and gStates.summonStates[playAreaObj.guid]~="summoned" and (turnOrder[cleanupPlayer].avatarLocation=="monster den" or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" or turnOrder[cleanupPlayer].avatarLocation=="ruin") then
-								gStates.monsterPlayLocation[playAreaObj.guid]={avatarPos[1], 2.5, avatarPos[3]}
-							end
-						end
-						if gStates.monsterPlayLocation[playAreaObj.guid]~=nil then
-							combatTrackReturningObject(state,playAreaObj)
-							if gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage]~=nil and gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]~=nil then
-								local pursuit=gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]
-								pursuit.state="Stunned" pursuit.stunned=true
-								playAreaObj.setRotation({0, 180, 0})
-								broadcastToAll(joinLang({translateWord[turnOrder[cleanupPlayer].mage],"{en} Stunned the Pursuing Rampager (Skips next turns Movement){it} ha Stordito il Nemico Inseguitore (salta il Movimento del prossimo turno){ru} «оглушает» преследователя (тот пропускает одно Движение){zh-tw} 暈眩了狂暴追擊者（它會跳過下次移動）{zh-cn}晕眩了狂暴追击者(它跳过下次行动){ko}: 추적하는 적 기절시킴. (다음 추적 단계 건너뜀.){es} Aturdido al agresor que lo persigue (se salta el movimiento del siguiente turno){fr} Étourdi le saccageur à la poursuite (ignore le mouvement des tours suivants){pt-br} Atordoou o Irascível Perseguidor (Pule próximos turnos de movimento).{de} hat den Verfolger betäubt (überspringt die Bewegung des nächsten Zuges)"}), positionToColor(cleanupPlayer))
-							elseif playAreaObj.is_face_down==true then
-								-- Only manually flipped survivors need turning face up on return.
-								local returningMonsterGUID=playAreaObj.guid
-								safeWaitTime("Combat",function()
-									local returningMonster=getObjectFromGUID(returningMonsterGUID)
-									if returningMonster~=nil then returningMonster.setRotation({0,180,0}) end
-								end,3)--long enough to have travelled back to the board.
-							end
-							if gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="horsemen" and horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
-								--Each Horseman is assigned to exactly one participant; a survivor returns to its Portal-card slot.
-								playAreaObj.setRotation({0,180,0})
-								playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
-								combatTrackReturningObject(state,playAreaObj)
-							elseif gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="leader" and factionLeaderForToken(playAreaObj.guid)~=nil then
-								factionLeaderReturnUnbeatenCoopToken(playAreaObj)
-							elseif getObjectFromGUID(turnOrder[nextTurnMerged("nextMage")].turnOrderTokenGUID).is_face_down==true and playAreaObj.getRotationValues()[2]==nil then
-								--Move to next players play area.
-								playAreaObj.setPositionSmooth({turnOrder[nextTurnMerged("nextMage")].seatPos*40-100, 1.5, -39.41},false,false)
-							else
-								if turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" and (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) then
-									gStates.monsterPlayLocation[playAreaObj.guid][1]=gStates.monsterPlayLocation[playAreaObj.guid][1]-0.22+(state.spawningGroundMonstersReturned*0.44)
-									gStates.monsterPlayLocation[playAreaObj.guid][2]=gStates.monsterPlayLocation[playAreaObj.guid][2]+(state.spawningGroundMonstersReturned*0.12)
-									state.spawningGroundMonstersReturned=state.spawningGroundMonstersReturned+1
-								end
-								if gStates.monsterPerks[playAreaObj.guid]~=nil and gStates.monsterPerks[playAreaObj.guid].wallFortified~=nil then setAssaultWallFortified(playAreaObj, false) end
-								playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
-								combatTrackReturningObject(state,playAreaObj)
-							end
-						end
-					end
-
-					-- Defeated enemies are removed; partial bosses still run their level handler.
-					-- A survivor without a registered return position uses the legacy discard fallback.
-					if enemyRegistered and dragonGroundCleanup~=true and (enemyDefeated
-						or enemyPartial or gStates.monsterPlayLocation[playAreaObj.guid]==nil) then
-						if horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
-							if enemyDefeated then horsemanResolveDefeat(playAreaObj,cleanupPlayer,coopCombatReward) end
-						elseif playAreaObj.getRotationValues()[2]~=nil then
-							combatDiscardMonster(playAreaObj,enemyDefeated,state.cleanupContext)
-						else--Faction Leaders are resolved by their own damage handler
-							combatTrackReturningObject(state,playAreaObj)
-							factionLeaderResolveCombatToken(playAreaObj,cleanupPlayer,state.cleanupContext,combatDiscardMonster)
-						end
-					end
-
-					--Discard Reward Tokens
-					local rewardDiscardGUID=combatRewardDiscardByNotes[playAreaObj.getGMNotes()]
-					if rewardDiscardGUID~=nil then
-						playAreaObj.setRotation({0,180,180})
-						local rewardDiscard=getObjectFromGUID(rewardDiscardGUID)
-						if rewardDiscard~=nil then rewardDiscard.putObject(playAreaObj) end
-					end
-
-					if playAreaObj.type=="Card" then cardDestination=cleanupPlayedCardAtEndTurn(playAreaObj,cleanupPlayer,cardDestination) end
-					local site=gStates.zigguratPyramidEncounter
-					if site==nil or not (site.cleanedSkills or {})[cleanupObjectGUID] then
-						cleanupPlayedSkillAtEndTurn(playAreaObj,cleanupPlayer)
-					end
-				end, tokenWait+3)
-				tokenWait=tokenWait+3
-			end
+		local queue={}
+		for _,playAreaObj in pairs(playerCombatObjects(turnOrder[cleanupPlayer].seatPos)) do
+			if playAreaObj.type~="Deck" then queue[#queue+1]=playAreaObj.guid end
 		end
-		safeWaitFrames("Combat",function() tokenRefill() end,tokenWait+1)
+		local tokenWait=playAreaCleanup.schedule(queue,function(cleanupObjectGUID)
+			if recovery~=nil then
+				recovery.processedObjects=recovery.processedObjects or {}
+				if recovery.processedObjects[cleanupObjectGUID]==true then return end
+				recovery.processedObjects[cleanupObjectGUID]=true
+			end
+			--Returning an airborne Dragon head restores its real image with reload(), which invalidates
+			--the old TTS Object userdata for all four captured head objects. Identify them by GUID before
+			--touching that userdata, return the set once, and stop this object's ordinary cleanup here.
+			local dragonAirborneCleanup=againstDragonFullAttendInProgress~=nil and againstDragonFullAttendInProgress(cleanupPlayer)==true and againstDragonAirborneHeadGUID~=nil and againstDragonAirborneHeadGUID(cleanupObjectGUID)==true
+			if dragonAirborneCleanup==true then
+				againstDragonReturnAirborneHeads()
+				--The avatar is still raised at this cleanup boundary. Resolve site protection now so
+				--the Destroyed Site marker can settle underneath it before the avatar comes back down.
+				local pendingDragonAttack=gStates~=nil and gStates.apocalypseDragonPendingAttack or nil
+				if againstDragonResolveAirborneProtection~=nil then againstDragonResolveAirborneProtection(pendingDragonAttack) end
+				return
+			end
+			local playAreaObj=getObjectFromGUID(cleanupObjectGUID)
+			if playAreaObj==nil then return end
+
+			-- A multi-defender Ruin is conquered only after the FINAL defender.
+			-- Return its revealed token beside survivors; do not send it to the
+			-- Ruin discard or award a premature adventure-site Shield/reward.
+			local ruinPosition=recovery~=nil and recovery.ruinReturns
+				and recovery.ruinReturns[cleanupObjectGUID] or nil
+			if ruinPosition~=nil then
+				combatTrackReturningObject(state,playAreaObj)
+				playAreaObj.setRotation({0,180,0})
+				playAreaObj.setPositionSmooth(ruinPosition,false,false)
+				return
+			end
+
+			--Return any Mana dice
+			if playAreaObj.type=="Dice" and not manaClaimDieHeld(playAreaObj.guid) then
+				combatReturnPreEndTurnDie(cleanupPlayer,playAreaObj.guid)
+			end
+
+			--Delete wound tokens, shards and face up potions.
+			if playAreaCleanup.consumable(playAreaObj,true) then
+				playAreaCleanup.discardConsumable(playAreaObj)
+			end
+
+			--Return face down Potion
+			if ((scriptObjectId(playAreaObj)=="Green Potion" or scriptObjectId(playAreaObj)=="Red Potion" or scriptObjectId(playAreaObj)=="Blue Potion" or scriptObjectId(playAreaObj)=="White Potion") and playAreaObj.is_face_down==true) then
+				if gStates.mageSkills[playAreaObj.guid]~=nil then playAreaObj.setPositionSmooth(gStates.mageSkills[playAreaObj.guid],false,false) end
+			end
+
+			--Mark mine monster as defeated.
+			for _, monsters in pairs(gStates.mineMonsterQty) do
+				if monsters[playAreaObj.guid]~=nil and combatEnemyTokenDefeated(playAreaObj)==true then
+					monsters[playAreaObj.guid]="dead"
+					break
+				end
+			end
+
+			local dragonGroundCleanup=apocalypseDragonGroundCombatForPlayer~=nil and apocalypseDragonGroundCombatForPlayer(cleanupPlayer)==true and apocalypseDragonGroundCombatToken~=nil and select(1,apocalypseDragonGroundCombatToken(playAreaObj.guid))==true
+			if dragonGroundCleanup==true then
+				apocalypseDragonGroundResolveToken(playAreaObj)
+				apocalypseDragonGroundTryApplyLevelsBeforeRewards(cleanupPlayer)
+				return
+			end
+
+			-- Return surviving enemies using the calculator's recorded result, or
+			-- the manual face-down convention when the calculator was closed.
+			local enemyRegistered=monsterPugs[playAreaObj.guid]~=nil
+			local enemyDefeated=enemyRegistered and combatEnemyTokenDefeated(playAreaObj)==true
+			local enemyPartial=enemyRegistered and combatBossPartialRewardEligible(playAreaObj.guid)==true
+			if enemyRegistered and not enemyDefeated and not enemyPartial and dragonGroundCleanup~=true then
+				if gStates.monsterPlayLocation[playAreaObj.guid]==nil or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" then
+					--if manual drawn assign the avatar location as return spot.
+					if (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) and gStates.summonStates[playAreaObj.guid]~="summoned" and (turnOrder[cleanupPlayer].avatarLocation=="monster den" or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" or turnOrder[cleanupPlayer].avatarLocation=="ruin") then
+						gStates.monsterPlayLocation[playAreaObj.guid]={avatarPos[1], 2.5, avatarPos[3]}
+					end
+				end
+				if gStates.monsterPlayLocation[playAreaObj.guid]~=nil then
+					combatTrackReturningObject(state,playAreaObj)
+					if gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage]~=nil and gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]~=nil then
+						local pursuit=gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]
+						pursuit.state="Stunned" pursuit.stunned=true
+						playAreaObj.setRotation({0, 180, 0})
+						broadcastToAll(joinLang({translateWord[turnOrder[cleanupPlayer].mage],"{en} Stunned the Pursuing Rampager (Skips next turns Movement){it} ha Stordito il Nemico Inseguitore (salta il Movimento del prossimo turno){ru} «оглушает» преследователя (тот пропускает одно Движение){zh-tw} 暈眩了狂暴追擊者（它會跳過下次移動）{zh-cn}晕眩了狂暴追击者(它跳过下次行动){ko}: 추적하는 적 기절시킴. (다음 추적 단계 건너뜀.){es} Aturdido al agresor que lo persigue (se salta el movimiento del siguiente turno){fr} Étourdi le saccageur à la poursuite (ignore le mouvement des tours suivants){pt-br} Atordoou o Irascível Perseguidor (Pule próximos turnos de movimento).{de} hat den Verfolger betäubt (überspringt die Bewegung des nächsten Zuges)"}), positionToColor(cleanupPlayer))
+					elseif playAreaObj.is_face_down==true then
+						-- Only manually flipped survivors need turning face up on return.
+						local returningMonsterGUID=playAreaObj.guid
+						safeWaitTime("Combat",function()
+							local returningMonster=getObjectFromGUID(returningMonsterGUID)
+							if returningMonster~=nil then returningMonster.setRotation({0,180,0}) end
+						end,3)--long enough to have travelled back to the board.
+					end
+					if gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="horsemen" and horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
+						--Each Horseman is assigned to exactly one participant; a survivor returns to its Portal-card slot.
+						playAreaObj.setRotation({0,180,0})
+						playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
+						combatTrackReturningObject(state,playAreaObj)
+					elseif gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="leader" and factionLeaderForToken(playAreaObj.guid)~=nil then
+						factionLeaderReturnUnbeatenCoopToken(playAreaObj)
+					elseif getObjectFromGUID(turnOrder[nextTurnMerged("nextMage")].turnOrderTokenGUID).is_face_down==true and playAreaObj.getRotationValues()[2]==nil then
+						--Move to next players play area.
+						playAreaObj.setPositionSmooth({turnOrder[nextTurnMerged("nextMage")].seatPos*40-100, 1.5, -39.41},false,false)
+					else
+						if turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" and (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) then
+							gStates.monsterPlayLocation[playAreaObj.guid][1]=gStates.monsterPlayLocation[playAreaObj.guid][1]-0.22+(state.spawningGroundMonstersReturned*0.44)
+							gStates.monsterPlayLocation[playAreaObj.guid][2]=gStates.monsterPlayLocation[playAreaObj.guid][2]+(state.spawningGroundMonstersReturned*0.12)
+							state.spawningGroundMonstersReturned=state.spawningGroundMonstersReturned+1
+						end
+						if gStates.monsterPerks[playAreaObj.guid]~=nil and gStates.monsterPerks[playAreaObj.guid].wallFortified~=nil then setAssaultWallFortified(playAreaObj, false) end
+						playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
+						combatTrackReturningObject(state,playAreaObj)
+					end
+				end
+			end
+
+			-- Defeated enemies are removed; partial bosses still run their level handler.
+			-- A survivor without a registered return position uses the legacy discard fallback.
+			if enemyRegistered and dragonGroundCleanup~=true and (enemyDefeated
+				or enemyPartial or gStates.monsterPlayLocation[playAreaObj.guid]==nil) then
+				if horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
+					if enemyDefeated then horsemanResolveDefeat(playAreaObj,cleanupPlayer,coopCombatReward) end
+				elseif playAreaObj.getRotationValues()[2]~=nil then
+					combatDiscardMonster(playAreaObj,enemyDefeated,state.cleanupContext)
+				else--Faction Leaders are resolved by their own damage handler
+					combatTrackReturningObject(state,playAreaObj)
+					factionLeaderResolveCombatToken(playAreaObj,cleanupPlayer,state.cleanupContext,combatDiscardMonster)
+				end
+			end
+
+			--Discard Reward Tokens
+			playAreaCleanup.discardReward(playAreaObj,combatRewardDiscardByNotes[playAreaObj.getGMNotes()],false)
+
+			if playAreaObj.type=="Card" then cardDestination=playAreaCleanup.card(playAreaObj,cleanupPlayer,cardDestination) end
+			local site=gStates.zigguratPyramidEncounter
+			if site==nil or not (site.cleanedSkills or {})[cleanupObjectGUID] then
+				playAreaCleanup.skill(playAreaObj,cleanupPlayer)
+			end
+		end)
+		safeWaitFrames("Combat",function()
+			playAreaCleanup.finish(scope)
+			tokenRefill()
+		end,tokenWait+1)
 
 		combatSchedulePreEndTurnAvatarDrop(cleanupPlayer,tokenRaised,avatarPos,avatarModel,state,tokenWait,recovery)
 		combatSchedulePreEndTurnStateRefresh(player,cleanupPlayer,state,tokenWait,recovery)
@@ -3630,15 +3616,9 @@ end
 -- Round/Turn skills are cleaned once; Coop/Comp remain for actual turn cleanup.
 function zigguratPyramidCleanup(site,onComplete)
 	local playerIndex=gStates.turnNumber
-	local discardZone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
-	if discardZone==nil or getObjectFromGUID(trashCan)==nil then error("Site cleanup destination missing") end
-	local cardDestination=nil
-	local alreadyDiscarded={}
-	for _,obj in ipairs(discardZone.getObjects(true)) do
-		alreadyDiscarded[obj.guid]=true
-		if cardDestination==nil and (obj.type=="Card" or obj.type=="Deck") then cardDestination=obj end
-	end
-	resourceCardsMaximalEffectBeforeEndTurn(site.seat)
+	if getObjectFromGUID(trashCan)==nil then error("Site cleanup destination missing") end
+	local cardDestination,alreadyDiscarded=playAreaCleanup.findDiscard(site.seat,true)
+	playAreaCleanup.prepareCards(site.seat,false)
 	manaClaimRegisterForTurn(playerIndex)
 	local guids,zoneObjects={},{}
 	for _,obj in ipairs(playerCombatObjects(site.seat)) do
@@ -3686,7 +3666,7 @@ function zigguratPyramidCleanup(site,onComplete)
 					local replacement=skillStateReplacement~=nil and skillStateReplacement[guid] or nil
 					if replacement~=nil then site.spent[replacement]=true end
 					if skill.skillType=="Turn" or skill.skillType=="Round" then
-						cleanupPlayedSkillAtEndTurn(obj,playerIndex)
+						playAreaCleanup.skill(obj,playerIndex)
 						if gStates.mageSkills~=nil and gStates.mageSkills[replacement or guid]~=nil then
 							site.cleanupPending[replacement or guid]=true
 						end
@@ -3695,11 +3675,8 @@ function zigguratPyramidCleanup(site,onComplete)
 					end
 				end
 			elseif rewardDiscardGUID~=nil then
-				local bag=getObjectFromGUID(rewardDiscardGUID)
-				if bag==nil then error("Faction reward discard missing") end
-				obj.setRotation({0,180,180})
 				site.cleanupPending[guid]=true
-				bag.putObject(obj)
+				playAreaCleanup.discardReward(obj,rewardDiscardGUID,true)
 			elseif obj.type=="Card" then
 				local data=gameCards[guid]
 				if alreadyDiscarded[guid] then
@@ -3709,7 +3686,7 @@ function zigguratPyramidCleanup(site,onComplete)
 				elseif data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
 					local disposition,reason
 					local cardName=obj.getName~=nil and obj.getName() or nil
-					cardDestination,disposition,reason=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination,true)
+					cardDestination,disposition,reason=playAreaCleanup.card(obj,playerIndex,cardDestination,true)
 					-- The Card reference may already have merged into a Deck.
 					cardDiagnostic(guid,cardName,disposition,reason)
 					if disposition=="removed" then
@@ -3721,48 +3698,25 @@ function zigguratPyramidCleanup(site,onComplete)
 						site.spent[guid]=true
 					end
 				end
-			elseif scriptObjectId(obj)=="Green Shard" or scriptObjectId(obj)=="Red Shard"
-				or scriptObjectId(obj)=="Blue Shard" or scriptObjectId(obj)=="White Shard"
-				or ((scriptObjectId(obj)=="Green Potion" or scriptObjectId(obj)=="Red Potion"
-				or scriptObjectId(obj)=="Blue Potion" or scriptObjectId(obj)=="White Potion")
-				and not obj.is_face_down) then
+			elseif playAreaCleanup.consumable(obj,false) then
 				site.cleanupPending[guid]=true
-				getObjectFromGUID(trashCan).putObject(obj)
+				playAreaCleanup.discardConsumable(obj)
 			end
 		end
 	end
 	local function finish()
-	for guid in pairs(site.committedMana or {}) do
-		site.spent[guid]=true
-		local mana=getObjectFromGUID(guid)
-		if mana~=nil and isManaTokenFigurine(mana) then
-			site.cleanupPending[guid]=true
-			mana.destruct()
-		end
+		playAreaCleanup.consumeMana(site.committedMana,site.spent,site.cleanupPending)
+		gStates.turnForfeited=forfeited
+		gStates.throwAwayCleanupByGUID=nil
+		resourceCardsResetZigguratEncounter(site.seat)
+		gStates.monsterOffsetX=0
+		gStates.monsterOffsetZ=0
 	end
-	gStates.turnForfeited=forfeited
-	gStates.throwAwayCleanupByGUID=nil
-	resourceCardsResetZigguratEncounter(site.seat)
-	gStates.monsterOffsetX=0
-	gStates.monsterOffsetZ=0
-	end
-	local index=0
-	local function step()
-		if zigguratPyramidState()~=site or site.phase~="transition" then
-			onComplete(false,"Site state changed during cleanup")
-			return
-		end
-		index=index+1
-		if index>#queue then
-			local ok,problem=pcall(finish)
-			onComplete(ok,problem)
-			return
-		end
-		local ok,problem=pcall(process,queue[index])
+	playAreaCleanup.schedule(queue,process,function(ok,problem)
 		if not ok then onComplete(false,problem) return end
-		safeWaitFrames("Combat",step,3)
-	end
-	safeWaitFrames("Combat",step,3)
+		local finished,finishProblem=pcall(finish)
+		onComplete(finished,finishProblem)
+	end,function() return zigguratPyramidState()==site and site.phase=="transition" end)
 end
 
 function zigguratPyramidInteract(player,mouseButton,id)
@@ -3792,10 +3746,12 @@ function zigguratPyramidInteract(player,mouseButton,id)
 				return
 			end
 		end
+		local scope=playAreaCleanup.begin(site.seat,"intermediate")
 		site.phase="transition"
 		zigguratPyramidRefresh()
 		local function afterCleanup(ok,problem)
 		if not ok then
+			playAreaCleanup.finish(scope)
 			site.cleanupFailed=true
 			zigguratPyramidRefresh()
 			rewindTransactionFinish(owner)
@@ -3812,6 +3768,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		local fights=ziggurat and {monsterPiles.green,monsterPiles.purple,monsterPiles.tan}
 			or {monsterPiles.gray,monsterPiles.white,monsterPiles.red}
 		local function deploy()
+			playAreaCleanup.finish(scope)
 			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
 			site.cleanupPending=nil
 			site.cleanupExpectedDiscards=nil
@@ -3856,29 +3813,9 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		safeWaitFrames("Combat",function()
 			safeWaitCondition("Combat",deploy,function()
 				if zigguratPyramidState()~=site then return true end
-				local present={}
-				for _,obj in ipairs(playerCombatObjects(site.seat)) do present[obj.guid]=true end
-				for guid in pairs(site.cleanupPending or {}) do
-					local obj=getObjectFromGUID(guid)
-					if obj~=nil and (present[guid] or obj.isSmoothMoving()) then return false end
-				end
-				-- Leaving the play zone is not proof of a successful discard.
-				-- Verify the GUID actually arrived in a loose card or deck.
-				local expected=site.cleanupExpectedDiscards or {}
-				if next(expected)~=nil then
-					local zone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
-					if zone==nil then return false end
-					local found={}
-					for _,obj in ipairs(zone.getObjects(true)) do
-						if obj.type=="Card" then found[obj.guid]=true
-						elseif obj.type=="Deck" then
-							for _,entry in ipairs(obj.getObjects()) do found[entry.guid]=true end
-						end
-					end
-					for guid in pairs(expected) do if not found[guid] then return false end end
-				end
-				return true
+				return playAreaCleanup.settled(site.seat,site.cleanupPending,site.cleanupExpectedDiscards)
 			end,8,function()
+				playAreaCleanup.finish(scope)
 				rewindTransactionFinish(owner)
 				site.cleanupFailed=true
 				zigguratPyramidRefresh()

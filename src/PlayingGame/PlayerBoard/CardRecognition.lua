@@ -173,6 +173,7 @@ end
 function resourceCardsPanelOpen()
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
     return not trackerPrivate.trackerWasDisabled and resourceCardsPanelReady()
+        and not (gStates.playAreaCleanup~=nil and gStates.playAreaCleanup.mode=="intermediate")
         and not (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition")
         and current~=nil and resourceCardsSeatEnabled(current.seatPos)
 end
@@ -3520,6 +3521,12 @@ function resourceCardsResetZigguratEncounter(seat)
         site.fame=(site.fame or 0)+(base.fame or 0)-conditionalFame
         site.rep=(site.rep or 0)+(base.rep or 0)-conditionalRep
     end
+    resourceCardsResetEncounter(seat)
+end
+
+-- Reset encounter-local assignments without applying site-specific fame or
+-- advancing the actual turn. Other multi-encounter callers can use this.
+function resourceCardsResetEncounter(seat)
     resourceCardScanBySeat[seat]=nil
     gStates.combatWoundApplication=nil
     gStates.battleHardenedAttackKey=nil
@@ -5359,7 +5366,7 @@ function resourceCardsThrowAwayReason(card)
         and resourceCardsArtifactBroken(card.guid,card) then return "artifact" end
     -- A resumed End Turn must retain the pre-cleanup verdict after a reload,
     -- even if its source Action has already moved to discard.
-    local saved=gStates~=nil and (gStates.preEndTurn==true
+    local saved=gStates~=nil and (gStates.preEndTurn==true or gStates.playAreaCleanup~=nil
         or (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition"))
         and gStates.throwAwayCleanupByGUID or nil
     if saved~=nil and saved[card.guid]~=nil then return saved[card.guid] end
@@ -5409,7 +5416,8 @@ end
 -- Marker reconciliation while minimized is independent of card recalculation.
 function resourceCardsMaximalEffectOffDrop(obj)
     if obj==nil or gStates==nil or gStates.firstStarted~=true
-        or gStates.preEndTurn==true or resourceCardsPanelOpen() then return end
+        or gStates.preEndTurn==true or gStates.playAreaCleanup~=nil
+        or resourceCardsPanelOpen() then return end
     local current=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
     local seat=current~=nil and current.seatPos or nil
     local data=gameCards~=nil and gameCards[obj.guid] or nil
@@ -5430,7 +5438,8 @@ function resourceCardsMaximalEffectOffDrop(obj)
     end
     local guid=obj.guid
     local function update()
-        if gStates==nil or gStates.preEndTurn==true or resourceCardsPanelOpen() then return end
+        if gStates==nil or gStates.preEndTurn==true or gStates.playAreaCleanup~=nil
+            or resourceCardsPanelOpen() then return end
         local zone=getObjectFromGUID(playerPlayAreas[seat])
         if zone==nil then return end
         local cards={}

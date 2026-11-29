@@ -387,11 +387,7 @@ end
 function __tryObjectEnterContainer_raw(container, object)
 	if protectedObjectCanEnterContainer(container,object)==false then return false end
     if gStates.preEndTurn==false and container.type=="Card" and object.type=="Card" then
-		local site=gStates.zigguratPyramidEncounter
-		local permit=site~=nil and site.phase=="transition" and site.cleanupCardMerge or nil
-		if permit~=nil and ((permit.destination==container.guid and permit.source==object.guid)
-			or (permit.destination==object.guid and permit.source==container.guid)) then
-			print("Site cleanup: permitted Card-to-Card merge "..container.guid.." / "..object.guid)
+		if playAreaCleanup.mergePermitted(container.guid,object.guid) then
 			return true
 		end
 		for _, turnDetails in pairs(turnOrder) do

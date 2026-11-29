@@ -22,6 +22,10 @@ setmetatable(env,{__index=_G})
 env.getObjectFromGUID=function() return nil end
 local scaledRecords={first=true,second=true,third=true}
 env.playAreaScaleForgetObject=function(obj) scaledRecords[obj.guid]=nil end
+local shared=read("src/Shared.lua")
+local cleanupStart=assert(shared:find("playAreaCleanup={}",1,true))
+local cleanupEnd=assert(shared:find("--Shared physical dice roller",cleanupStart,true))
+assert(load(shared:sub(cleanupStart,cleanupEnd-1),"shared cleanup","t",env))()
 assert(load(source:sub(first,last-1),"cleanup discard","t",env))()
 
 local function scaleObject(obj)
@@ -84,8 +88,7 @@ local b=assert(events:find("--TTS can serialize runtime",a,true))
 local protected=false
 env.protectedObjectCanEnterContainer=function() return not protected end
 env.gStates.preEndTurn=false
-env.gStates.zigguratPyramidEncounter={phase="transition"}
-local site=env.gStates.zigguratPyramidEncounter
+local scope=env.playAreaCleanup.begin(1,"intermediate")
 local firstSite,secondSite,thirdSite=card("first",0.75),card("second",0.75),card("third",0.75)
 local play={getObjects=function() return {secondSite,thirdSite} end}
 local units={getObjects=function() return {} end}
@@ -115,7 +118,7 @@ firstSite.putObject=function(other)
 end
 destination,disposition,reason=env.cleanupPlayedCardAtEndTurn(secondSite,1,destination,true)
 assert(destination.type=="Deck" and reason=="discard","Second card forms discard deck using original fast transfer")
-assert(site.cleanupCardMerge==nil,"Merge authorization cleared immediately")
+assert(env.playAreaCleanup.mergePermit==nil,"Merge authorization cleared immediately")
 assert(env.gStates.preEndTurn==false,"Intermediate cleanup must not enter End Turn")
 assert(not allow(firstSite,secondSite),"No authorization leaks after merge")
 local result=env.cleanupPlayedCardAtEndTurn(thirdSite,1,destination,true)
@@ -123,7 +126,10 @@ assert(result==destination and result.count==3,"Third card joins the existing di
 -- Errors must also clear the temporary authorization.
 firstSite.putObject=function() error("Simulated TTS error") end
 assert(not pcall(env.cleanupPlayedCardAtEndTurn,secondSite,1,firstSite,true),"Transfer error propagates")
-assert(site.cleanupCardMerge==nil,"Merge authorization cleared on error")
+assert(env.playAreaCleanup.mergePermit==nil,"Merge authorization cleared on error")
+env.playAreaCleanup.finish(scope)
+assert(not env.playAreaCleanup.active(),"Standalone scope releases automation")
+assert(env.gStates.playAreaCleanup==nil,"No saved scope leak")
 assert(source:find("drawn.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize taken cards")
 assert(source:find("deedDeck.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize the source deck")
 assert(read("src/PlayingGame/GameFlow/Turn.lua"):find(

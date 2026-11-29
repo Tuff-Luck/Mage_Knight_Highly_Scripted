@@ -70,6 +70,10 @@ local env={
     end
 }
 setmetatable(env,{__index=_G})
+local shared=read("src/Shared.lua")
+local cleanupStart=assert(shared:find("playAreaCleanup={}",1,true))
+local cleanupEnd=assert(shared:find("--Shared physical dice roller",cleanupStart,true))
+assert(load(shared:sub(cleanupStart,cleanupEnd-1),"shared cleanup","t",env))()
 local run=assert(load(matCode.."\n"..underCode
     .."\nreturn playerBoardScheduleCrookedUnder",
     "Crooked card Auto-Under","t",env))()
