@@ -231,6 +231,16 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
             or (effects.unitAssignments or 0)>0 or effects.defenseInvalid
         combatConfig.combatPanelShowsWounds=showTotal
         combatPanelSetAttribute("CombatTotalRow","active",showTotal and "true" or "false")
+        local prompt="Perform Damage Phase →"
+        if effects.defenseCommitted then
+            prompt=effects.defenseFlexible and "Defense adjustable →" or "Defense locked →"
+        end
+        combatPanelSetAttribute("CombatDamagePhasePrompt","text",prompt)
+        combatPanelSetAttribute("CombatDamagePhasePrompt","color",
+            effects.defenseFlexible and "rgb(0.65,0.90,0.65)" or "White")
+        combatPanelSetAttribute("CombatApplyWounds","tooltip",
+            effects.defenseCommitted and not effects.defenseFlexible
+                and ("Defense locked: "..tostring(effects.defenseReason or "existing strict commitment")) or "")
         if showTotal then
             -- The XML's fixed-width, right-anchored Panel is outside any
             -- HorizontalLayout, so Unity's layout group cannot expand its child.
@@ -263,7 +273,10 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                 or "rgb(0.23,0.37,0.24)")
             -- The commit confirmation already explains the consequences.
             -- Clear any tooltip cached from an earlier calculator refresh.
-            combatPanelSetAttribute("CombatApplyWounds","tooltip","")
+            -- A locked encounter explains its eligibility restriction.
+            combatPanelSetAttribute("CombatApplyWounds","tooltip",
+                effects.defenseCommitted and not effects.defenseFlexible
+                    and ("Defense locked: "..tostring(effects.defenseReason or "existing strict commitment")) or "")
             combatPanelSetAttribute("CombatKnockoutWarning","active",knockout and "true" or "false")
             if knockout then
                 combatPanelSetAttribute("CombatKnockoutWarning","text",
