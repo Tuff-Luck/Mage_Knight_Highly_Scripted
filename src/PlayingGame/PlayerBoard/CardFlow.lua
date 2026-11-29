@@ -1227,6 +1227,28 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 			-- exit cannot apply the old multiplier in reverse.
 			if playAreaScaleForgetObject~=nil then playAreaScaleForgetObject(card) end
 			card.setScale({1.5,1,1.5})
+			if intermediate then
+				-- Place the loose card at its real destination first. An immediate
+				-- putObject after lifting on the play mat can report success without
+				-- moving the card. The site coordinator verifies this physical
+				-- placement and only merges a still-loose card after it settles.
+				local seat=turnOrder[playerIndex].seatPos
+				local zone=getObjectFromGUID(deedDeckDiscardZones[seat])
+				if zone==nil then error("Intermediate discard zone missing") end
+				local pos=cardDestination~=nil and cardDestination.getPosition() or zone.getPosition()
+				local guid=card.guid
+				local usedHands=card.use_hands==true
+				if usedHands then card.use_hands=false end
+				card.setRotation({0,180,0})
+				card.setPosition({pos[1],pos[2]+0.7,pos[3]})
+				if usedHands then
+					safeWaitFrames("PlayerBoard.CardFlow",function()
+						local live=getObjectFromGUID(guid)
+						if live~=nil then live.use_hands=true end
+					end,3)
+				end
+				return cardDestination,"removed","discard"
+			end
 			if gStates.timeBending=="Started" and playerIndex==gStates.realTurn then
 				if card.guid==(gStates.timeBendingRemovedGUID or timeBendingGUID) then
 					gStates.timeBendingRemovedSeat=turnOrder[playerIndex].seatPos

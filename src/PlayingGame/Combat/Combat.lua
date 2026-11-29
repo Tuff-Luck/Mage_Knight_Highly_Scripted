@@ -3573,6 +3573,8 @@ function zigguratPyramidRefresh()
 		status="{en}Trap resolved. Choose your next encounter.{it}Trappola risolta. Scegli il prossimo incontro.{ru}Ловушка пройдена. Выберите следующую встречу.{zh-tw}陷阱已處理。選擇下一場遭遇。{zh-cn}陷阱已处理。选择下一场遭遇。{ko}함정 해결. 다음 조우를 선택하세요.{es}Trampa resuelta. Elige el siguiente encuentro.{fr}Piège résolu. Choisissez la prochaine rencontre.{pt-br}Armadilha resolvida. Escolha o próximo encontro.{de}Falle abgehandelt. Wähle die nächste Begegnung."
 	elseif site.phase=="fight" then
 		status="{en}Fight the possessed enemy.{it}Combatti il nemico posseduto.{ru}Сразитесь с одержимым врагом.{zh-tw}與附身敵人戰鬥。{zh-cn}与附身敌人战斗。{ko}빙의된 적과 전투하세요.{es}Lucha contra el enemigo poseído.{fr}Combattez l'ennemi possédé.{pt-br}Enfrente o inimigo possuído.{de}Bekämpfe den besessenen Gegner."
+	elseif site.cleanupFailed then
+		status="{en}Cleanup failed. Use TTS Rewind.{it}Pulizia fallita. Usa il riavvolgimento TTS.{ru}Ошибка очистки. Используйте перемотку TTS.{zh-tw}清理失敗。請使用 TTS 時間回溯。{zh-cn}清理失败。请使用 TTS 时间回溯。{ko}정리 실패. TTS 되감기를 사용하세요.{es}Error de limpieza. Usa el rebobinado de TTS.{fr}Échec du nettoyage. Utilisez le retour arrière TTS.{pt-br}Falha na limpeza. Use o retrocesso TTS.{de}Aufräumen fehlgeschlagen. Nutze TTS-Zeit zurückspulen."
 	elseif site.phase=="transition" or site.deploying then
 		status="{en}Preparing next encounter…{it}Preparazione del prossimo incontro…{ru}Подготовка следующей встречи…{zh-tw}準備下一場遭遇…{zh-cn}准备下一场遭遇…{ko}다음 조우 준비 중…{es}Preparando el siguiente encuentro…{fr}Préparation de la prochaine rencontre…{pt-br}Preparando o próximo encontro…{de}Nächste Begegnung wird vorbereitet…"
 	else
@@ -3630,12 +3632,25 @@ function zigguratPyramidCleanup(site,onComplete)
 	local playerIndex=gStates.turnNumber
 	local discardZone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
 	if discardZone==nil or getObjectFromGUID(trashCan)==nil then error("Site cleanup destination missing") end
-	local cardDestination=nil
 	local alreadyDiscarded={}
-	for _,obj in ipairs(discardZone.getObjects()) do
-		alreadyDiscarded[obj.guid]=true
-		if cardDestination==nil and (obj.type=="Card" or obj.type=="Deck") then cardDestination=obj end
+	local function discardContents(exclude)
+		local zone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
+		local pile,found,loose=nil,{},{}
+		if zone==nil then return nil,found,loose end
+		for _,obj in ipairs(zone.getObjects(true)) do
+			if obj.type=="Card" then
+				found[obj.guid]=true
+				loose[obj.guid]=obj
+				if obj.guid~=exclude and pile==nil then pile=obj end
+			elseif obj.type=="Deck" then
+				for _,entry in ipairs(obj.getObjects()) do found[entry.guid]=true end
+				pile=obj
+			end
+		end
+		return pile,found,loose
 	end
+	local _,initialContents=discardContents()
+	for guid in pairs(initialContents) do alreadyDiscarded[guid]=true end
 	resourceCardsMaximalEffectBeforeEndTurn(site.seat)
 	manaClaimRegisterForTurn(playerIndex)
 	local guids,zoneObjects={},{}
@@ -3651,8 +3666,8 @@ function zigguratPyramidCleanup(site,onComplete)
 			inZoneAtCleanup=zoneObjects[guid]==true,
 			inCommittedScan=(site.committedObjects or {})[guid]==true}
 		site.cleanupDiagnostics[#site.cleanupDiagnostics+1]=data
-		if type(log)=="function" then
-			log("Site cleanup floor "..tostring(site.floor)..": "..guid
+		if type(print)=="function" then
+			print("Site cleanup floor "..tostring(site.floor)..": "..guid
 				.." "..tostring(data.name or "").." "..tostring(disposition).." ("..tostring(reason)..")"
 				.." zoneAtCommit="..tostring(data.inZoneAtCommit)
 				.." zoneAtCleanup="..tostring(data.inZoneAtCleanup)
@@ -3707,6 +3722,7 @@ function zigguratPyramidCleanup(site,onComplete)
 				elseif data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
 					local disposition,reason
 					local cardName=obj.getName~=nil and obj.getName() or nil
+					local cardDestination=discardContents(guid)
 					cardDestination,disposition,reason=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination,true)
 					-- The Card reference may already have merged into a Deck.
 					cardDiagnostic(guid,cardName,disposition,reason)
@@ -3756,9 +3772,50 @@ function zigguratPyramidCleanup(site,onComplete)
 			onComplete(ok,problem)
 			return
 		end
-		local ok,problem=pcall(process,queue[index])
+		local guid=queue[index]
+		local ok,problem=pcall(process,guid)
 		if not ok then onComplete(false,problem) return end
-		safeWaitFrames("Combat",step,3)
+		if not site.cleanupExpectedDiscards[guid] then
+			safeWaitFrames("Combat",step,3)
+			return
+		end
+		-- Wait for THIS card to arrive and settle before moving the next.
+		-- Reacquire the destination instead of trusting putObject's return.
+		local function arrived()
+			if zigguratPyramidState()~=site then return true end
+			local pile,found,loose=discardContents(guid)
+			if not found[guid] then return false end
+			local card=loose[guid]
+			if card==nil then return true end -- already merged into a discard Deck
+			return card.resting==true and not card.isSmoothMoving()
+				and (pile==nil or (pile.resting==true and not pile.isSmoothMoving()))
+		end
+		local function failed()
+			local live=getObjectFromGUID(guid)
+			local pos=live~=nil and live.getPosition() or nil
+			print("Site discard failed GUID "..guid.." position="
+				..(pos~=nil and (tostring(pos[1])..","..tostring(pos[2])..","..tostring(pos[3])) or "not loose"))
+			onComplete(false,"Discard transfer failed for "..guid)
+		end
+		local function continue()
+			if zigguratPyramidState()~=site then onComplete(false,"Site state changed") return end
+			local pile,found,loose=discardContents(guid)
+			local card=loose[guid]
+			if card~=nil and pile~=nil then
+				-- Both objects are now in the discard zone and settled. Only
+				-- a loose card that did not physically stack needs putObject.
+				local merged=pcall(pile.putObject,card)
+				if not merged then failed() return end
+				safeWaitCondition("Combat",function() safeWaitFrames("Combat",step,3) end,function()
+					if zigguratPyramidState()~=site then return true end
+					local _,current,remaining=discardContents(guid)
+					return current[guid]==true and remaining[guid]==nil
+				end,4,failed)
+			else
+				safeWaitFrames("Combat",step,3)
+			end
+		end
+		safeWaitCondition("Combat",continue,arrived,6,failed)
 	end
 	safeWaitFrames("Combat",step,3)
 end
@@ -3794,6 +3851,8 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		zigguratPyramidRefresh()
 		local function afterCleanup(ok,problem)
 		if not ok then
+			site.cleanupFailed=true
+			zigguratPyramidRefresh()
 			rewindTransactionFinish(owner)
 			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
 			return
@@ -3856,7 +3915,8 @@ function zigguratPyramidInteract(player,mouseButton,id)
 				for _,obj in ipairs(playerCombatObjects(site.seat)) do present[obj.guid]=true end
 				for guid in pairs(site.cleanupPending or {}) do
 					local obj=getObjectFromGUID(guid)
-					if obj~=nil and (present[guid] or obj.isSmoothMoving()) then return false end
+					if not (site.cleanupExpectedDiscards or {})[guid]
+						and obj~=nil and (present[guid] or obj.isSmoothMoving()) then return false end
 				end
 				-- Leaving the play zone is not proof of a successful discard.
 				-- Verify the GUID actually arrived in a loose card or deck.
@@ -3865,7 +3925,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 					local zone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
 					if zone==nil then return false end
 					local found={}
-					for _,obj in ipairs(zone.getObjects()) do
+					for _,obj in ipairs(zone.getObjects(true)) do
 						if obj.type=="Card" then found[obj.guid]=true
 						elseif obj.type=="Deck" then
 							for _,entry in ipairs(obj.getObjects()) do found[entry.guid]=true end
@@ -3876,6 +3936,8 @@ function zigguratPyramidInteract(player,mouseButton,id)
 				return true
 			end,8,function()
 				rewindTransactionFinish(owner)
+				site.cleanupFailed=true
+				zigguratPyramidRefresh()
 				safeBroadcastToColor("Site cleanup did not settle or a card failed to reach discard. Use TTS Rewind to recover.",player.color,warningColor)
 				if type(log)=="function" then
 					for guid in pairs(site.cleanupExpectedDiscards or {}) do

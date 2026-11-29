@@ -239,6 +239,58 @@ eq(env.gStates.monsterOffsetX,0,"Cleanup resets horizontal offset")
 eq(env.gStates.monsterOffsetZ,0,"Cleanup resets vertical offset")
 eq(reset,1,"Calculator reset once")
 eq(env.gStates.turnForfeited,false,"Cleanup does not change turn state")
+-- Empty discard pile, then first loose card, then a Deck. Exercise the
+-- real coordinator's per-card arrival checks with an asynchronous mock.
+objects={}
+site.spent={} site.traps={} site.committedObjects={} site.committedMana={}
+site.previewMana={} site.phase="transition"
+local discardContents={}
+discard.getObjects=function() return discardContents end
+env.playerCombatObjects=function()
+    local list={}
+    for _,obj in pairs(objects) do if not obj.atDiscard then list[#list+1]=obj end end
+    return list
+end
+local transfers=0
+for _,guid in ipairs({"improvisation","promise","determination"}) do
+    local obj=object(guid,"Card")
+    obj.resting=true
+    obj.getPosition=function() return {0,1,0} end
+    obj.putObject=function(other)
+        local deck={guid="discardDeck",type="Deck",resting=true,isSmoothMoving=function() return false end}
+        local entries={{guid=obj.guid},{guid=other.guid}}
+        deck.getObjects=function() return entries end
+        deck.putObject=function(nextCard)
+            entries[#entries+1]={guid=nextCard.guid}
+            objects[nextCard.guid]=nil
+            discardContents={deck}
+            return deck
+        end
+        objects[obj.guid]=nil objects[other.guid]=nil
+        discardContents={deck}
+        return deck
+    end
+end
+env.cleanupPlayedCardAtEndTurn=function(obj,_,pile,intermediate)
+    eq(intermediate,true,"Site placement path")
+    transfers=transfers+1
+    obj.atDiscard=true
+    discardContents[#discardContents+1]=obj
+    if transfers==1 then eq(pile,nil,"Empty discard before first card")
+    else assert(pile~=nil,"Reacquired discard destination before next card") end
+    return pile,"removed","discard"
+end
+completed=false
+env.safeWaitCondition=function(_,fn,predicate)
+    assert(predicate(),"Actual discard membership checked before continuing")
+    fn()
+end
+realCleanup(site,function(ok,problem) assert(ok,tostring(problem));completed=true end)
+while #callbacks>0 do local cb=table.remove(callbacks,1) cb.fn() end
+eq(completed,true,"Three-card empty-pile cleanup finishes")
+eq(transfers,3,"Every card transferred")
+eq(#discardContents,1,"All discards form one pile")
+eq(#discardContents[1].getObjects(),3,"Three GUIDs verified in discard deck")
 -- Ensure the new zero-wound branch is executable without actually drawing
 -- any cards, and the ordinary zero-wound case is still a no-op.
 local woundEnv={

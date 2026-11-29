@@ -76,6 +76,20 @@ pile,disposition,reason=env.cleanupPlayedCardAtEndTurn(unowned,1,pile,true)
 assert(pile==before and disposition=="retained" and reason=="notInDeedInventory",
     "Intermediate cleanup must distinguish an unowned card from a deferred effect")
 assert(unowned.position==nil,"Ownership failure must not silently move the card")
+local discardZone={getPosition=function() return {12,1,34} end}
+env.deedDeckDiscardZones={[1]="discard"}
+env.getObjectFromGUID=function(guid) if guid=="discard" then return discardZone end end
+local firstSite=card("first",0.75)
+local destination,disposition,reason=env.cleanupPlayedCardAtEndTurn(firstSite,1,nil,true)
+assert(destination==nil and disposition=="removed" and reason=="discard","Empty site discard starts by placement")
+assert(firstSite.position[1]==12 and firstSite.position[3]==34,"Empty discard uses actual zone location")
+local secondSite=card("second",0.75)
+firstSite.getPosition=function() return firstSite.position end
+firstSite.putObject=function() error("Do not merge at the same time as moving the card") end
+destination,disposition,reason=env.cleanupPlayedCardAtEndTurn(secondSite,1,firstSite,true)
+assert(destination==firstSite and reason=="discard","Loose card destination remains valid")
+assert(secondSite.position[1]==12 and secondSite.position[3]==34,"Second card moves over first discard")
+assert(secondSite.rotation[2]==180 and secondSite.rotation[3]==0,"Tilted payment is straightened")
 assert(source:find("drawn.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize taken cards")
 assert(source:find("deedDeck.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize the source deck")
 assert(read("src/PlayingGame/GameFlow/Turn.lua"):find(
