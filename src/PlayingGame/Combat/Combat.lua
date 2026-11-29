@@ -3019,6 +3019,8 @@ end
 -- summon dropping a shared neighbour too early.
 function combatSummonLiftOccupants(summonGUID, summonerGUID, target, seatPos)
 	gStates.summonLiftedTokens=gStates.summonLiftedTokens or {}
+	local scaleRecords=gStates.playAreaScaledObjects or {}
+	local summonFactor=(scaleRecords[summonGUID] or {}).factor or 1
 	for _,other in ipairs(playerCombatObjects(seatPos)) do
 		local guid=other~=nil and other.guid or nil
 		if guid~=nil and guid~=summonGUID and guid~=summonerGUID
@@ -3026,7 +3028,10 @@ function combatSummonLiftOccupants(summonGUID, summonerGUID, target, seatPos)
 			and (gStates.summonedEnemyScales==nil or gStates.summonedEnemyScales[guid]==nil) then
 			local p=other.getPosition()
 			local distance2=(p[1]-target[1])^2+(p[3]-target[3])^2
-			if distance2<1.25^2 then
+			-- Keep the overlap test proportional to both tokens, including mixed-scale arrivals.
+			local otherFactor=(scaleRecords[guid] or {}).factor or 1
+			local clearance=1.25*(summonFactor+otherFactor)/2
+			if distance2<clearance^2 then
 				local raised=gStates.summonLiftedTokens[guid]
 				if raised~=nil then
 					raised.waiting[summonGUID]=true
@@ -3114,9 +3119,6 @@ summonMonster=function(player, mouseButton, id, rewindReady)
 			withTokenPoolReady(preferredPile,function()
 				-- An abandoned fight must not produce a late summon after its cleanup has started.
 				if gStates.preEndTurn==true or gStates.summonStates[id]~="SummonDone" then finishSummon(order) return end
-				-- First summon 1.6 left; each subsequent summon adds another 1.5.
-				-- Aim at mat height so the joint forms with the token sitting flat.
-				local summonTarget={location[1]-1.6-(1.5*(order-1)),1.08,location[3]}
 				local actualPileGUID=factionMonsterPileGUID(monsterColor,summonerFaction)
 				local actualPile=getObjectFromGUID(actualPileGUID)
 				local drawPos=actualPile~=nil and actualPile.getPosition() or location
@@ -3134,9 +3136,22 @@ summonMonster=function(player, mouseButton, id, rewindReady)
 				summonedMonster.setScale({0.70,1.00,0.70})
 				local summonSeat=turnOrder[gStates.turnNumber]~=nil and turnOrder[gStates.turnNumber].seatPos or nil
 				if summonSeat~=nil then playAreaScaleApplyObject(summonSeat,summonedMonster,true) end
+				-- Use the actual applied play-area multipliers, not the Cards-only setting.
+				local scaleRecords=gStates.playAreaScaledObjects or {}
+				local summonFactor=(scaleRecords[summonedMonster.guid] or {}).factor or 1
+				local ownerFactor=(scaleRecords[id] or {}).factor or 1
+				local possessedOffset=0
+				for _,attachment in ipairs(summoner.getAttachments()) do
+					local data=monsterPugs[attachment.guid]
+					if data~=nil and data.pugType=="possessed" then possessedOffset=0.8 break end
+				end
+				-- At natural scale: first summon 1.6 left, subsequent summons another 1.5.
+				-- Reserve extra room for the Possessed marker once, not for every summon.
+				-- Keep the landing height unchanged so the Fixed joint forms on the mat.
+				local offset=(1.0+possessedOffset)*ownerFactor+(0.6+1.5*(order-1))*summonFactor
+				local summonTarget={location[1]-offset,1.08,location[3]}
 				-- Hold any existing enemy occupying this slot above the mat during the flight.
-				local seat=turnOrder[gStates.turnNumber]~=nil and turnOrder[gStates.turnNumber].seatPos or nil
-				if seat~=nil then combatSummonLiftOccupants(summonedMonster.guid,id,summonTarget,seat) end
+				if summonSeat~=nil then combatSummonLiftOccupants(summonedMonster.guid,id,summonTarget,summonSeat) end
 				summonedMonster.setPositionSmooth(summonTarget,false,false)
 				local summonPile=getObjectFromGUID(summonPileGUID)
 				local summonPilePos=summonPile~=nil and summonPile.getPosition() or drawPos
