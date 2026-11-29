@@ -2673,29 +2673,41 @@ combatConfig.captureDefenseMana=function(seat)
 end
 
 combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
-    if type(lock.defenseAvailableCards)~="table" or type(lock.defenseOutcome)~="table"
-        or type(lock.defenseSourceKeys)~="table" or type(lock.rangeSourceKeys)~="table"
-        or ledger.previewKnockout or ledger.handDiscardApplied
-        or (ledger.previewUnitAssignments or 0)>0
-        or #(lock.attackDiscards or {})>0 or next(lock.enemyEffects or {})~=nil then return nil end
+    if type(lock.defenseAvailableCards)~="table" then return nil,"pre-Damage hand/play snapshot unavailable" end
+    if type(lock.defenseOutcome)~="table" or type(lock.defenseSourceKeys)~="table"
+        or type(lock.rangeSourceKeys)~="table" then return nil,"missing phase snapshot" end
+    if ledger.previewKnockout or ledger.handDiscardApplied then return nil,"Knockout or hand discard" end
+    if (ledger.previewUnitAssignments or 0)>0 then return nil,"Unit damage" end
+    if #(lock.attackDiscards or {})>0 then return nil,"committed Attack discards" end
+    if next(lock.enemyEffects or {})~=nil then return nil,"special enemy effects" end
     for _,result in pairs(lock.damageResults or {}) do
-        if result.paralyse or #(result.units or {})>0 then return nil end
+        if result.paralyse or #(result.units or {})>0 then return nil,"Paralysis or Unit damage" end
     end
-    for _,entry in ipairs(lock.entries or {}) do
-        if entry.preview or entry.attackOnly or entry.bossType~=nil
-            or entry.data==nil or entry.data.monsters~=nil then return nil end
+    for _,entry in ipairs(lock.earlyEntries or lock.entries or {}) do
+        if entry.preview or entry.attackOnly or entry.bossType~=nil or entry.data==nil then
+            return nil,"special enemy or encounter"
+        end
+        -- A resolved summon is already part of the frozen enemy snapshot.
+        -- Ordinary Block substitution does not move or draw another token.
+        -- Never relax an unresolved summon; its incoming attack is not known.
+        if entry.data.monsters~=nil then
+            if not entry.summonDone or (tonumber(entry.summonPending) or 0)>0
+                or #(entry.summoned or {})==0 then return nil,"unresolved summon" end
+        end
     end
     local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
-    if scan==nil or (scan.unitState~=nil and next(scan.unitState.units or {})~=nil)
-        or scan.heroFirstWoundIgnored
-        or scan.preventUnitDamage or scan.heroPsychicBlock
-        or scan.ignoreSiteFortifications or next(scan.attackTransforms or {})~=nil then return nil end
+    if scan==nil then return nil,"resource scan unavailable" end
+    if scan.unitState~=nil and next(scan.unitState.units or {})~=nil then return nil,"active Units" end
+    if scan.heroFirstWoundIgnored or scan.preventUnitDamage or scan.heroPsychicBlock
+        or scan.ignoreSiteFortifications or next(scan.attackTransforms or {})~=nil then
+        return nil,"special combat modifiers"
+    end
     local mana=combatConfig.captureDefenseMana(lock.seat)
     local keys,objects,discardOwners={},{},{}
     for _,source in ipairs(lock.sources or {}) do
         if source.conditionalFireAttack~=nil or source.conditionalCounterattack~=nil
             or source.excessBlockArmour or source.flameWave or source.explosiveBolt
-            or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil end
+            or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil,"conditional combat source: "..tostring(source.name) end
         if lock.defenseSourceKeys[source.key] then
             local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock)
             -- A split/mixed card (e.g. Tempered Steel) may stay committed
@@ -2718,10 +2730,10 @@ combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
     for _,source in ipairs(lock.sources or {}) do
         if not objects[source.guid] then keys[source.key]=nil end
     end
-    if next(keys)==nil then return nil end
+    if next(keys)==nil then return nil,"no eligible committed defensive cards" end
     for owner,record in pairs(scan.cards or {}) do
         for _,guid in pairs(record.links or {}) do
-            if objects[guid] and discardOwners[owner]~=guid then return nil end
+            if objects[guid] and discardOwners[owner]~=guid then return nil,"linked committed defense" end
         end
     end
     for guid,owner in pairs(scan.defenseManaPayments or {}) do
@@ -2815,9 +2827,17 @@ combatConfig.woundConfirmChoice=function(player,id)
                 confirmation.seat,confirmation.color)
             if captured then confirmation.ledger.phaseLock.defenseAvailableCards=available end
             if confirmation.trapGUID==nil then
-                local planned,plan=pcall(combatConfig.buildFlexibleDefensePlan,
+                local planned,plan,reason=pcall(combatConfig.buildFlexibleDefensePlan,
                     confirmation.ledger.phaseLock,confirmation.ledger)
-                if planned then flexiblePlan=plan end
+                if planned then
+                    flexiblePlan=plan
+                    confirmation.ledger.phaseLock.flexibleDefenseReason=reason
+                else
+                    confirmation.ledger.phaseLock.flexibleDefenseReason="eligibility error: "..tostring(plan)
+                    print("Flexible Defense eligibility error: "..tostring(plan))
+                end
+            else
+                confirmation.ledger.phaseLock.flexibleDefenseReason="trap encounter"
             end
         end
         if confirmation.trapGUID~=nil then zigguratPyramidCaptureCommit() end
@@ -3826,6 +3846,9 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local _,pendingHand,pendingDiscard,changed,effects=combatConfig.woundPending(ledger)
     effects.defenseInvalid=earlyLock~=nil and earlyLock.flexibleDefense~=nil
         and not defenseValid
+    effects.defenseCommitted=earlyLock~=nil
+    effects.defenseFlexible=earlyLock~=nil and earlyLock.flexibleDefense~=nil
+    effects.defenseReason=earlyLock~=nil and earlyLock.flexibleDefenseReason or nil
     totalRowHeight=totalRowHeight+trackerPrivate.combatPanelRenderer.woundSummary(
         totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
 
