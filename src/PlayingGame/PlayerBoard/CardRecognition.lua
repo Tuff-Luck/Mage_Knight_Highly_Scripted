@@ -1084,7 +1084,12 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
             for _,value in pairs(costRecord.resources or {}) do
                 if type(value)=="number" and value>0 then return false end
             end
-            if (lock.objectKeys or {})[guid] and not (lock.defenseObjectKeys or {})[guid] then return false end
+            if (lock.objectKeys or {})[guid] then
+                -- During planning, a direct defense candidate may still be
+                -- committed; after enabling, only actually released objects
+                -- can pay a new discard. Frozen mixed cards must never pay.
+                if lock.flexibleDefense~=nil or not (lock.defenseObjectKeys or {})[guid] then return false end
+            end
             for _,original in ipairs(lock.sources or {}) do
                 if original.guid==guid and not (lock.defenseObjectKeys or {})[guid] then return false end
             end
@@ -2681,7 +2686,8 @@ combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
             or entry.data==nil or entry.data.monsters~=nil then return nil end
     end
     local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
-    if scan==nil or scan.unitState~=nil or scan.heroFirstWoundIgnored
+    if scan==nil or (scan.unitState~=nil and next(scan.unitState.units or {})~=nil)
+        or scan.heroFirstWoundIgnored
         or scan.preventUnitDamage or scan.heroPsychicBlock
         or scan.ignoreSiteFortifications or next(scan.attackTransforms or {})~=nil then return nil end
     local mana=combatConfig.captureDefenseMana(lock.seat)
@@ -2692,11 +2698,25 @@ combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
             or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil end
         if lock.defenseSourceKeys[source.key] then
             local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock)
-            if not eligible then return nil end
-            if discardGUID~=nil then discardOwners[discardGUID]=source.guid end
-            keys[source.key]=true
-            objects[source.guid]=true
+            -- A split/mixed card (e.g. Tempered Steel) may stay committed
+            -- while independent ordinary Block cards are rearranged. Do not
+            -- disable flexibility for the whole encounter on its account.
+            if eligible then
+                if discardGUID~=nil then discardOwners[discardGUID]=source.guid end
+                keys[source.key]=true
+                objects[source.guid]=true
+            end
         end
+    end
+    -- Never release a physical object if another committed source on that
+    -- object must remain frozen, even when one key is independently eligible.
+    for _,source in ipairs(lock.sources or {}) do
+        if (lock.sourceKeys or {})[source.key] and not keys[source.key] then
+            objects[source.guid]=nil
+        end
+    end
+    for _,source in ipairs(lock.sources or {}) do
+        if not objects[source.guid] then keys[source.key]=nil end
     end
     if next(keys)==nil then return nil end
     for owner,record in pairs(scan.cards or {}) do
