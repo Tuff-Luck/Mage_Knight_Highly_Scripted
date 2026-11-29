@@ -1274,3 +1274,46 @@ end)()
         "Damage confirmation must fingerprint the incoming outcome")
     print("Flexible Defense incoming outcome regressions passed")
 end)()
+
+
+-- Eligibility is captured before the physical Damage phase. Include both
+-- hand implementations, individual cards and stacks, but never deck or discard.
+;(function()
+    local oldLookup,oldHand,oldPlay,oldPlayer=getObjectFromGUID,handZones,playerPlayAreas,Player
+    local handCards={{type="Card",guid="handCard"},
+        {type="Deck",guid="handStack",getObjects=function()
+            return {{guid="stackCard"},{guid="stackWound"}}
+        end}}
+    local playCards={{type="Card",guid="playedCard"},{type="Tile",guid="skillToken"}}
+    local nativeCards={{type="Card",guid="nativeCard"},{type="Card",guid="handCard"}}
+    local hand={getObjects=function() return handCards end}
+    local play={getObjects=function() return playCards end}
+    handZones={[1]="hand"}
+    playerPlayAreas={[1]="play"}
+    getObjectFromGUID=function(guid)
+        if guid=="hand" then return hand end
+        if guid=="play" then return play end
+        error("Unexpected zone "..tostring(guid))
+    end
+    Player={Red={getHandObjects=function() return nativeCards end}}
+    local available=combatConfig.captureDefenseAvailability(1,"Red")
+    for _,guid in ipairs({"handCard","stackCard","stackWound","playedCard","nativeCard"}) do
+        eq(available[guid],true,"Pre-Damage card available "..guid)
+    end
+    eq(available.handStack,nil,"Container is not a card identity")
+    eq(available.skillToken,nil,"Non-card object not in Deed eligibility set")
+    nativeCards[#nativeCards+1]={type="Card",guid="newWound"}
+    eq(available.newWound,nil,"Snapshot cannot acquire later damage cards")
+    handZones={}
+    eq(combatConfig.captureDefenseAvailability(1,"Red").nativeCard,true,"Native hand alone supported")
+    Player=nil
+    eq(combatConfig.captureDefenseAvailability(1,"Red"),nil,"No hand observation means strict lock")
+    handZones={[1]="hand"}
+    playerPlayAreas={}
+    eq(combatConfig.captureDefenseAvailability(1,"Red"),nil,"No play observation means strict lock")
+    playerPlayAreas={[1]="play"}
+    handCards[2].getObjects=function() error("Unreadable stack") end
+    eq(combatConfig.captureDefenseAvailability(1,"Red"),nil,"Unreadable stack cannot authorize flexibility")
+    getObjectFromGUID,handZones,playerPlayAreas,Player=oldLookup,oldHand,oldPlay,oldPlayer
+    print("Flexible Defense pre-Damage card eligibility regressions passed")
+end)()
