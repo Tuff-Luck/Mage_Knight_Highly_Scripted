@@ -240,7 +240,7 @@ eq(env.gStates.monsterOffsetZ,0,"Cleanup resets vertical offset")
 eq(reset,1,"Calculator reset once")
 eq(env.gStates.turnForfeited,false,"Cleanup does not change turn state")
 -- Empty discard pile, then first loose card, then a Deck. Exercise the
--- real coordinator's per-card arrival checks with an asynchronous mock.
+-- real coordinator's fast transfers and its carried-forward destination.
 objects={}
 site.spent={} site.traps={} site.committedObjects={} site.committedMana={}
 site.previewMana={} site.phase="transition"
@@ -272,19 +272,19 @@ for _,guid in ipairs({"improvisation","promise","determination"}) do
     end
 end
 env.cleanupPlayedCardAtEndTurn=function(obj,_,pile,intermediate)
-    eq(intermediate,true,"Site placement path")
+    eq(intermediate,true,"Site discard path")
     transfers=transfers+1
     obj.atDiscard=true
-    discardContents[#discardContents+1]=obj
-    if transfers==1 then eq(pile,nil,"Empty discard before first card")
-    else assert(pile~=nil,"Reacquired discard destination before next card") end
-    return pile,"removed","discard"
+    if transfers==1 then
+        eq(pile,nil,"Empty discard before first card")
+        discardContents={obj}
+        return obj,"removed","discard"
+    end
+    assert(pile~=nil,"Carried-forward discard destination before next card")
+    return pile.putObject(obj),"removed","discard"
 end
 completed=false
-env.safeWaitCondition=function(_,fn,predicate)
-    assert(predicate(),"Actual discard membership checked before continuing")
-    fn()
-end
+env.safeWaitCondition=function() error("Fast cleanup must not wait for each card to settle") end
 realCleanup(site,function(ok,problem) assert(ok,tostring(problem));completed=true end)
 while #callbacks>0 do local cb=table.remove(callbacks,1) cb.fn() end
 eq(completed,true,"Three-card empty-pile cleanup finishes")

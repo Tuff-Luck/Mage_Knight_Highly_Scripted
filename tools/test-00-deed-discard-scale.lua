@@ -76,20 +76,54 @@ pile,disposition,reason=env.cleanupPlayedCardAtEndTurn(unowned,1,pile,true)
 assert(pile==before and disposition=="retained" and reason=="notInDeedInventory",
     "Intermediate cleanup must distinguish an unowned card from a deferred effect")
 assert(unowned.position==nil,"Ownership failure must not silently move the card")
-local discardZone={getPosition=function() return {12,1,34} end}
-env.deedDeckDiscardZones={[1]="discard"}
-env.getObjectFromGUID=function(guid) if guid=="discard" then return discardZone end end
-local firstSite=card("first",0.75)
+-- Exercise the actual container callback, with the source still in a Play
+-- Area. This models the suspected reason the fast site discard was rejected.
+local events=read("src/PlayingGame/GameFlow/Events.lua")
+local a=assert(events:find("function __tryObjectEnterContainer_raw(",1,true))
+local b=assert(events:find("--TTS can serialize runtime",a,true))
+local protected=false
+env.protectedObjectCanEnterContainer=function() return not protected end
+env.gStates.preEndTurn=false
+env.gStates.zigguratPyramidEncounter={phase="transition"}
+local site=env.gStates.zigguratPyramidEncounter
+local firstSite,secondSite,thirdSite=card("first",0.75),card("second",0.75),card("third",0.75)
+local play={getObjects=function() return {secondSite,thirdSite} end}
+local units={getObjects=function() return {} end}
+env.playerPlayAreas={[1]="play"}
+env.playerUnitAreas={[1]="units"}
+env.getObjectFromGUID=function(guid)
+    if guid=="play" then return play elseif guid=="units" then return units end
+end
+assert(load(events:sub(a,b-1),"container callback","t",env))()
+local allow=env.__tryObjectEnterContainer_raw
+assert(not allow(firstSite,secondSite),"Without permission the original Card-to-Card discard is blocked")
+env.gStates.preEndTurn=true
+assert(allow(firstSite,secondSite),"Normal End Turn already permits the same merge")
+env.gStates.preEndTurn=false
 local destination,disposition,reason=env.cleanupPlayedCardAtEndTurn(firstSite,1,nil,true)
-assert(destination==nil and disposition=="removed" and reason=="discard","Empty site discard starts by placement")
-assert(firstSite.position[1]==12 and firstSite.position[3]==34,"Empty discard uses actual zone location")
-local secondSite=card("second",0.75)
-firstSite.getPosition=function() return firstSite.position end
-firstSite.putObject=function() error("Do not merge at the same time as moving the card") end
-destination,disposition,reason=env.cleanupPlayedCardAtEndTurn(secondSite,1,firstSite,true)
-assert(destination==firstSite and reason=="discard","Loose card destination remains valid")
-assert(secondSite.position[1]==12 and secondSite.position[3]==34,"Second card moves over first discard")
-assert(secondSite.rotation[2]==180 and secondSite.rotation[3]==0,"Tilted payment is straightened")
+assert(destination==firstSite and disposition=="removed" and reason=="discard","First discard seeds empty pile")
+assert(firstSite.position[1]==-70.54 and firstSite.position[3]==-43.20,"Original empty-pile coordinates")
+local merge=firstSite.putObject
+firstSite.putObject=function(other)
+    assert(allow(firstSite,other),"Authorized site transfer must pass the real callback")
+    assert(not allow(firstSite,thirdSite),"Unrelated cards remain protected")
+    assert(not allow(secondSite,thirdSite),"Play-area stacking remains blocked during cleanup")
+    protected=true
+    assert(not allow(firstSite,other),"Protected-object gate still takes precedence")
+    protected=false
+    return merge(other)
+end
+destination,disposition,reason=env.cleanupPlayedCardAtEndTurn(secondSite,1,destination,true)
+assert(destination.type=="Deck" and reason=="discard","Second card forms discard deck using original fast transfer")
+assert(site.cleanupCardMerge==nil,"Merge authorization cleared immediately")
+assert(env.gStates.preEndTurn==false,"Intermediate cleanup must not enter End Turn")
+assert(not allow(firstSite,secondSite),"No authorization leaks after merge")
+local result=env.cleanupPlayedCardAtEndTurn(thirdSite,1,destination,true)
+assert(result==destination and result.count==3,"Third card joins the existing discard deck")
+-- Errors must also clear the temporary authorization.
+firstSite.putObject=function() error("Simulated TTS error") end
+assert(not pcall(env.cleanupPlayedCardAtEndTurn,secondSite,1,firstSite,true),"Transfer error propagates")
+assert(site.cleanupCardMerge==nil,"Merge authorization cleared on error")
 assert(source:find("drawn.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize taken cards")
 assert(source:find("deedDeck.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize the source deck")
 assert(read("src/PlayingGame/GameFlow/Turn.lua"):find(
