@@ -2236,7 +2236,9 @@ combatConfig.woundCommitSignature=function(ledger)
             earlyGroups=phase.earlyGroups,rowBlock=phase.rowBlock,
             spentRange=phase.spentRange,damage=phase.damage,
             damageResults=phase.damageResults,attackDiscards=phase.attackDiscards,
-            defenseOutcome=phase.defenseOutcome
+            defenseOutcome=phase.defenseOutcome,
+            rangeSourceKeys=phase.rangeSourceKeys,rangeObjectKeys=phase.rangeObjectKeys,
+            defenseSourceKeys=phase.defenseSourceKeys,defenseObjectKeys=phase.defenseObjectKeys
         })
     end
     if ledger.phaseLock==nil then
@@ -2427,6 +2429,50 @@ function resourceCardsRequestCombatWounds(player)
     UI.setAttribute("CombatDamageConfirm","active","true")
 end
 
+-- Capture which physical Deed cards were available BEFORE any damage is
+-- applied. Cards drawn after this boundary must never fund an earlier Block.
+-- This is a one-time hand/play inspection, not a per-scan cost. A missing
+-- or unreadable zone leaves the eligibility snapshot absent (strict lock).
+combatConfig.captureDefenseAvailability=function(seat,color)
+    local available={}
+    local function inspect(objects)
+        if type(objects)~="table" then return false end
+        for _,obj in ipairs(objects) do
+            if obj.type=="Card" and type(obj.guid)=="string" then
+                available[obj.guid]=true
+            elseif obj.type=="Deck" then
+                if obj.getObjects==nil then return false end
+                local ok,cards=pcall(obj.getObjects)
+                if not ok or type(cards)~="table" then return false end
+                for _,card in ipairs(cards) do
+                    if type(card.guid)~="string" then return false end
+                    available[card.guid]=true
+                end
+            end
+        end
+        return true
+    end
+    local function inspectZone(guid)
+        if guid==nil or getObjectFromGUID==nil then return nil end
+        local zone=getObjectFromGUID(guid)
+        if zone==nil or zone.getObjects==nil then return nil end
+        local ok,objects=pcall(zone.getObjects)
+        if not ok then return false end
+        return inspect(objects)
+    end
+    local hand=inspectZone(handZones~=nil and handZones[seat] or nil)
+    if hand==false then return nil end
+    local player=Player~=nil and color~=nil and Player[color] or nil
+    if player~=nil and player.getHandObjects~=nil then
+        local ok,objects=pcall(player.getHandObjects)
+        if not ok or not inspect(objects) then return nil end
+        hand=true
+    end
+    if hand~=true then return nil end
+    if inspectZone(playerPlayAreas~=nil and playerPlayAreas[seat] or nil)~=true then return nil end
+    return available
+end
+
 -- Only a confirmed and successfully snapshotted action reaches the physical
 -- wound routine. No custom Undo: Rewind Time restores the entire pre-commit
 -- table, including the attack ledger and Units.
@@ -2493,6 +2539,8 @@ combatConfig.woundConfirmChoice=function(player,id)
                 return
             end
             confirmation.ledger.phaseLock=combatFrozenCopy(preview)
+            confirmation.ledger.phaseLock.defenseAvailableCards=
+                combatConfig.captureDefenseAvailability(confirmation.seat,confirmation.color)
         end
         if confirmation.trapGUID~=nil then zigguratPyramidCaptureCommit() end
         local ok,startedOrError=pcall(resourceCardsApplyCombatWounds,player,
