@@ -35,7 +35,7 @@ return function(deps)
             linkedObjects[1]=skillLink.skillGUID
             if skillLink.manaGUID~=nil then linkedObjects[2]=skillLink.manaGUID end
         end
-        return {guid=card.guid,known=known,complete=choice~=nil,powered=linked,
+        return {guid=card.guid,kind="card",known=known,complete=choice~=nil,powered=linked,
             links=linkedObjects,
             linkedSkill=linked and skillLink.skillGUID or nil,
             status=linked and "purple" or (choice~=nil and "green" or "yellow"),
