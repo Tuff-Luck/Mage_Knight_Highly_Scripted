@@ -58,7 +58,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             attackAssignmentsClearForObject(source.key)
             targetGUID,targetIndex=nil,nil
         end
-        if source.forkedLightning and targetIndex~=nil
+        if (source.forkedLightning or source.flexibleDefense) and targetIndex~=nil
             and not resourceCardsCombatTargetAcceptsSource(source.key,targetGUID,source) then
             combatAssignmentState.targets[source.key]=nil
             combatAssignmentState.explicit[source.key]=nil
@@ -87,8 +87,15 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
         local autoCombatMove=moveOnly and source.move>0 and combatCumbersomeActive
             and not attackAssignmentsIsTargeting(source.key)
         if targetIndex==nil and (autoCombatMove or (not moveOnly and not influenceOnly)) then
+            local eligible=autoCombatMove and cumbersome or nil
+            if source.flexibleDefense then
+                eligible=function(guid)
+                    return (not autoCombatMove or cumbersome(guid))
+                        and resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
+                end
+            end
             targetGUID=combatNearestEnemyGUID(source,entries,
-                autoCombatMove and cumbersome or nil,observation~=nil and observation.positions or nil)
+                eligible,observation~=nil and observation.positions or nil)
             combatAssignmentState.targets[source.key]=targetGUID
             combatAssignmentState.explicit[source.key]=autoCombatMove and targetGUID~=nil or nil
             targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
