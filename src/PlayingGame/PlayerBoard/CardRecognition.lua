@@ -2860,7 +2860,13 @@ combatConfig.woundConfirmChoice=function(player,id)
                     resourceCardsSourceChanged()
                 end
                 rewindTransactionFinish(owner)
-                if enabled then resourceCardsSourceChanged() end
+                if enabled then resourceCardsSourceChanged()
+                elseif success and existingLock==nil and confirmation.trapGUID==nil then
+                    local reason=confirmation.ledger.phaseLock.flexibleDefenseReason
+                    if reason~=nil then
+                        safeBroadcastToColor("Defense locked: "..reason,color,warningColor)
+                    end
+                end
             end)
         if not ok or startedOrError~=true then
             -- A synchronous exception can bypass the normal finish callback.
