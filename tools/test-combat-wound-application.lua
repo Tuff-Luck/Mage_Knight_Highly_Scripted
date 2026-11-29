@@ -1286,8 +1286,10 @@ end)()
         end}}
     local playCards={{type="Card",guid="playedCard"},{type="Tile",guid="skillToken"}}
     local nativeCards={{type="Card",guid="nativeCard"},{type="Card",guid="handCard"}}
-    local hand={getObjects=function() return handCards end}
-    local play={getObjects=function() return playCards end}
+    -- TTS scripting zones can hide cards with incompatible tags unless
+    -- getObjects(true) is used. The native hand is only a partial fallback.
+    local hand={getObjects=function(ignoreTags) return ignoreTags and handCards or {} end}
+    local play={getObjects=function(ignoreTags) return ignoreTags and playCards or {} end}
     handZones={[1]="hand"}
     playerPlayAreas={[1]="play"}
     getObjectFromGUID=function(guid)
@@ -1296,8 +1298,11 @@ end)()
         error("Unexpected zone "..tostring(guid))
     end
     Player={Red={getHandObjects=function() return nativeCards end}}
+    local oldScan,oldCards=resourceCardScanBySeat,gameCards
+    resourceCardScanBySeat={[1]={cards={raisedCard={kind="card"},unrelated={kind="skill"}}}}
+    gameCards={raisedCard={cardType="Starting"}}
     local available=combatConfig.captureDefenseAvailability(1,"Red")
-    for _,guid in ipairs({"handCard","stackCard","stackWound","playedCard","nativeCard"}) do
+    for _,guid in ipairs({"handCard","stackCard","stackWound","playedCard","nativeCard","raisedCard"}) do
         eq(available[guid],true,"Pre-Damage card available "..guid)
     end
     eq(available.handStack,nil,"Container is not a card identity")
@@ -1315,6 +1320,7 @@ end)()
     handCards[2].getObjects=function() error("Unreadable stack") end
     eq(combatConfig.captureDefenseAvailability(1,"Red"),nil,"Unreadable stack cannot authorize flexibility")
     getObjectFromGUID,handZones,playerPlayAreas,Player=oldLookup,oldHand,oldPlay,oldPlayer
+    resourceCardScanBySeat,gameCards=oldScan,oldCards
     print("Flexible Defense pre-Damage card eligibility regressions passed")
 end)()
 
@@ -1456,6 +1462,10 @@ end)()
     records.late={complete=true,resources={block=2},links={}}
     gameCards.late.resourceKey="battle"
     eq(#lockSources(lock,{late}),0,"Newly drawn card cannot Block retroactively")
+    local accepted,reason=combatConfig.directDefenseSource(late,scan,available,lock.flexibleDefense.mana,lock)
+    eq(accepted,false,"New source without pre-Damage provenance rejected")
+    assert(reason:find("not recorded in hand or play before Damage",1,true),
+        "Report actual missing card provenance instead of reminder error")
     objects.die.getRotationValue=function() return "Blue Mana" end
     eq(#lockSources(lock,{powered}),0,"Changed mana face cannot fund earlier Block")
     objects.die.getRotationValue=function() return "Red Mana" end
