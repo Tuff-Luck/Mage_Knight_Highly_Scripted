@@ -3603,6 +3603,10 @@ function zigguratPyramidCaptureCommit()
 	if site==nil or site.phase~="trap" then return end
 	site.committedObjects=site.committedObjects or {}
 	for _,obj in ipairs(playerCombatObjects(site.seat)) do site.committedObjects[obj.guid]=true end
+	-- The authoritative calculator scan also includes tucked discard payments
+	-- outside the shallow scripting zone. Freeze those GUIDs before cleanup
+	-- moves their parent card and destroys the physical payment link.
+	for guid in pairs(site.previewObjects or {}) do site.committedObjects[guid]=true end
 	site.committedMana=site.committedMana or {}
 	for manaGUID in pairs(site.previewMana or {}) do site.committedMana[manaGUID]=true end
 end
@@ -3742,7 +3746,8 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			return
 		end
 		site.history[tostring(floor)]={trap=site.selected,resolved=true}
-		site.traps={} site.selected=nil site.previewMana={} site.committedMana={} site.committedObjects={}
+		site.traps={} site.selected=nil site.previewMana={} site.previewObjects={}
+		site.committedMana={} site.committedObjects={}
 		local hero=turnOrder[gStates.turnNumber]
 		local ziggurat=hero.avatarLocation=="ziggurat"
 		local trapBag=ziggurat and monsterPiles.zigguratTrap or monsterPiles.pyramidTrap

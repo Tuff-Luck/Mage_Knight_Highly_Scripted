@@ -5842,6 +5842,15 @@ local function renderSeat(seatPos)
     do
         local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
         if site~=nil and site.phase~="fight" then
+            -- The calculator recovers previously observed cards by X/Z even
+            -- when a tucked/stacked card misses the shallow play-zone query.
+            -- Keep the same physical GUIDs for the trap commitment, including
+            -- cards paid as discard costs which generate no resources themselves.
+            site.previewObjects={}
+            for guid,placement in pairs(placements) do
+                if placement=="play" then site.previewObjects[guid]=true end
+            end
+            for guid in pairs(discarded or {}) do site.previewObjects[guid]=true end
             site.previewMana={}
             for guid in pairs(usedMana or {}) do site.previewMana[guid]=true end
             for guid in pairs(sidewaysSkillMana or {}) do site.previewMana[guid]=true end

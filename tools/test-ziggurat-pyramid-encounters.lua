@@ -65,10 +65,14 @@ eq(attributes["zigguratPyramidInteractClimb1:interactable"],"false","Ascend gate
 env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractClimb1")
 eq(rewindStarts,0,"Unresolved direct callback cannot advance")
 site.previewMana={die=true}
+site.previewObjects={improvisation=true,rage=true}
 env.zigguratPyramidCaptureCommit()
 site.previewMana={}
+site.previewObjects={}
 env.zigguratPyramidTrapResolved("a")
 eq(site.committedMana.die,true,"Committed mana survives subsequent scan")
+eq(site.committedObjects.rage,true,"Tucked discard payment missing from zone is captured")
+eq(site.committedObjects.improvisation,true,"Parent played card is captured")
 eq(attributes["zigguratPyramidInteractClimb1:interactable"],"true","Resolved trap unlocks Ascend")
 site.claimed["1"]=true
 env.zigguratPyramidRefresh()
@@ -99,6 +103,7 @@ eq(cleanupCalls,1,"First intermediate cleanup")
 eq(site.floor,2,"Ascend to floor two")
 eq(#draws,2,"Two floor-two traps")
 eq(site.history["1"].trap,"a","Previous trap archived")
+eq(next(site.previewObjects),nil,"No previous-floor scan candidates leak into next encounter")
 local selected=nil
 for guid,obj in pairs(objects) do
     if selected==nil then selected=guid else obj.is_face_down=true end
@@ -139,6 +144,21 @@ end
 object("trap","Tile","Trap Reminder Token")
 site.traps.trap=true env.gStates.monsterPerks.trap={attack={P={1}}}
 object("ordinary","Card") object("deferred","Card") object("oldDiscard","Card")
+object("improvisation","Card") object("rage","Card") object("unplayedHandCard","Card")
+-- Simulate the real shallow zone omitting the tucked Rage, even though
+-- the calculator had found it and consumed it as Improvisation's cost.
+env.playerCombatObjects=function()
+    local list={}
+    for guid,obj in pairs(objects) do
+        if guid~="rage" and guid~="unplayedHandCard" then list[#list+1]=obj end
+    end
+    return list
+end
+site.phase="trap"
+site.previewObjects={improvisation=true,rage=true}
+env.zigguratPyramidCaptureCommit()
+site.previewObjects={}
+site.phase="transition"
 object("turnSkill","Tile") object("coopSkill","Tile")
 object("reward","Tile","Apocalypse Cult Reward")
 object("mana","Figurine") object("die","Dice") object("unusedMana","Figurine")
@@ -172,6 +192,10 @@ realCleanup(site)
 eq(removed.trap,true,"Trap removed")
 eq(env.gStates.monsterPerks.trap,nil,"Trap perk cleared")
 eq(removed.ordinary,true,"Normal card discarded")
+eq(removed.improvisation,true,"Improvisation discarded")
+eq(removed.rage,true,"Tucked Rage discarded despite missing zone membership")
+eq(removed.unplayedHandCard,nil,"Unplayed hand card remains untouched")
+eq(site.spent.rage,nil,"Discarded payment is not permanently marked spent")
 eq(site.spent.ordinary,nil,"A legitimately recovered discarded card is not blocked")
 eq(retained.deferred,true,"Deferred effect card retained")
 eq(site.spent.deferred,true,"Deferred card cannot regenerate resources")
@@ -209,4 +233,19 @@ woundEnv.zigguratPyramidTrapReady=function() return nil end
 eq(woundEnv.resourceCardsApplyCombatWounds({color="Red"}),false,"Ordinary zero-wound commit remains a no-op")
 assert(combat:find('drawID:sub(1,23)~="zigguratPyramidInteract"',1,true),"Interface-specific camera suppression")
 assert(recognition:find('gStates.combatWoundApplication=nil',1,true),"Encounter damage ledger reset")
+-- Test the actual scan-to-commit handoff, not merely a hand-built GUID list.
+local start=assert(recognition:find("    do\n        local site=zigguratPyramidState",assert(recognition:find("local function renderSeat",1,true)),true))
+local finish=assert(recognition:find('    if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.payments"',start,true))
+local snapshot={phase="trap"}
+local scanEnv=setmetatable({
+    zigguratPyramidState=function() return snapshot end,
+    placements={improvisation="play",rage="play",inventory="crystal"},
+    discarded={rage="improvisation"},
+    usedMana={redDie="improvisation"},
+},{__index=_G})
+assert(load(recognition:sub(start,finish-1),"site scan snapshot","t",scanEnv))()
+eq(snapshot.previewObjects.rage,true,"Actual scan exports tilted payment")
+eq(snapshot.previewObjects.improvisation,true,"Actual scan exports played parent")
+eq(snapshot.previewObjects.inventory,nil,"Unplayed inventory excluded")
+eq(snapshot.previewMana.redDie,true,"Spent die remains recorded")
 print("Ziggurat/Pyramid sequential encounter regressions passed")
