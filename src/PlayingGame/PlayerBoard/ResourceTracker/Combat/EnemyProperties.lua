@@ -97,7 +97,8 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
             local sourceKey=reduction.id or tostring(reduction.source)
             local choice=chosenAttacks~=nil and chosenAttacks[sourceKey] or nil
             local target=choice~=nil and attacks[choice] or nil
-            if target~=nil and ((target.pending and not reduction.cancelAttack)
+            if target~=nil and ((target.trap and reduction.cancelAttack)
+                or (target.pending and not reduction.cancelAttack)
                 or (target.summoned and reduction.cancelAttack) or target.cancelled
                 or (ownerGUID~=nil and target.owner~=ownerGUID)
                 or not stripEligible(target,reduction)) then
@@ -107,6 +108,7 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
             if target==nil then
                 for _,attack in ipairs(attacks) do
                     if (not attack.pending or reduction.cancelAttack)
+                        and not (attack.trap and reduction.cancelAttack)
                         and not (attack.summoned and reduction.cancelAttack) and not attack.cancelled
                         and (ownerGUID==nil or attack.owner==ownerGUID)
                         and stripEligible(attack,reduction)
@@ -151,6 +153,7 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
     local function combatEnemyAttacks(entry,includeCancelled,chosenAttacks)
         if entry.noAttack or entry.destroyed then return {} end
         local attacks=combatEnemyPrintedAttacks(entry.data,entry.perks,entry.removeAbilities,entry.guid)
+        if entry.data.trap then for _,attack in ipairs(attacks) do attack.trap=true end end
         if entry.data.monsters~=nil then
             for _,summoned in ipairs(entry.summoned or {}) do
                 if not combatSummonedAttackPrevented(summoned)

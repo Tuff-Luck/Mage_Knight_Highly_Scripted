@@ -62,6 +62,7 @@ local function overlapArea(a,b)
 end
 
 local function manaColor(obj)
+    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
     if isManaTokenFigurine(obj) then return manaTokenColor(obj) end
     if obj.type=="Dice" then
         -- Treat released dice like crystals: a slight physical wobble can
@@ -105,6 +106,7 @@ end
 
 local function resourceObjectKind(obj)
     if obj==nil then return nil end
+    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
     if skillTokens[obj.guid]~=nil then return "skill" end
     if obj.getGMNotes()=="Puppet Master" then return "puppet" end
     if obj.type=="Card" then

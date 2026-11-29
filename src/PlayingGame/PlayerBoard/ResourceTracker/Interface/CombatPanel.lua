@@ -223,7 +223,10 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
 
     local function woundSummary(totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
         -- Unit assignments need a phase commit even when no Wound is drawn.
-        local showTotal=totalHeroWounds>0 or knockout or effects.destroyCount>0
+        local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+        local trap=site~=nil and site.phase~="fight"
+        local trapReady=trap and site.phase=="trap" and zigguratPyramidTrapReady()~=nil
+        local showTotal=trap or totalHeroWounds>0 or knockout or effects.destroyCount>0
             or effects.handDiscard or effects.stagedDiscardCount>0
             or (effects.unitAssignments or 0)>0
         combatConfig.combatPanelShowsWounds=showTotal
@@ -240,13 +243,19 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                         or (effects.destroyCount>0 and ("Apply: Destroy "..tostring(effects.destroyCount)..
                             (effects.destroyCount==1 and " Unit" or " Units"))
                             or (effects.unitCommitPending and "Draw: 0 Wounds" or "Damage: Confirmed")))))
+            if trap then
+                if site.phase=="resolved" then text="Trap resolved"
+                elseif not trapReady then text="Leave one Trap face up"
+                elseif totalHeroWounds+totalDiscardWounds==0 then text="Confirm Block / Resolve Trap" end
+            end
             combatPanelSetAttribute("CombatTotalDamage","text",text)
             combatPanelSetAttribute("CombatTotalDamage","font","Fonts/MKCardText")
             local pending=pendingHand+pendingDiscard>0
                 or effects.handDiscard or effects.destroyCount>0
                 or effects.stagedDiscardCount>0 or effects.unitCommitPending
             combatPanelSetAttribute("CombatApplyWounds","interactable",
-                (pending or changed) and not combatConfig.woundApplying and "true" or "false")
+                (trap and trapReady or not trap and (pending or changed))
+                    and not combatConfig.woundApplying and not combatConfig.woundTransactionPending and "true" or "false")
             combatPanelSetAttribute("CombatApplyWounds","color",
                 pending and "rgb(0.48,0.36,0.20)" or changed and "rgb(0.49,0.30,0.22)"
                 or "rgb(0.23,0.37,0.24)")

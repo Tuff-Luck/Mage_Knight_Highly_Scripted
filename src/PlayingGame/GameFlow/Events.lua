@@ -819,6 +819,7 @@ restoreZigguratPyramidUI=function()
         if value~=nil then UI.setAttribute(details.id, details.attribute, value)
         end
     end
+    if zigguratPyramidRefresh~=nil then zigguratPyramidRefresh() end
 end
 
 --city pickup warning.
@@ -1528,7 +1529,8 @@ local function handleStartedZoneEnterPrelude(ctx)
 			local liveGUID=liveCtx.objGUID
 			if gStates.apocalypseQuestUnderSiegeReady~=nil then apocalypseQuestUnderSiegeCardPlayed(liveCtx.zone,liveCtx.obj) end
 			local enteredSkill=skillTokens[liveGUID]
-			if enteredSkill~=nil and liveCtx.zoneInfo~=nil and liveCtx.zoneInfo.kind=="play" then
+			if enteredSkill~=nil and liveCtx.zoneInfo~=nil and liveCtx.zoneInfo.kind=="play"
+				and (zigguratPyramidSourceSpent==nil or not zigguratPyramidSourceSpent(liveGUID)) then
 				local playerIndex=turnOrderIndexAtSeat(liveCtx.zoneInfo.seatPos)
 				if playerIndex~=nil then
 					tomeSkillEnteredPlay(liveGUID, playerIndex)
@@ -2445,6 +2447,7 @@ function __onObjectLeaveContainer_raw(bag, obj)
 				if randomTrap==5 then gStates.monsterPerks[trapGUID].attack={I={2+damageAdjust}} end
 				if randomTrap==6 then gStates.monsterPerks[trapGUID].swiftness=true gStates.monsterPerks[trapGUID].attack={P={3+damageAdjust}} end
 				trap.reload()
+				if resourceCardsSourceChanged~=nil then resourceCardsSourceChanged() end
 			end
 		end, function()
 			local trap=getObjectFromGUID(trapGUID)

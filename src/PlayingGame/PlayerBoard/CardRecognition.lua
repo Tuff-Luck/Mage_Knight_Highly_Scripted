@@ -173,6 +173,7 @@ end
 function resourceCardsPanelOpen()
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
     return not trackerPrivate.trackerWasDisabled and resourceCardsPanelReady()
+        and not (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition")
         and current~=nil and resourceCardsSeatEnabled(current.seatPos)
 end
 
@@ -294,9 +295,10 @@ local function resourceCardsApplyFameRep(seat)
     local player=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
     if player==nil or player.seatPos~=seat then return end
     local base=scan~=nil and scan.fameRepBase or nil
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
     resourceFameRepApply(gStates.turnNumber,
-        (base~=nil and base.fame or 0)+combatDefeatFameRep.fame,
-        (base~=nil and base.rep or 0)+combatDefeatFameRep.rep)
+        (base~=nil and base.fame or 0)+combatDefeatFameRep.fame+(site~=nil and (site.fame or 0) or 0),
+        (base~=nil and base.rep or 0)+combatDefeatFameRep.rep+(site~=nil and (site.rep or 0) or 0))
 end
 -- The calculator runs only while the Resource Tracker details are open and an enemy is in play.
 local combatCalcOn=false
@@ -376,7 +378,7 @@ combatConfig.resistTypes={pResist="P",fResist="F",iResist="I",mResist="M"}
 -- Volkare and trap rolls already put the current attack in gStates.monsterPerks.
 combatConfig.attackOnlyReminders={
     ["Volkare Reminder Token"]={name="Volkare's Attack",armour=0,attackOnly=true},
-    ["Trap Reminder Token"]={name="Trap",armour=0,attackOnly=true}
+    ["Trap Reminder Token"]={name="Trap",armour=0,attackOnly=true,trap=true}
 }
 -- Co-op Leader planning copies have no monsterPugs entry. Read the current
 -- real Leader's data without registering a clone as an actual enemy.
@@ -1823,6 +1825,7 @@ local function combatUnitSiteRestriction(seatPos,combatEnemies)
     if player==nil or player.seatPos~=seatPos then return nil end
     local site=player.avatarLocation
     local mode=trackerPrivate.combatUnitSiteModeByLocation[site]
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil then return "none",site end
     if mode==nil then return nil end
     local perkKey=mode=="one" and "oneUnit" or "noUnits"
     for guid,enemy in pairs(combatEnemies or combatPlayMonsters()) do
@@ -1961,6 +1964,8 @@ end
 -- observed GUIDs remain counted even if those Wounds are played or discarded.
 -- Do not count enemy Wounds already recorded by the Apply Wounds ledger.
 combatConfig.combatOtherWounds=function(seat)
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site~=nil and site.phase~="fight" then return 0 end
     local ledger=combatConfig.woundLedger(seat)
     if ledger==nil then return 0 end
     local observed=ledger.otherCombatWounds or {}
@@ -2269,8 +2274,16 @@ function resourceCardsRequestCombatWounds(player)
     if active==nil or active.seatPos==nil then return end
     local ledger=combatConfig.woundLedger(active.seatPos)
     if ledger==nil then return end
+    local trapGUID=nil
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site~=nil and site.phase~="fight" then
+        trapGUID=zigguratPyramidTrapReady()
+        local preview=ledger.phaseLock or combatConfig.phasePreview
+        if trapGUID==nil or not ledger.hasPreview or preview==nil or #(preview.entries or {})~=1
+            or preview.entries[1].guid~=trapGUID then return end
+    end
     local _,hand,discard,changed,effects=combatConfig.woundPending(ledger)
-    if hand+discard+effects.destroyCount+effects.stagedDiscardCount==0
+    if trapGUID==nil and hand+discard+effects.destroyCount+effects.stagedDiscardCount==0
         and not effects.handDiscard and not effects.unitCommitPending then
         if changed then
             broadcastToColor("Combat damage changed after consequences were applied. Check physical cards; they cannot be undone automatically.",
@@ -2282,7 +2295,7 @@ function resourceCardsRequestCombatWounds(player)
     if signature==nil then return end
     combatConfig.woundConfirmation={
         seat=active.seatPos,turn=gStates.turnNumber,color=color,
-        ledger=ledger,signature=signature,skipNext=false}
+        ledger=ledger,signature=signature,skipNext=false,trapGUID=trapGUID}
     -- This option is saved per player colour with the game. Skipping the
     -- prompt still uses the exact validation and protected rewind transaction.
     if gStates.combatDamageSkipConfirmationByColor~=nil
@@ -2323,6 +2336,26 @@ function resourceCardsRequestCombatWounds(player)
         "{en}Poison Wounds to discard: {it}Ferite da Veleno negli scarti: {ru}Ядовитые раны в сброс: {zh-tw}棄牌區的毒傷：{zh-cn}弃牌区的毒伤：{ko}버림더미 독 상처: {es}Heridas de Veneno al descarte: {fr}Blessures de poison en défausse : {pt-br}Ferimentos de Veneno no descarte: {de}Giftwunden in den Ablagestapel: ",
         discard
     }
+    if trapGUID~=nil then
+        summaryParts[1]="{en}Resolve this trap. Use TTS Rewind to undo."
+            .."{it}Risolvi questa trappola. Usa il riavvolgimento TTS per annullare."
+            .."{ru}Разрешите эту ловушку. Для отмены используйте перемотку TTS."
+            .."{zh-tw}處理此陷阱。使用 TTS 時間回溯復原。{zh-cn}处理此陷阱。使用 TTS 时间回溯复原。"
+            .."{ko}이 함정을 해결합니다. 취소하려면 TTS 되감기를 사용하세요."
+            .."{es}Resuelve esta trampa. Usa el rebobinado de TTS para deshacer."
+            .."{fr}Résolvez ce piège. Utilisez le retour arrière TTS pour annuler."
+            .."{pt-br}Resolva esta armadilha. Use o retrocesso TTS para desfazer."
+            .."{de}Handle diese Falle ab. Nutze TTS-Zeit zurückspulen zum Rückgängigmachen."
+        summaryParts[3]="{en}Confirm Block and damage before choosing the next encounter."
+            .."{it}Conferma Blocco e danni prima del prossimo incontro."
+            .."{ru}Подтвердите блок и урон перед следующей встречей."
+            .."{zh-tw}選擇下一場遭遇前確認格擋與傷害。{zh-cn}选择下一场遭遇前确认格挡与伤害。"
+            .."{ko}다음 조우 전에 방어와 피해를 확정하세요."
+            .."{es}Confirma bloqueo y daño antes del siguiente encuentro."
+            .."{fr}Confirmez le blocage et les dégâts avant la prochaine rencontre."
+            .."{pt-br}Confirme o bloqueio e os danos antes do próximo encontro."
+            .."{de}Bestätige Block und Schaden vor der nächsten Begegnung."
+    end
     local summaryHeight=154
     if effects.unitCommitPending then
         summaryParts[#summaryParts+1]="\n"
@@ -2410,6 +2443,7 @@ combatConfig.woundConfirmChoice=function(player,id)
             and current.seatPos==confirmation.seat
             and gStates.turnNumber==confirmation.turn
             and gStates.combatWoundApplication==confirmation.ledger
+            and (confirmation.trapGUID==nil or zigguratPyramidTrapReady()==confirmation.trapGUID)
             and combatConfig.woundCommitSignature(confirmation.ledger)==confirmation.signature
     end
     if not stillCurrent() then
@@ -2457,6 +2491,9 @@ combatConfig.woundConfirmChoice=function(player,id)
         end
         local ok,startedOrError=pcall(resourceCardsApplyCombatWounds,player,
             function(success,_,physicallyTouched)
+                if success and confirmation.trapGUID~=nil then
+                    zigguratPyramidTrapResolved(confirmation.trapGUID)
+                end
                 if success and confirmation.skipNext then
                     gStates.combatDamageSkipConfirmationByColor=
                         gStates.combatDamageSkipConfirmationByColor or {}
@@ -2511,6 +2548,13 @@ function resourceCardsApplyCombatWounds(player,onComplete)
     if hand+discard==0 and not effects.handDiscard
         and effects.destroyCount+effects.stagedDiscardCount==0
         and not effects.unitCommitPending then
+        -- Even a zero-wound trap must commit its Block decisions.
+        if zigguratPyramidTrapReady~=nil and zigguratPyramidTrapReady()~=nil
+            and ledger.phaseLock~=nil and not changed then
+            if onComplete~=nil then onComplete(true,nil,false) end
+            resourceCardsSourceChanged()
+            return true
+        end
         if changed then
             broadcastToColor("Combat damage changed after Wounds were dealt. Check the physical cards; none are removed automatically.",
                 player.color,warningColor)
@@ -2718,6 +2762,11 @@ end
 -- A soft two-click acknowledgement also works if the tracker was minimized.
 -- An in-progress physical transfer is always held until its queue finishes.
 function combatWoundsEndTurnReminder(color)
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site~=nil and site.phase~="fight" then
+        safeBroadcastToColor("Resolve the trap and choose the next Ziggurat/Pyramid encounter before ending the turn.",color,warningColor)
+        return true
+    end
     if combatConfig.scanAwaitingRescan then
         safeBroadcastToColor("Combat resources are being recalculated. Review the calculator before ending the turn.",
             color,warningColor)
@@ -3188,6 +3237,8 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         and turnOrder[gStates.turnNumber] or nil
     local handLimit=math.max(1,tonumber(currentPlayer~=nil and currentPlayer.baseHand) or 5)
     local knockout=totalHeroWounds+otherCombatWounds>=handLimit
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
+        and zigguratPyramidState().phase~="fight" then knockout=false end
     local paralysisAttackCards=combatConfig.paralysisAttackCards(sources,damageResults,earlyLock,knockout)
     local stagedAttackCards={}
     if earlyLock~=nil and earlyLock.attackDiscards~=nil then
@@ -3451,6 +3502,25 @@ local function combatCalcShutdown()
     combatAttackChoiceByRow={}
     -- Includes pending target buttons, previews, damage allocations and arrows.
     attackAssignmentsClearAll()
+end
+
+-- Reset only the encounter; preserve all genuine turn-scoped state.
+function resourceCardsResetZigguratEncounter(seat)
+    local site=zigguratPyramidState()
+    local scan=resourceCardScanBySeat[seat]
+    local base=scan~=nil and scan.fameRepBase or nil
+    if site~=nil and base~=nil then
+        site.fame=(site.fame or 0)+(base.fame or 0)
+        site.rep=(site.rep or 0)+(base.rep or 0)
+    end
+    resourceCardScanBySeat[seat]=nil
+    gStates.combatWoundApplication=nil
+    gStates.battleHardenedAttackKey=nil
+    gStates.elementalResistanceAttackKey=nil
+    gStates.forkedLightningPhase=nil
+    combatConfig.phasePreview=nil
+    combatConfig.woundConfirmClose()
+    combatCalcShutdown()
 end
 
 -- Conservative reuse for ordinary sideways-card combat. Complex effects,
@@ -5282,7 +5352,8 @@ function resourceCardsThrowAwayReason(card)
         and resourceCardsArtifactBroken(card.guid,card) then return "artifact" end
     -- A resumed End Turn must retain the pre-cleanup verdict after a reload,
     -- even if its source Action has already moved to discard.
-    local saved=gStates~=nil and gStates.preEndTurn==true
+    local saved=gStates~=nil and (gStates.preEndTurn==true
+        or (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition"))
         and gStates.throwAwayCleanupByGUID or nil
     if saved~=nil and saved[card.guid]~=nil then return saved[card.guid] end
     -- Older saves taken midway through cleanup may have an X but no saved
@@ -5638,6 +5709,7 @@ local function combatEffectTargetEligible(spec)
     return function(enemy,guid)
         local data=combatEnemyData(guid,enemy)
         return data~=nil and (data.attackOnly~=true or not defenceEffect)
+            and not (data.trap==true and combatEffectPreventionOnly(spec))
             and (not combatEffectPreventionOnly(spec)
                 or combatEffectSummonPreventionLegal(guid,spec))
     end
@@ -5760,6 +5832,17 @@ local function renderSeat(seatPos)
         manaColor=manaColor, effectManaPossibilities=effectManaPossibilities,
         resolveActionLinks=resolveActionLinks, manaStormEnabled=true,
     })
+    do
+        local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+        if site~=nil and site.phase~="fight" then
+            site.previewMana={}
+            for guid in pairs(usedMana or {}) do site.previewMana[guid]=true end
+            for guid in pairs(sidewaysSkillMana or {}) do site.previewMana[guid]=true end
+            for guid,link in pairs(manaByObject or {}) do
+                if link.targetGUID~=nil then site.previewMana[guid]=true end
+            end
+        end
+    end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.payments",scanStage) end
     local current,records,totals={}, {}, {}
     local usesCurrentHexBlock=false

@@ -1276,7 +1276,10 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 					end
 
 					if playAreaObj.type=="Card" then cardDestination=cleanupPlayedCardAtEndTurn(playAreaObj,cleanupPlayer,cardDestination) end
-					cleanupPlayedSkillAtEndTurn(playAreaObj,cleanupPlayer)
+					local site=gStates.zigguratPyramidEncounter
+					if site==nil or not (site.cleanedSkills or {})[cleanupObjectGUID] then
+						cleanupPlayedSkillAtEndTurn(playAreaObj,cleanupPlayer)
+					end
 				end, tokenWait+3)
 				tokenWait=tokenWait+3
 			end
@@ -2380,6 +2383,8 @@ function attackLocation(playerDud, mouseButton, id)
 								if (player.avatarLocation=="ziggurat" or player.avatarLocation=="pyramid") then
 									--update Interface to be fresh and match the location.
 									gStates.zigguratPyramidFightFloor=nil
+									gStates.zigguratPyramidEncounter={seat=player.seatPos,turn=gStates.turnNumber,
+									floor=1,phase="trap",claimed={},traps={},spent={},cleanedSkills={},history={}}
 									UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "true")
 									UI.setAttribute("zigguratPyramidInteractClimb2", "interactable", "false")
 									UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "true")
@@ -2413,6 +2418,7 @@ function attackLocation(playerDud, mouseButton, id)
 										local shieldPos=mapSpatial.positions[shieldCheck.guid] or shieldCheck.getPosition()
 										if isShieldObject(shieldCheck) and volkarePursuitShieldRegistered(shieldCheck)~=true and math.sqrt(((shieldPos[1]-avPos[1])^2)+((shieldPos[3]-avPos[3])^2))<1.5 then
 											local floor=zigguratPyramidFloorFromPosition(terrain,avPos,shieldPos)
+											if floor~=nil then gStates.zigguratPyramidEncounter.claimed[floor]=true end
 											if floor==1 then
 												UI.setAttribute("zigguratPyramidInteractFight1Image", "color", "Red")
 												UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "false")
@@ -2434,6 +2440,9 @@ function attackLocation(playerDud, mouseButton, id)
 										UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "false")
 									end
 									UI.setAttribute("zigguratPyramidInteract", "active", "true")
+									zigguratPyramidRefresh()
+									gStates.monsterOffsetX=0
+									gStates.monsterOffsetZ=0
 									--deploy three trap tokens.
 									local trapBag=monsterPiles.pyramidTrap
 									if player.avatarLocation=="ziggurat" then trapBag=monsterPiles.zigguratTrap end
@@ -2483,7 +2492,13 @@ end
 function drawMonster(color, player, id, possessedFaction)
 	local drawID=tostring(id or "")
 	local volkarePursuitDraw=drawID:sub(1,7)=="VPDraw|"
+	local siteDraw=gStates.zigguratPyramidEncounter
+	local trapDraw=siteDraw~=nil and siteDraw.seat==player.seatPos and siteDraw.phase=="trap"
+		and (color==monsterPiles.pyramidTrap or color==monsterPiles.zigguratTrap)
+	local siteFloor=trapDraw and siteDraw.floor or nil
 	local function takeDraw()
+		if trapDraw and (gStates.zigguratPyramidEncounter~=siteDraw or siteDraw.phase~="trap"
+			or siteDraw.floor~=siteFloor) then return end
 		local pile=getObjectFromGUID(color)
 		if pile==nil or pile.getQuantity()==0 then
 			broadcastToAll("{en}Sorry, there are no tokens left to deploy{it}Non ci sono più segnalini da posizionare{ru}Извините, жетонов для размещения больше не осталось.{zh-tw}抱歉，沒有可部署的標記了。{zh-cn}抱歉，没有token可供部署{ko}여분의 토큰이 없습니다{es}Lo sentimos, no quedan tokens para implementar{fr}Désolé, il n'y a plus de jetons à déployer{pt-br}Desculpe, Não tem Fichas sobrando para distribuir{de}Entschuldigung, es sind keine Marker mehr zum Platzieren übrig.",warningColor)
@@ -2491,6 +2506,7 @@ function drawMonster(color, player, id, possessedFaction)
 		end
 		local monsterDrawn=pile.takeObject({position={(player.seatPos*40)-96+gStates.monsterOffsetX,2.5,-39-gStates.monsterOffsetZ},rotation={0.00,180.00,0.00}})
 		if monsterDrawn==nil then return end
+		if trapDraw then siteDraw.traps[monsterDrawn.guid]=true end
 		if drawID=="ConquerHoldOwned" and gStates.conquerHoldAssault~=nil then
 			gStates.conquerHoldAssault.monsters[monsterDrawn.guid]=true
 		end
@@ -2511,7 +2527,8 @@ function drawMonster(color, player, id, possessedFaction)
 				gStates.monsterPlayLocation[monsterDrawn.guid]=nil
 				if gStates.volkarePursuitCombat~=nil then gStates.volkarePursuitCombat.monsters[monsterDrawn.guid]=true end
 			end
-			combatCameraFocus(player)
+			-- Site interaction deployment is already on the player's mat.
+			if drawID:sub(1,23)~="zigguratPyramidInteract" then combatCameraFocus(player) end
 		end
 		monsterDrawn.setDecals({})
 		if color~=monsterPiles.possessed then
@@ -3508,98 +3525,200 @@ function leaveAvatarSite(player)
 	gStates.zigguratPyramidFightFloor=nil
 end
 
--- Ziggurat and Pyramid interaction
-local function zigguratPyramidStartFloor3Fight(player,thirdFight)
-	gStates.zigguratPyramidFightFloor=3
-	UI.setAttribute("zigguratPyramidInteractFight3", "interactable", "false")
-	UI.setAttribute("zigguratPyramidInteractFight3Image", "color", "Yellow")
-	--Floor 3 is mandatory once the Hero ascends: the final trap and possessed enemy are dealt with
-	--together. Keep the same possessed+faction pairing used by the former separate Fight button.
-	drawMonster(monsterPiles.possessed, player, "zigguratPyramidInteractFight3", "Apoc")
-	drawMonster(thirdFight, player, "zigguratPyramidInteractFight3")
+-- Sequential trap encounters share a turn, not a damage ledger.
+function zigguratPyramidState()
+	local site=gStates~=nil and gStates.zigguratPyramidEncounter or nil
+	local hero=site~=nil and turnOrder[gStates.turnNumber] or nil
+	if hero~=nil and site.turn==gStates.turnNumber and site.seat==hero.seatPos then return site end
 end
 
-function zigguratPyramidInteract(_, mouseButton, id)
-	if mouseButton=="-1" then
-		local trapBag=monsterPiles.pyramidTrap
-		local firstFight=monsterPiles.gray
-		local secondFight=monsterPiles.white
-		local thirdFight=monsterPiles.red
-		if turnOrder[gStates.turnNumber].avatarLocation=="ziggurat" then
-			trapBag=monsterPiles.zigguratTrap
-			firstFight=monsterPiles.green
-			secondFight=monsterPiles.purple
-			thirdFight=monsterPiles.tan
-		end
-		--remove face down traps
-		local playArea=getObjectFromGUID(playerPlayAreas[turnOrder[gStates.turnNumber].seatPos])
-		local playAreaObjects=playArea~=nil and playArea.getObjects() or {}
-		for _, obj in pairs(playAreaObjects) do
-			if obj.getGMNotes()=="Trap Reminder Token" and obj.is_face_down==true then obj.destruct() end
-			local adjust=0
-			if id=="zigguratPyramidInteractFight3" then adjust=0 end
-			if obj.getGMNotes()=="Trap Reminder Token" and obj.is_face_down==false and obj.getPosition()[3]<=-39-gStates.monsterOffsetZ+adjust+0.5 then
-				obj.setPosition({(turnOrder[gStates.turnNumber].seatPos*40)-101, 2.5, -39-gStates.monsterOffsetZ+adjust})
-			end
-		end
-		--adjust interface
-		if id=="zigguratPyramidInteractClimb1" then
-			UI.setAttribute("zigguratPyramidInteractClimb1Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight1Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractClimb2Image","color","White")
-			UI.setAttribute("zigguratPyramidInteractClimb2","interactable","true")
-			UI.setAttribute("zigguratPyramidInteractFight2Image","color","White")
-			UI.setAttribute("zigguratPyramidInteractFight2","interactable","true")
-			--Ascend first, then deploy both Floor 2 traps on that row. drawMonster() can now
-			--complete immediately when the pool is ready, so changing rows between the two draws
-			--would leave the first trap behind on Floor 1.
-			gStates.monsterOffsetZ=gStates.monsterOffsetZ+2.5
-			gStates.monsterOffsetX=0
-			drawMonster(trapBag, turnOrder[gStates.turnNumber], id)
-			safeWaitFrames("Combat",function() drawMonster(trapBag, turnOrder[gStates.turnNumber], id) end, 10)
-		end
-		if id=="zigguratPyramidInteractClimb2" then
-			UI.setAttribute("zigguratPyramidInteractClimb2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb2", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight2", "interactable", "false")
-			gStates.monsterOffsetX=0
-			gStates.monsterOffsetZ=gStates.monsterOffsetZ+2.5
-			local currentPlayer=turnOrder[gStates.turnNumber]
-			--Floor 3 still deploys its trap in the normal combat-row slot. drawMonster() advances one
-			--slot after that trap; skip one more slot before placing the mandatory possessed enemy pair.
-			drawMonster(trapBag,currentPlayer,id)
-			gStates.monsterOffsetX=gStates.monsterOffsetX+2.5
-			zigguratPyramidStartFloor3Fight(currentPlayer,thirdFight)
-		end
-		if id=="zigguratPyramidInteractFight1" then
-			gStates.zigguratPyramidFightFloor=1
-			UI.setAttribute("zigguratPyramidInteractClimb1Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight3Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight1Image", "color", "Yellow")
-			drawMonster(monsterPiles.possessed, turnOrder[gStates.turnNumber], id, "Apoc")
-			drawMonster(firstFight, turnOrder[gStates.turnNumber], id)
-		end
-		if id=="zigguratPyramidInteractFight2" then
-			gStates.zigguratPyramidFightFloor=2
-			UI.setAttribute("zigguratPyramidInteractClimb2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight3Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb2", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight2", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight2Image", "color", "Yellow")
-			drawMonster(monsterPiles.possessed, turnOrder[gStates.turnNumber], id, "Apoc")
-			drawMonster(secondFight, turnOrder[gStates.turnNumber], id)
-		end
-		if id=="zigguratPyramidInteractFight3" then
-			zigguratPyramidStartFloor3Fight(turnOrder[gStates.turnNumber],thirdFight)
+function zigguratPyramidSourceSpent(guid)
+	local site=zigguratPyramidState()
+	if site==nil or guid==nil then return false end
+	local replacement=skillStateReplacement~=nil and skillStateReplacement[guid] or nil
+	return (site.spent or {})[guid]==true or (replacement~=nil and (site.spent or {})[replacement]==true)
+end
+
+function zigguratPyramidTrapReady()
+	local site=zigguratPyramidState()
+	if site==nil or site.phase~="trap" then return nil end
+	local selected,count=nil,0
+	for guid in pairs(site.traps) do
+		local obj=getObjectFromGUID(guid)
+		local perks=gStates.monsterPerks[guid]
+		if obj==nil or (obj.held_by_color~=nil and obj.held_by_color~="")
+			or obj.isSmoothMoving() or perks==nil or type(perks.attack)~="table"
+			or not objectInPlayerCombatArea(guid) then return nil end
+		count=count+1
+		if obj.is_face_down~=true then
+			if selected~=nil then return nil end
+			selected=guid
 		end
 	end
+	if count==4-site.floor then return selected end
+end
+
+function zigguratPyramidRefresh()
+	local site=zigguratPyramidState()
+	if site==nil then return end
+	for floor=1,3 do
+		local claimed=site.claimed[floor]==true
+		local fight="zigguratPyramidInteractFight"..floor
+		local enabled=site.phase=="resolved" and site.floor==floor and not claimed
+		UI.setAttribute(fight,"interactable",enabled and "true" or "false")
+		UI.setAttribute(fight.."Image","color",claimed and "Red"
+			or (site.phase=="fight" and site.floor==floor and "Yellow")
+			or (enabled and "White") or "Gray")
+		if floor<3 then
+			local higher=false
+			for nextFloor=floor+1,3 do if not site.claimed[nextFloor] then higher=true end end
+			local climb="zigguratPyramidInteractClimb"..floor
+			local canClimb=site.phase=="resolved" and site.floor==floor and higher
+			UI.setAttribute(climb,"interactable",canClimb and "true" or "false")
+			UI.setAttribute(climb.."Image","color",not higher and "Red" or canClimb and "White" or "Gray")
+		end
+	end
+end
+
+function zigguratPyramidTrapResolved(guid)
+	local site=zigguratPyramidState()
+	if site==nil or site.phase~="trap" or site.traps[guid]~=true then return end
+	site.phase="resolved"
+	site.selected=guid
+	site.committedObjects={}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do site.committedObjects[obj.guid]=true end
+	site.committedMana={}
+	for manaGUID in pairs(site.previewMana or {}) do site.committedMana[manaGUID]=true end
+	zigguratPyramidRefresh()
+end
+
+-- Do not return Source dice early or circulate other players' skills early.
+-- Round/Turn skills are cleaned once; Coop/Comp remain for actual turn cleanup.
+function zigguratPyramidCleanup(site)
+	local playerIndex=gStates.turnNumber
+	local discardZone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
+	if discardZone==nil or getObjectFromGUID(trashCan)==nil then error("Site cleanup destination missing") end
+	local cardDestination=nil
+	for _,obj in ipairs(discardZone.getObjects()) do
+		if obj.type=="Card" or obj.type=="Deck" then cardDestination=obj break end
+	end
+	resourceCardsMaximalEffectBeforeEndTurn(site.seat)
+	manaClaimRegisterForTurn(playerIndex)
+	local guids={}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do guids[obj.guid]=true end
+	for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
+	for guid in pairs(site.traps) do guids[guid]=true end
+	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
+	local forfeited=gStates.turnForfeited
+	for guid in pairs(guids) do
+		local obj=getObjectFromGUID(guid)
+		if obj~=nil then
+			local notes=obj.getGMNotes()
+			local skill=skillTokens[guid]
+			local rewardDiscardGUID=combatRewardDiscardByNotes[notes]
+			if site.traps[guid] or notes=="Trap Reminder Token" then
+				gStates.monsterPerks[guid]=nil
+				obj.destruct()
+			elseif skill~=nil then
+				if not zigguratPyramidSourceSpent(guid) then
+					site.spent[guid]=true
+					local replacement=skillStateReplacement~=nil and skillStateReplacement[guid] or nil
+					if replacement~=nil then site.spent[replacement]=true end
+					if skill.skillType=="Turn" or skill.skillType=="Round" then
+						cleanupPlayedSkillAtEndTurn(obj,playerIndex)
+						site.cleanedSkills[guid]=true
+						if replacement~=nil then site.cleanedSkills[replacement]=true end
+					end
+				end
+			elseif rewardDiscardGUID~=nil then
+				local bag=getObjectFromGUID(rewardDiscardGUID)
+				if bag==nil then error("Faction reward discard missing") end
+				obj.setRotation({0,180,180})
+				bag.putObject(obj)
+			elseif obj.type=="Card" then
+				local data=gameCards[guid]
+				if data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
+					cardDestination=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination)
+					if getObjectFromGUID(guid)~=nil and objectInPlayerCombatArea(guid) then
+						site.spent[guid]=true
+					end
+				end
+			elseif scriptObjectId(obj)=="Green Shard" or scriptObjectId(obj)=="Red Shard"
+				or scriptObjectId(obj)=="Blue Shard" or scriptObjectId(obj)=="White Shard"
+				or ((scriptObjectId(obj)=="Green Potion" or scriptObjectId(obj)=="Red Potion"
+				or scriptObjectId(obj)=="Blue Potion" or scriptObjectId(obj)=="White Potion")
+				and not obj.is_face_down) then
+				getObjectFromGUID(trashCan).putObject(obj)
+			end
+		end
+	end
+	for guid in pairs(site.committedMana or {}) do
+		site.spent[guid]=true
+		local mana=getObjectFromGUID(guid)
+		if mana~=nil and isManaTokenFigurine(mana) then mana.destruct() end
+	end
+	gStates.turnForfeited=forfeited
+	gStates.throwAwayCleanupByGUID=nil
+	resourceCardsResetZigguratEncounter(site.seat)
+	gStates.monsterOffsetX=0
+	gStates.monsterOffsetZ=0
+end
+
+function zigguratPyramidInteract(player,mouseButton,id)
+	local site=zigguratPyramidState()
+	if mouseButton~="-1" or site==nil or site.phase~="resolved"
+		or player==nil or not resourceCardsPlayerCanEdit(player.color) then return end
+	local floor=site.floor
+	local climb=id=="zigguratPyramidInteractClimb"..floor and floor<3
+	local fight=id=="zigguratPyramidInteractFight"..floor and not site.claimed[floor]
+	if climb then
+		local higher=false
+		for nextFloor=floor+1,3 do if not site.claimed[nextFloor] then higher=true end end
+		if not higher then return end
+	elseif not fight then return end
+	if not rewindTransactionCanStartFresh() then return end
+	local owner="Ziggurat/Pyramid encounter"
+	rewindTransactionStart(function()
+		if zigguratPyramidState()~=site or site.phase~="resolved" then rewindTransactionFinish(owner) return end
+		for _,obj in ipairs(playerCombatObjects(site.seat)) do
+			if obj.held_by_color~=nil and obj.held_by_color~="" then
+				rewindTransactionFinish(owner)
+				safeBroadcastToColor("Release played objects before continuing.",player.color,warningColor)
+				return
+			end
+		end
+		site.phase="transition"
+		zigguratPyramidRefresh()
+		local ok,problem=pcall(zigguratPyramidCleanup,site)
+		if not ok then
+			rewindTransactionFinish(owner)
+			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
+			return
+		end
+		site.history[floor]={trap=site.selected,resolved=true}
+		site.traps={} site.selected=nil site.previewMana={} site.committedMana={} site.committedObjects={}
+		local hero=turnOrder[gStates.turnNumber]
+		local ziggurat=hero.avatarLocation=="ziggurat"
+		local trapBag=ziggurat and monsterPiles.zigguratTrap or monsterPiles.pyramidTrap
+		local fights=ziggurat and {monsterPiles.green,monsterPiles.purple,monsterPiles.tan}
+			or {monsterPiles.gray,monsterPiles.white,monsterPiles.red}
+		safeWaitFrames("Combat",function()
+			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
+			if climb then
+				site.floor=floor+1
+				site.phase="trap"
+				for _=1,4-site.floor do drawMonster(trapBag,hero,id) end
+			else
+				site.phase="fight"
+				gStates.zigguratPyramidFightFloor=floor
+				drawMonster(monsterPiles.possessed,hero,id,"Apoc")
+				drawMonster(fights[floor],hero,id)
+			end
+			zigguratPyramidRefresh()
+			resourceCardsSourceChanged()
+			rewindTransactionFinish(owner)
+		end,12)
+	end,owner)
 end
 
 -- Public Fame/Reputation-integrated entry points. The cross-cutting accounting service is loaded
