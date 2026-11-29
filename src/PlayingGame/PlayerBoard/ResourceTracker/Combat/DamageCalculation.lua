@@ -103,7 +103,40 @@ return function(skillRuleOf)
         end
     end
 
-    return {build=build,mitigationFor=mitigationFor,restoreMitigations=restoreMitigations}
+    -- The incoming damage boundary is independent of the cards used to Block.
+    -- Capture only rule-relevant inputs, not source GUIDs or display strings.
+    -- Keep the order: Unit reservations and one-use Hero mitigation may depend on it.
+    local function defenseOutcome(items)
+        local outcome={}
+        for i,item in ipairs(items or {}) do
+            outcome[i]={key=item.key,owner=item.owner,type=item.type,damage=item.damage,
+                poison=item.poison==true,paralyse=item.paralyse==true,
+                assassination=item.assassination==true,firstDamageUnit=item.firstDamageUnit}
+        end
+        return outcome
+    end
+
+    -- Conservative boundary for the first Flexible Defense implementation:
+    -- even an equal wound total is insufficient if a different attack reaches
+    -- Damage or changes its effective damage/traits. Frozen Damage results and
+    -- assignments can only be reused when these inputs are identical.
+    -- A missing snapshot (older saves) never authorizes a relaxed lock.
+    local function defenseOutcomeMatches(committed,items)
+        if type(committed)~="table" then return false end
+        local live=defenseOutcome(items)
+        if #committed~=#live then return false end
+        for i,expected in ipairs(committed) do
+            local actual=live[i]
+            for _,field in ipairs({"key","owner","type","damage","poison","paralyse",
+                "assassination","firstDamageUnit"}) do
+                if expected[field]~=actual[field] then return false end
+            end
+        end
+        return true
+    end
+
+    return {build=build,mitigationFor=mitigationFor,restoreMitigations=restoreMitigations,
+        defenseOutcome=defenseOutcome,defenseOutcomeMatches=defenseOutcomeMatches}
 end
 end)()
 
