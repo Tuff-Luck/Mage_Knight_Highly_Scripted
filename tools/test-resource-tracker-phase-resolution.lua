@@ -82,6 +82,39 @@ early.snapshot(entries,groups,of,row,nil,preview)
 eq(preview.spentRange.ranged,true,"Ranged spend captured")
 eq(preview.sourceKeys.blocker,true,"Successful Block captured")
 eq(preview.sourceKeys.melee,nil,"Unspent Attack not committed")
+
+eq(preview.rangeSourceKeys.ranged,true,"Spent Range is permanently protected")
+eq(preview.rangeObjectKeys.ranged,true,"Spent Range physical object protected")
+eq(preview.defenseSourceKeys.blocker,true,"Successful Block separately identified")
+eq(preview.defenseObjectKeys.blocker,true,"Defensive physical object separately identified")
+eq(preview.defenseSourceKeys.ranged,nil,"Range cannot be released as defense")
+eq(preview.rangeSourceKeys.blocker,nil,"Block is not spent Range")
+eq(preview.defenseSourceKeys.melee,nil,"Unspent Attack is not defensive")
+-- One physical card/Unit may provide separate Ranged and Block source keys.
+-- Both committed effects must remain protected when the Ranged effect was spent.
+local mixedRange=source("mixed",0,3)
+mixedRange.key="mixed#attack"
+local mixedBlock=source("mixed",0,0)
+mixedBlock.key="mixed#block"
+local move=source("mover",0,0)
+local mixedEntries={enemy("rangeTarget",3,{blocked=true}),
+    enemy("blockTarget",4,{blocked=true,spent={["mixed#block"]=true},moves={mover=true}})}
+local mixedGroups,mixedOf=groupsEngine.build(mixedEntries,{})
+local mixedRow=early.resolve(mixedEntries,mixedGroups,
+    {{sources={mixedRange}},{sources={mixedBlock,move}}},{sources={},details={}},nil)
+local mixedPreview={sources={mixedRange,mixedBlock,move}}
+early.snapshot(mixedEntries,mixedGroups,mixedOf,mixedRow,nil,mixedPreview)
+eq(mixedPreview.spentRange["mixed#attack"],true,"Ranged sub-source spent")
+eq(mixedPreview.spentRange["mixed#block"],nil,"Block sub-source did not spend Range")
+eq(mixedPreview.rangeSourceKeys["mixed#attack"],true,"Spent range key protected")
+eq(mixedPreview.rangeSourceKeys["mixed#block"],true,"Shared physical card remains protected")
+eq(mixedPreview.rangeObjectKeys.mixed,true,"Shared physical object cannot be recovered")
+eq(mixedPreview.defenseSourceKeys["mixed#block"],nil,"Cannot release the sibling Block")
+eq(mixedPreview.defenseSourceKeys.mover,true,"Independent spent Combat Move is defensive")
+eq(mixedPreview.defenseObjectKeys.mover,true,"Move physical source identified")
+eq(mixedPreview.sourceKeys["mixed#block"],true,"Existing strict source lock retained")
+eq(mixedPreview.objectKeys.mixed,true,"Existing strict object lock retained")
+
 entries[2].baseArmour=99
 groups[1].rangeDefeated=false
 row=early.snapshot(entries,groups,of,row,preview,nil)
