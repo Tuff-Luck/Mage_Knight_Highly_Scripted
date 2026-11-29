@@ -2438,7 +2438,8 @@ combatConfig.captureDefenseAvailability=function(seat,color)
     local function inspect(objects)
         if type(objects)~="table" then return false end
         for _,obj in ipairs(objects) do
-            if obj.type=="Card" and type(obj.guid)=="string" then
+            if obj.type=="Card" then
+                if type(obj.guid)~="string" then return false end
                 available[obj.guid]=true
             elseif obj.type=="Deck" then
                 if obj.getObjects==nil then return false end
@@ -2539,8 +2540,9 @@ combatConfig.woundConfirmChoice=function(player,id)
                 return
             end
             confirmation.ledger.phaseLock=combatFrozenCopy(preview)
-            confirmation.ledger.phaseLock.defenseAvailableCards=
-                combatConfig.captureDefenseAvailability(confirmation.seat,confirmation.color)
+            local captured,available=pcall(combatConfig.captureDefenseAvailability,
+                confirmation.seat,confirmation.color)
+            if captured then confirmation.ledger.phaseLock.defenseAvailableCards=available end
         end
         if confirmation.trapGUID~=nil then zigguratPyramidCaptureCommit() end
         local ok,startedOrError=pcall(resourceCardsApplyCombatWounds,player,
