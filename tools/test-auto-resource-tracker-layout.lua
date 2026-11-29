@@ -366,7 +366,9 @@ local originalEffectiveMove=env.resourceCardsEffectiveMove
 local sourceChanges=0
 env.resourceCardsSourceChanged=function() sourceChanges=sourceChanges+1 end
 env.resourceCardsEffectiveValue=function(category,field)
-    return 4+env.gStates.resourceTracker[category][field]
+    local pool=env.gStates.resourceTracker[category]
+    if pool~=nil and pool[field]~=nil then return 4+pool[field] end
+    return originalEffectiveValue(category,field)
 end
 env.resourceCardsEffectiveMove=function() return 4+env.gStates.resourceTracker.move.move end
 local refreshCount=#mapRefreshes
