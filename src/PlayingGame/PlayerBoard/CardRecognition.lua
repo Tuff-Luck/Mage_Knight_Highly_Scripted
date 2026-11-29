@@ -1063,6 +1063,13 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
     for _,guid in pairs(record.links or {}) do
         if payments[guid]~=source.guid then return false end
     end
+    for guid,other in pairs(scan.cards or {}) do
+        if guid~=source.guid then
+            for _,linked in pairs(other.links or {}) do
+                if linked==source.guid then return false end
+            end
+        end
+    end
     local function sameResources(printed)
         if type(printed)~="table" then return false end
         local count=0
@@ -1174,7 +1181,9 @@ local function combatPhaseLockSources(lock,live)
         if not frozenKeys[source.key] then
             local flexible=lock.flexibleDefense
             local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
-            if flexible~=nil and combatConfig.directDefenseSource(source,scan,
+            if flexible~=nil and not (lock.objectKeys or {})[source.guid]
+                and not (lock.rangeObjectKeys or {})[source.guid]
+                and combatConfig.directDefenseSource(source,scan,
                 lock.defenseAvailableCards,flexible.mana) then
                 local current=combatFrozenCopy(source)
                 current.flexibleDefense=true
@@ -2402,16 +2411,16 @@ function resourceCardsRequestCombatWounds(player)
     -- strings repeats {en}/{it}/... tags, so TTS may display only the first
     -- paragraph and hide the actual wound totals.
     local summaryParts={
-        "{en}Calculator will be locked in to attack adjustments only. Use TTS Rewind to undo."
-        .."{it}Il calcolatore sarà bloccato: potrai solo modificare gli attacchi. Usa il riavvolgimento TTS per annullare."
-        .."{ru}Калькулятор будет заблокирован, кроме корректировок атаки. Для отмены используйте перемотку TTS."
-        .."{zh-tw}計算器將鎖定，只允許調整攻擊。若要復原，請使用 TTS 時間回溯。"
-        .."{zh-cn}计算器将锁定，只允许调整攻击。若要撤销，请使用 TTS 时间回溯。"
-        .."{ko}계산기는 공격 조정만 허용하도록 잠깁니다. 취소하려면 TTS 되감기를 사용하세요."
-        .."{es}La calculadora quedará bloqueada, salvo los ajustes de ataque. Usa Rebobinar tiempo de TTS para deshacerlo."
-        .."{fr}Le calculateur sera verrouillé, sauf pour ajuster les attaques. Utilisez le retour arrière de TTS pour annuler."
-        .."{pt-br}A calculadora ficará bloqueada, exceto para ajustes de ataque. Use o Retroceder tempo do TTS para desfazer."
-        .."{de}Der Rechner wird gesperrt; nur Angriffsanpassungen bleiben möglich. Zum Rückgängigmachen TTS-Zeit zurückspulen.",
+        "{en}Damage and Ranged/Siege are locked. Eligible defense can be adjusted. Use TTS Rewind to undo."
+        .."{it}Danni e attacchi a distanza/assedio sono bloccati. Le difese idonee sono modificabili. Usa il riavvolgimento TTS per annullare."
+        .."{ru}Урон и дальние/осадные атаки зафиксированы. Допустимую защиту можно изменить. Для отмены используйте перемотку TTS."
+        .."{zh-tw}傷害及遠程／攻城攻擊已鎖定。符合條件的防禦可調整。使用 TTS 時間回溯復原。"
+        .."{zh-cn}伤害及远程／攻城攻击已锁定。符合条件的防御可调整。使用 TTS 时间回溯撤销。"
+        .."{ko}피해와 원거리/공성 공격이 확정됩니다. 가능한 방어는 조정할 수 있습니다. 취소하려면 TTS 되감기를 사용하세요."
+        .."{es}El daño y los ataques a distancia/asedio quedan fijados. Se puede ajustar la defensa válida. Usa el rebobinado de TTS para deshacer."
+        .."{fr}Les dégâts et les attaques à distance/de siège sont verrouillés. Les défenses admissibles restent ajustables. Utilisez le retour arrière de TTS."
+        .."{pt-br}O dano e os ataques à distância/cerco ficam fixos. A defesa elegível pode ser ajustada. Use o retrocesso do TTS para desfazer."
+        .."{de}Schaden und Fern-/Belagerungsangriffe sind festgelegt. Zulässige Verteidigung bleibt anpassbar. Zum Rückgängigmachen TTS-Zeit zurückspulen.",
         " ",
         "{en}Confirm your Ranged/Siege and Block decisions before applying combat damage."
         .."{it}Conferma le decisioni di Attacco a distanza/Assedio e Blocco prima di applicare i danni."
@@ -2723,9 +2732,7 @@ combatConfig.woundConfirmChoice=function(player,id)
                 if success and confirmation.trapGUID~=nil then
                     zigguratPyramidTrapResolved(confirmation.trapGUID)
                 end
-                if success and combatConfig.enableFlexibleDefense(confirmation.ledger.phaseLock,flexiblePlan) then
-                    resourceCardsSourceChanged()
-                end
+                local enabled=success and combatConfig.enableFlexibleDefense(confirmation.ledger.phaseLock,flexiblePlan)
                 if success and confirmation.skipNext then
                     gStates.combatDamageSkipConfirmationByColor=
                         gStates.combatDamageSkipConfirmationByColor or {}
@@ -2739,6 +2746,7 @@ combatConfig.woundConfirmChoice=function(player,id)
                     resourceCardsSourceChanged()
                 end
                 rewindTransactionFinish(owner)
+                if enabled then resourceCardsSourceChanged() end
             end)
         if not ok or startedOrError~=true then
             -- A synchronous exception can bypass the normal finish callback.
@@ -3405,6 +3413,8 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.resolve",earlyProfile) end
     local earlyLock=combatPhaseLock(combatAssignmentActiveSeat())
     local liveDefense=earlyLock~=nil and earlyLock.flexibleDefense~=nil and rowBlock or nil
+    local defenseValid=false
+    if liveDefense~=nil then combatConfig.flexibleDefenseCheckedLock=nil end
     rowBlock=trackerPrivate.earlyCombatPhase.snapshot(
         entries,groups,groupOf,rowBlock,earlyLock,combatConfig.phasePreview)
     if liveDefense~=nil then
@@ -3415,7 +3425,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         for index,original in ipairs(rowBlock) do
             if liveDefense[index]==nil or liveDefense[index].allBlocked~=original.allBlocked then valid=false end
         end
-        combatConfig.flexibleDefenseCheckedLock=valid and earlyLock or nil
+        defenseValid=valid
         if valid then rowBlock=liveDefense end
     end
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.snapshot",earlyProfile) end
@@ -3496,7 +3506,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
         and zigguratPyramidState().phase~="fight" then knockout=false end
     if earlyLock~=nil and earlyLock.flexibleDefense~=nil and knockout then
-        combatConfig.flexibleDefenseCheckedLock=nil
+        defenseValid=false
     end
     local paralysisAttackCards=combatConfig.paralysisAttackCards(sources,damageResults,earlyLock,knockout)
     local stagedAttackCards={}
@@ -3721,13 +3731,14 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local ledger=combatConfig.woundLedger(damageSeat)
     local _,pendingHand,pendingDiscard,changed,effects=combatConfig.woundPending(ledger)
     effects.defenseInvalid=earlyLock~=nil and earlyLock.flexibleDefense~=nil
-        and combatConfig.flexibleDefenseCheckedLock~=earlyLock
+        and not defenseValid
     totalRowHeight=totalRowHeight+trackerPrivate.combatPanelRenderer.woundSummary(
         totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
 
     if stageProfile~=nil then stageProfile=trackerPrivate.profileCheckpoint("rows.woundSummary",stageProfile) end
     trackerPrivate.combatPanelRenderer.finish(overflow,baseWidth,columnWidths,enemyNameWidth,combatExpandedResults,pages)
     if stageProfile~=nil then trackerPrivate.profileFinish("rows.finalLayout",stageProfile) end
+    if defenseValid then combatConfig.flexibleDefenseCheckedLock=earlyLock end
     return totalRowHeight+(pages>1 and 22 or 0)+(overflow>0 and 18 or 0)
 end
 
