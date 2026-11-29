@@ -1029,7 +1029,7 @@ end
 -- First Flexible Defense scope: ordinary, direct Deed resources only.
 -- A printed Block/Move/Influence choice has no hidden earlier-phase side
 -- effects. Linked, converted, repeated and conditional effects stay strict.
-combatConfig.directDefenseSource=function(source,scan,availableCards,availableMana)
+combatConfig.directDefenseSource=function(source,scan,availableCards,availableMana,lock)
     if source==nil or source.kind~="card" or source.key~=source.guid
         or not (availableCards or {})[source.guid] or source.damagePhaseWound
         or (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)>0
@@ -1050,6 +1050,11 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
     local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
     local object=getObjectFromGUID(source.guid)
     if object==nil or object.is_face_down or object.getRotation==nil then return false end
+    local rule=cardResourceDefinitions~=nil and cardResourceDefinitions[data.resourceKey] or nil
+    local discardRule=rule~=nil and data.resourceKey=="improvisation"
+        and rule.requiredLink~=nil and rule.requiredLink.mode=="discard"
+        and physical.cardPosture(object)=="upright"
+    local discardGUID
     local payments=scan.defenseManaPayments or {}
     local paid=false
     for manaGUID,owner in pairs(payments) do
@@ -1061,12 +1066,36 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
         end
     end
     for _,guid in pairs(record.links or {}) do
-        if payments[guid]~=source.guid then return false end
+        if payments[guid]~=source.guid then
+            if not discardRule or discardGUID~=nil or guid==source.guid
+                or not (availableCards or {})[guid] or lock==nil
+                or (lock.rangeObjectKeys or {})[guid] then return false end
+            -- Only a genuine pre-Damage Deed discard can pay Improvisation.
+            -- A reciprocal ActionLink is required; no wound or mana substitute.
+            local cost=getObjectFromGUID(guid)
+            local costData=gameCards[guid]
+            local costRecord=scan.cards[guid]
+            if cost==nil or cost.is_face_down or cost.getRotation==nil
+                or costData==nil or (costData.cardType~="Starting"
+                    and costData.cardType~="Advanced Action" and costData.cardType~="Spell")
+                or (cost.getGMNotes~=nil and (cost.getGMNotes()=="Wound" or cost.getGMNotes()=="Quest"))
+                or physical.cardPosture(cost)~="discard" or costRecord==nil
+                or #(costRecord.links or {})~=1 or costRecord.links[1]~=source.guid then return false end
+            for _,value in pairs(costRecord.resources or {}) do
+                if type(value)=="number" and value>0 then return false end
+            end
+            if (lock.objectKeys or {})[guid] and not (lock.defenseObjectKeys or {})[guid] then return false end
+            for _,original in ipairs(lock.sources or {}) do
+                if original.guid==guid and not (lock.defenseObjectKeys or {})[guid] then return false end
+            end
+            discardGUID=guid
+        end
     end
+    if discardRule and discardGUID==nil then return false end
     for guid,other in pairs(scan.cards or {}) do
         if guid~=source.guid then
             for _,linked in pairs(other.links or {}) do
-                if linked==source.guid then return false end
+                if linked==source.guid and guid~=discardGUID then return false end
             end
         end
     end
@@ -1095,12 +1124,13 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
             or sameResources({influence=1})
     end
     if physical.cardPosture(object)~="upright" or (record.powered==true)~=paid then return false end
-    local rule=cardResourceDefinitions~=nil and cardResourceDefinitions[data.resourceKey] or nil
     if rule==nil then return false end
     -- Unknown rule attributes may represent costs or irreversible effects.
     local plain={normal=true,powered=true,normalChoices=true,poweredChoices=true,
         normalPartial=true,poweredPartial=true,partial=true}
-    for field in pairs(rule) do if not plain[field] then return false end end
+    for field in pairs(rule) do
+        if not plain[field] and not (discardRule and field=="requiredLink") then return false end
+    end
     local side=record.powered and rule.powered or not record.powered and rule.normal
     local choices=record.powered and rule.poweredChoices or not record.powered and rule.normalChoices
     if choices then
@@ -1184,7 +1214,7 @@ local function combatPhaseLockSources(lock,live)
             if flexible~=nil and not (lock.objectKeys or {})[source.guid]
                 and not (lock.rangeObjectKeys or {})[source.guid]
                 and combatConfig.directDefenseSource(source,scan,
-                lock.defenseAvailableCards,flexible.mana) then
+                lock.defenseAvailableCards,flexible.mana,lock) then
                 local current=combatFrozenCopy(source)
                 current.flexibleDefense=true
                 results[#results+1]=current
@@ -1545,7 +1575,50 @@ end
 
 -- Reminders accept only Block/Move and enemy-attack effects, not attacks
 -- against Armour. Unknown source keys represent effect-only targeting links.
+-- Replacement defense is only useful against an attack already stopped
+-- at commitment. For multiattack enemies, allow the enemy if at least one
+-- attack was blocked; the immutable damage comparison protects each slot.
+combatConfig.flexibleDefenseTargetAllowed=function(lock,targetGUID)
+    for index,entry in ipairs(lock.earlyEntries or lock.entries or {}) do
+        if entry.guid==targetGUID then
+            local group
+            for _,candidate in ipairs(lock.earlyGroups or {}) do
+                for _,member in ipairs(candidate.members or {}) do
+                    if member==index then group=candidate break end
+                end
+                if group~=nil then break end
+            end
+            if group~=nil and (group.rangeDefeated or group.destroyed) then return false end
+            local block=(lock.rowBlock or {})[index]
+            if block==nil or entry.rangeDead or entry.destroyed then return false end
+            for _,line in pairs(block.lines or {}) do
+                if type(line)=="string" and line:match(" Blocked$") then return true end
+            end
+            return false
+        end
+    end
+    return false
+end
+
 function resourceCardsCombatTargetAcceptsSource(sourceKey,targetGUID,knownSource)
+    local seat=combatAssignmentActiveSeat()
+    local lock=combatPhaseLock(seat)
+    if lock~=nil and lock.flexibleDefense~=nil
+        and not (lock.sourceKeys or {})[sourceKey] then
+        local candidates=knownSource~=nil and {knownSource} or combatAssignmentSources(seat)
+        for _,source in ipairs(candidates) do
+            if source.key==sourceKey and (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)>0 then
+                local scan=resourceCardScanBySeat[seat]
+                if not source.flexibleDefense and (not combatConfig.directDefenseSource(source,scan,
+                    lock.defenseAvailableCards,lock.flexibleDefense.mana,lock)
+                    or (lock.objectKeys or {})[source.guid] or (lock.rangeObjectKeys or {})[source.guid]) then
+                    return false
+                end
+                if not combatConfig.flexibleDefenseTargetAllowed(lock,targetGUID) then return false end
+                break
+            end
+        end
+    end
     -- The allocation pass already has this source. Do not reconstruct every
     -- card/Unit/conversion just to check this one numeric source.
     local sourceProvider=knownSource~=nil and function() return {knownSource} end
@@ -2617,7 +2690,7 @@ combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
             or source.excessBlockArmour or source.flameWave or source.explosiveBolt
             or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil end
         if lock.defenseSourceKeys[source.key] then
-            if not combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana) then
+            if not combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock) then
                 return nil
             end
             keys[source.key]=true
