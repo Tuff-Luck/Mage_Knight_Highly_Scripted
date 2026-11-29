@@ -1030,14 +1030,17 @@ end
 -- A printed Block/Move/Influence choice has no hidden earlier-phase side
 -- effects. Linked, converted, repeated and conditional effects stay strict.
 combatConfig.directDefenseSource=function(source,scan,availableCards,availableMana,lock)
-    if source==nil or source.kind~="card" or source.key~=source.guid
-        or not (availableCards or {})[source.guid] or source.damagePhaseWound
+    if source==nil then return false,"no recognized combat source" end
+    if not (availableCards or {})[source.guid] then
+        return false,"card was not recorded in hand or play before Damage ("..tostring(source.guid)..")"
+    end
+    if source.kind~="card" or source.key~=source.guid or source.damagePhaseWound
         or (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)>0
         or (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)<=0
         or source.convertedResource~=nil or source.retiredUnit
         or source.excessBlockArmour or source.conditionalFireAttack~=nil
         or source.conditionalCounterattack~=nil or source.shieldWallBonus~=nil
-        or source.swiftDouble or source.repeatBlocks~=nil then return false end
+        or source.swiftDouble or source.repeatBlocks~=nil then return false,"special or mixed combat resource" end
     local record=scan~=nil and scan.cards~=nil and scan.cards[source.guid] or nil
     local data=gameCards~=nil and gameCards[source.guid] or nil
     if record==nil or record.complete~=true or data==nil
@@ -1046,7 +1049,7 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
         or record.repeatLink~=nil or record.combatConversion~=nil
         or record.shapeshiftField~=nil or record.copiedBasicField~=nil
         or record.enemyGUID~=nil or next(record.enemyEffectTargetKeys or {})~=nil
-        or record.fameRep~=nil or record.defeatFameRep~=nil then return false end
+        or record.fameRep~=nil or record.defeatFameRep~=nil then return false,"card effect is incomplete or has additional effects" end
     local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
     local object=getObjectFromGUID(source.guid)
     if object==nil or object.is_face_down or object.getRotation==nil then return false end
@@ -1061,7 +1064,7 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
         if owner==source.guid then
             local mana=getObjectFromGUID(manaGUID)
             local color=mana~=nil and physical.manaColor(mana) or nil
-            if color==nil or (availableMana or {})[manaGUID]~=color then return false end
+            if color==nil or (availableMana or {})[manaGUID]~=color then return false,"mana was not recorded as available before Damage ("..tostring(manaGUID)..")" end
             paid=true
         end
     end
@@ -1125,24 +1128,27 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
     end
     if physical.cardPosture(object)=="sideways" then
         if record.powered or paid then return false end
-        return sameResources({block=1}) or sameResources({move=1})
+        local matches=sameResources({block=1}) or sameResources({move=1})
             or sameResources({influence=1})
+        if not matches then return false,"sideways resource differs from printed value" end
+        return true
     end
-    if physical.cardPosture(object)~="upright" or (record.powered==true)~=paid then return false end
+    if physical.cardPosture(object)~="upright" or (record.powered==true)~=paid then return false,"card posture or mana payment does not match" end
     if rule==nil then return false end
     -- Unknown rule attributes may represent costs or irreversible effects.
     local plain={normal=true,powered=true,normalChoices=true,poweredChoices=true,
         normalPartial=true,poweredPartial=true,partial=true}
     for field in pairs(rule) do
-        if not plain[field] and not (discardRule and field=="requiredLink") then return false end
+        if not plain[field] and not (discardRule and field=="requiredLink") then return false,"unsupported printed effect: "..tostring(field) end
     end
     local side=record.powered and rule.powered or not record.powered and rule.normal
     local choices=record.powered and rule.poweredChoices or not record.powered and rule.normalChoices
     if choices then
         for _,choice in ipairs(choices) do if sameResources(choice) then return true,discardGUID end end
-        return false
+        return false,"resource does not match a printed choice"
     end
-    return sameResources(side),discardGUID
+    if not sameResources(side) then return false,"resource does not match the printed effect" end
+    return true,discardGUID
 end
 
 local function combatPhaseLockSources(lock,live)
@@ -1575,6 +1581,10 @@ function resourceCardsEnemyEffectivelyUnfortified(guid,effects,ignoreSiteFortifi
 end
 
 function resourceCardsCombatTargetRejectMessage(sourceKey,targetGUID)
+    if combatConfig.flexibleDefenseTargetRejection~=nil then
+        local reason=combatConfig.flexibleDefenseTargetRejection(sourceKey,targetGUID)
+        if reason~=nil then return reason end
+    end
     return trackerPrivate.combatTargetPolicy.rejectMessage(sourceKey,targetGUID,combatAssignmentActiveSeat)
 end
 
@@ -1605,26 +1615,35 @@ combatConfig.flexibleDefenseTargetAllowed=function(lock,targetGUID)
     return false
 end
 
-function resourceCardsCombatTargetAcceptsSource(sourceKey,targetGUID,knownSource)
+-- One shared policy for automatic targeting, manual targeting and the
+-- rejection message. A refusal must never masquerade as a reminder error.
+combatConfig.flexibleDefenseTargetRejection=function(sourceKey,targetGUID,knownSource)
     local seat=combatAssignmentActiveSeat()
     local lock=combatPhaseLock(seat)
-    if lock~=nil and lock.flexibleDefense~=nil
-        and not (lock.sourceKeys or {})[sourceKey] then
-        local candidates=knownSource~=nil and {knownSource} or combatAssignmentSources(seat)
-        for _,source in ipairs(candidates) do
-            if source.key==sourceKey and (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)>0
-                and (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)==0 then
-                local scan=resourceCardScanBySeat[seat]
-                if not source.flexibleDefense and (not combatConfig.directDefenseSource(source,scan,
-                    lock.defenseAvailableCards,lock.flexibleDefense.mana,lock)
-                    or (lock.objectKeys or {})[source.guid] or (lock.rangeObjectKeys or {})[source.guid]) then
-                    return false
-                end
-                if not combatConfig.flexibleDefenseTargetAllowed(lock,targetGUID) then return false end
-                break
+    if lock==nil or lock.flexibleDefense==nil or (lock.sourceKeys or {})[sourceKey] then return nil end
+    local candidates=knownSource~=nil and {knownSource} or combatAssignmentSources(seat)
+    for _,source in ipairs(candidates) do
+        if source.key==sourceKey and (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)>0
+            and (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)==0 then
+            if (lock.objectKeys or {})[source.guid] or (lock.rangeObjectKeys or {})[source.guid] then
+                return "Defense: this card has a frozen combat commitment."
             end
+            if not source.flexibleDefense then
+                local eligible,reason=combatConfig.directDefenseSource(source,resourceCardScanBySeat[seat],
+                    lock.defenseAvailableCards,lock.flexibleDefense.mana,lock)
+                if not eligible then return "Defense: "..tostring(reason or "card or linked payment is not eligible") end
+            end
+            if not combatConfig.flexibleDefenseTargetAllowed(lock,targetGUID) then
+                return "Defense: only enemies with a committed successful Block can be targeted."
+            end
+            break
         end
     end
+    return nil
+end
+
+function resourceCardsCombatTargetAcceptsSource(sourceKey,targetGUID,knownSource)
+    if combatConfig.flexibleDefenseTargetRejection(sourceKey,targetGUID,knownSource)~=nil then return false end
     -- The allocation pass already has this source. Do not reconstruct every
     -- card/Unit/conversion just to check this one numeric source.
     local sourceProvider=knownSource~=nil and function() return {knownSource} end
@@ -2632,7 +2651,10 @@ combatConfig.captureDefenseAvailability=function(seat,color)
         if guid==nil or getObjectFromGUID==nil then return nil end
         local zone=getObjectFromGUID(guid)
         if zone==nil or zone.getObjects==nil then return nil end
-        local ok,objects=pcall(zone.getObjects)
+        -- Match combatDiscardParalyzedHand: tag-filtered scripting zones
+        -- can hide perfectly legitimate cards in the player's actual hand.
+        local ok,objects=pcall(zone.getObjects,true)
+        if not ok then ok,objects=pcall(zone.getObjects) end
         if not ok then return false end
         return inspect(objects)
     end
@@ -2646,6 +2668,14 @@ combatConfig.captureDefenseAvailability=function(seat,color)
     end
     if hand~=true then return nil end
     if inspectZone(playerPlayAreas~=nil and playerPlayAreas[seat] or nil)~=true then return nil end
+    -- Include cards already recognized by the pre-Damage scan even when
+    -- they sit slightly above the shallow scripting zone.
+    local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[seat] or nil
+    for guid,record in pairs(scan~=nil and scan.cards or {}) do
+        if record.kind=="card" and gameCards~=nil and gameCards[guid]~=nil then
+            available[guid]=true
+        end
+    end
     return available
 end
 
@@ -2662,7 +2692,10 @@ combatConfig.captureDefenseMana=function(seat)
         if type(guid)=="string" then
             local zone=getObjectFromGUID(guid)
             if zone~=nil and zone.getObjects~=nil then
-                for _,obj in ipairs(zone.getObjects() or {}) do
+                local ok,objects=pcall(zone.getObjects,true)
+                if not ok then ok,objects=pcall(zone.getObjects) end
+                if not ok then error("Cannot inspect pre-Damage mana zone "..guid) end
+                for _,obj in ipairs(objects or {}) do
                     local color=physical.manaColor(obj)
                     if color~=nil then mana[obj.guid]=color end
                 end
