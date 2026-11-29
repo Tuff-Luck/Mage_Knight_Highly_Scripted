@@ -2235,7 +2235,8 @@ combatConfig.woundCommitSignature=function(ledger)
             targets=phase.targets,explicit=phase.explicit,
             earlyGroups=phase.earlyGroups,rowBlock=phase.rowBlock,
             spentRange=phase.spentRange,damage=phase.damage,
-            damageResults=phase.damageResults,attackDiscards=phase.attackDiscards
+            damageResults=phase.damageResults,attackDiscards=phase.attackDiscards,
+            defenseOutcome=phase.defenseOutcome
         })
     end
     if ledger.phaseLock==nil then
@@ -3212,6 +3213,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.resolved") end
         if combatConfig.phasePreview~=nil then
             combatConfig.phasePreview.damageResults=combatFrozenCopy(damageResults)
+            combatConfig.phasePreview.defenseOutcome=trackerPrivate.damagePreparation.defenseOutcome(damageItems)
             if attackAssignmentsDamageSnapshot~=nil then
                 combatConfig.phasePreview.damage=attackAssignmentsDamageSnapshot()
             end
