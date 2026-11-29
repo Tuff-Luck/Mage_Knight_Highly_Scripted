@@ -1308,6 +1308,9 @@ end
 function __tryObjectEnterContainer_raw(container, object)
 	if protectedObjectCanEnterContainer(container,object)==false then return false end
     if gStates.preEndTurn==false and container.type=="Card" and object.type=="Card" then
+		if playAreaCleanup.mergePermitted(container.guid,object.guid) then
+			return true
+		end
 		for _, turnDetails in pairs(turnOrder) do
 			if turnDetails.seatPos~=nil then
 				for _, c in pairs(getObjectFromGUID(playerPlayAreas[turnDetails.seatPos]).getObjects()) do --players Play Areas
@@ -1740,6 +1743,7 @@ restoreZigguratPyramidUI=function()
         if value~=nil then UI.setAttribute(details.id, details.attribute, value)
         end
     end
+    if zigguratPyramidRefresh~=nil then zigguratPyramidRefresh() end
 end
 
 --city pickup warning.
@@ -2449,7 +2453,8 @@ local function handleStartedZoneEnterPrelude(ctx)
 			local liveGUID=liveCtx.objGUID
 			if gStates.apocalypseQuestUnderSiegeReady~=nil then apocalypseQuestUnderSiegeCardPlayed(liveCtx.zone,liveCtx.obj) end
 			local enteredSkill=skillTokens[liveGUID]
-			if enteredSkill~=nil and liveCtx.zoneInfo~=nil and liveCtx.zoneInfo.kind=="play" then
+			if enteredSkill~=nil and liveCtx.zoneInfo~=nil and liveCtx.zoneInfo.kind=="play"
+				and (zigguratPyramidSourceSpent==nil or not zigguratPyramidSourceSpent(liveGUID)) then
 				local playerIndex=turnOrderIndexAtSeat(liveCtx.zoneInfo.seatPos)
 				if playerIndex~=nil then
 					tomeSkillEnteredPlay(liveGUID, playerIndex)
@@ -3366,6 +3371,7 @@ function __onObjectLeaveContainer_raw(bag, obj)
 				if randomTrap==5 then gStates.monsterPerks[trapGUID].attack={I={2+damageAdjust}} end
 				if randomTrap==6 then gStates.monsterPerks[trapGUID].swiftness=true gStates.monsterPerks[trapGUID].attack={P={3+damageAdjust}} end
 				trap.reload()
+				if resourceCardsSourceChanged~=nil then resourceCardsSourceChanged() end
 			end
 		end, function()
 			local trap=getObjectFromGUID(trapGUID)
@@ -6124,6 +6130,12 @@ local MOVE_COST_FIELDS={	["Plain"]={"plains", "{en}Plains : {it}Pianure : {ru}Р
 
 function resourceTracker(player, mouseButton, id)
     if not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
+    -- Full-row adjustment targets share the existing +/- paths and their guards.
+    if id=="MovemAmountPlainAdjust" or id=="InfluAmountPlainAdjust" or id=="HealiAmountPlainAdjust" then
+        if mouseButton~="-1" and mouseButton~="-2" then return end
+        id=id:sub(1,16)..(mouseButton=="-2" and "Down" or "Up")
+        mouseButton="-1"
+    end
     local cycleRow=type(id)=="string" and id:match("^CombatEnemyAttackCycle(%d+)$") or nil
     if cycleRow~=nil and (mouseButton=="-1" or mouseButton=="-2") then
         resourceCardsCombatCycleAttack(tonumber(cycleRow),mouseButton=="-2")
@@ -21518,6 +21530,7 @@ function startOfTurn()
     gStates.resourceCardPlaySerial=0
     -- New turns start fresh; a save/reload within the turn preserves the ledger.
     gStates.combatWoundApplication=nil
+    gStates.zigguratPyramidEncounter=nil
 	if currentPlayer~=nil then
         currentPlayer.puppetMasterUsed=false
         currentPlayer.whoNeedsMagicSourceDieUsed=false
@@ -21927,6 +21940,7 @@ local function turnResetCompletedTurnState()
 	UI.setAttribute("NightTacticSix", "active", "false")
 	UI.setAttribute("zigguratPyramidInteract", "active", "false")
 	gStates.preEndTurn=false
+	gStates.playAreaCleanup=nil
 	rewardClaimSoftLockClear()
 	gStates.levelingUp=false
 	gStates.crytalRuin=false
@@ -26473,15 +26487,9 @@ end
 local function combatPreEndTurnPreparePlayArea(cleanupPlayer,recovery)
 	-- Reconcile Maximal Effect's red-X throw-away marks before any card moves.
 	-- A resumed cleanup must keep its original verdict instead of recalculating.
-	if recovery==nil or recovery.playAreaPrepared~=true then
-		resourceCardsMaximalEffectBeforeEndTurn(turnOrder[cleanupPlayer].seatPos)
-	end
-	-- Locate the discard pile, which can legitimately be a Deck. An unexpected Deck
-	-- in the *play area* is different: leave it intact and do not process its cards.
-	local cardDestination=nil
-	for _, deckSearch in pairs(getObjectFromGUID(deedDeckDiscardZones[turnOrder[cleanupPlayer].seatPos]).getObjects()) do
-		if deckSearch.type=="Card" or deckSearch.type=="Deck" then cardDestination=deckSearch break end
-	end
+	playAreaCleanup.prepareCards(turnOrder[cleanupPlayer].seatPos,recovery~=nil and recovery.playAreaPrepared==true)
+	-- An unexpected Deck in the play area is still left intact.
+	local cardDestination=playAreaCleanup.findDiscard(turnOrder[cleanupPlayer].seatPos,false)
 
 	-- Releasing summons, lifted neighbours and Possessed attachments can disturb
 	-- otherwise stable objects. Only those changed objects need a settling check.
@@ -26693,7 +26701,7 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 	local function beginCleanup()
 		if started==true or gStates.preEndTurn~=true or turnOrder[cleanupPlayer]==nil then return end
 		started=true
-		local tokenWait=0
+		local scope=playAreaCleanup.begin(turnOrder[cleanupPlayer].seatPos,"turn")
 		--Get objects from player area to clean them up
 		local state={
 			returningObjects={},
@@ -26703,155 +26711,150 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 		gStates.turnForfeited=true
 		--Goblin Warrens is resolved by the normal monster-cleanup result below. Fresh Goblins begin
 		--face up, so checking them here would incorrectly count an untouched/failed fight as success.
-		for _, playAreaObj in pairs(playerCombatObjects(turnOrder[cleanupPlayer].seatPos)) do
-			-- Deck objects brought into the play area are not played cards. Ignore them.
-			if playAreaObj.type~="Deck" then
-				local cleanupObjectGUID=playAreaObj.guid
-				safeWaitFrames("Combat",function()
-					if recovery~=nil then
-						recovery.processedObjects=recovery.processedObjects or {}
-						if recovery.processedObjects[cleanupObjectGUID]==true then return end
-						recovery.processedObjects[cleanupObjectGUID]=true
-					end
-					--Returning an airborne Dragon head restores its real image with reload(), which invalidates
-					--the old TTS Object userdata for all four captured head objects. Identify them by GUID before
-					--touching that userdata, return the set once, and stop this object's ordinary cleanup here.
-					local dragonAirborneCleanup=againstDragonFullAttendInProgress~=nil and againstDragonFullAttendInProgress(cleanupPlayer)==true and againstDragonAirborneHeadGUID~=nil and againstDragonAirborneHeadGUID(cleanupObjectGUID)==true
-					if dragonAirborneCleanup==true then
-						againstDragonReturnAirborneHeads()
-						--The avatar is still raised at this cleanup boundary. Resolve site protection now so
-						--the Destroyed Site marker can settle underneath it before the avatar comes back down.
-						local pendingDragonAttack=gStates~=nil and gStates.apocalypseDragonPendingAttack or nil
-						if againstDragonResolveAirborneProtection~=nil then againstDragonResolveAirborneProtection(pendingDragonAttack) end
-						return
-					end
-					playAreaObj=getObjectFromGUID(cleanupObjectGUID)
-					if playAreaObj==nil then return end
-
-					-- A multi-defender Ruin is conquered only after the FINAL defender.
-					-- Return its revealed token beside survivors; do not send it to the
-					-- Ruin discard or award a premature adventure-site Shield/reward.
-					local ruinPosition=recovery~=nil and recovery.ruinReturns
-						and recovery.ruinReturns[cleanupObjectGUID] or nil
-					if ruinPosition~=nil then
-						combatTrackReturningObject(state,playAreaObj)
-						playAreaObj.setRotation({0,180,0})
-						playAreaObj.setPositionSmooth(ruinPosition,false,false)
-						return
-					end
-
-					--Return any Mana dice
-					if playAreaObj.type=="Dice" and not manaClaimDieHeld(playAreaObj.guid) then
-						combatReturnPreEndTurnDie(cleanupPlayer,playAreaObj.guid)
-					end
-
-					--Delete wound tokens, shards and face up potions.
-					if playAreaObj.getGMNotes()=="Unit Wound" or playAreaObj.getGMNotes()=="Volkare Reminder Token" or playAreaObj.getGMNotes()=="Trap Reminder Token" or playAreaObj.getGMNotes()=="Oasis Reminder Token" or
-						scriptObjectId(playAreaObj)=="Green Shard" or scriptObjectId(playAreaObj)=="Red Shard" or scriptObjectId(playAreaObj)=="Blue Shard" or scriptObjectId(playAreaObj)=="White Shard" or
-						((scriptObjectId(playAreaObj)=="Green Potion" or scriptObjectId(playAreaObj)=="Red Potion" or scriptObjectId(playAreaObj)=="Blue Potion" or scriptObjectId(playAreaObj)=="White Potion") and playAreaObj.is_face_down==false) or
-						(playAreaObj.getName()=="" and playAreaObj.type=="Tile" and monsterPugs[playAreaObj.guid]==nil) then
-						getObjectFromGUID(trashCan).putObject(playAreaObj)
-					end
-
-					--Return face down Potion
-					if ((scriptObjectId(playAreaObj)=="Green Potion" or scriptObjectId(playAreaObj)=="Red Potion" or scriptObjectId(playAreaObj)=="Blue Potion" or scriptObjectId(playAreaObj)=="White Potion") and playAreaObj.is_face_down==true) then
-						if gStates.mageSkills[playAreaObj.guid]~=nil then playAreaObj.setPositionSmooth(gStates.mageSkills[playAreaObj.guid],false,false) end
-					end
-
-					--Mark mine monster as defeated.
-					for _, monsters in pairs(gStates.mineMonsterQty) do
-						if monsters[playAreaObj.guid]~=nil and combatEnemyTokenDefeated(playAreaObj)==true then
-							monsters[playAreaObj.guid]="dead"
-							break
-						end
-					end
-
-					local dragonGroundCleanup=apocalypseDragonGroundCombatForPlayer~=nil and apocalypseDragonGroundCombatForPlayer(cleanupPlayer)==true and apocalypseDragonGroundCombatToken~=nil and select(1,apocalypseDragonGroundCombatToken(playAreaObj.guid))==true
-					if dragonGroundCleanup==true then
-						apocalypseDragonGroundResolveToken(playAreaObj)
-						apocalypseDragonGroundTryApplyLevelsBeforeRewards(cleanupPlayer)
-						return
-					end
-
-					-- Return surviving enemies using the calculator's recorded result, or
-					-- the manual face-down convention when the calculator was closed.
-					local enemyRegistered=monsterPugs[playAreaObj.guid]~=nil
-					local enemyDefeated=enemyRegistered and combatEnemyTokenDefeated(playAreaObj)==true
-					local enemyPartial=enemyRegistered and combatBossPartialRewardEligible(playAreaObj.guid)==true
-					if enemyRegistered and not enemyDefeated and not enemyPartial and dragonGroundCleanup~=true then
-						if gStates.monsterPlayLocation[playAreaObj.guid]==nil or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" then
-							--if manual drawn assign the avatar location as return spot.
-							if (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) and gStates.summonStates[playAreaObj.guid]~="summoned" and (turnOrder[cleanupPlayer].avatarLocation=="monster den" or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" or turnOrder[cleanupPlayer].avatarLocation=="ruin") then
-								gStates.monsterPlayLocation[playAreaObj.guid]={avatarPos[1], 2.5, avatarPos[3]}
-							end
-						end
-						if gStates.monsterPlayLocation[playAreaObj.guid]~=nil then
-							combatTrackReturningObject(state,playAreaObj)
-							if gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage]~=nil and gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]~=nil then
-								local pursuit=gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]
-								pursuit.state="Stunned" pursuit.stunned=true
-								playAreaObj.setRotation({0, 180, 0})
-								broadcastToAll(joinLang({translateWord[turnOrder[cleanupPlayer].mage],"{en} Stunned the Pursuing Rampager (Skips next turns Movement){it} ha Stordito il Nemico Inseguitore (salta il Movimento del prossimo turno){ru} «оглушает» преследователя (тот пропускает одно Движение){zh-tw} 暈眩了狂暴追擊者（它會跳過下次移動）{zh-cn}晕眩了狂暴追击者(它跳过下次行动){ko}: 추적하는 적 기절시킴. (다음 추적 단계 건너뜀.){es} Aturdido al agresor que lo persigue (se salta el movimiento del siguiente turno){fr} Étourdi le saccageur à la poursuite (ignore le mouvement des tours suivants){pt-br} Atordoou o Irascível Perseguidor (Pule próximos turnos de movimento).{de} hat den Verfolger betäubt (überspringt die Bewegung des nächsten Zuges)"}), positionToColor(cleanupPlayer))
-							elseif playAreaObj.is_face_down==true then
-								-- Only manually flipped survivors need turning face up on return.
-								local returningMonsterGUID=playAreaObj.guid
-								safeWaitTime("Combat",function()
-									local returningMonster=getObjectFromGUID(returningMonsterGUID)
-									if returningMonster~=nil then returningMonster.setRotation({0,180,0}) end
-								end,3)--long enough to have travelled back to the board.
-							end
-							if gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="horsemen" and horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
-								--Each Horseman is assigned to exactly one participant; a survivor returns to its Portal-card slot.
-								playAreaObj.setRotation({0,180,0})
-								playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
-								combatTrackReturningObject(state,playAreaObj)
-							elseif gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="leader" and factionLeaderForToken(playAreaObj.guid)~=nil then
-								factionLeaderReturnUnbeatenCoopToken(playAreaObj)
-							elseif getObjectFromGUID(turnOrder[nextTurnMerged("nextMage")].turnOrderTokenGUID).is_face_down==true and playAreaObj.getRotationValues()[2]==nil then
-								--Move to next players play area.
-								playAreaObj.setPositionSmooth({turnOrder[nextTurnMerged("nextMage")].seatPos*40-100, 1.5, -39.41},false,false)
-							else
-								if turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" and (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) then
-									gStates.monsterPlayLocation[playAreaObj.guid][1]=gStates.monsterPlayLocation[playAreaObj.guid][1]-0.22+(state.spawningGroundMonstersReturned*0.44)
-									gStates.monsterPlayLocation[playAreaObj.guid][2]=gStates.monsterPlayLocation[playAreaObj.guid][2]+(state.spawningGroundMonstersReturned*0.12)
-									state.spawningGroundMonstersReturned=state.spawningGroundMonstersReturned+1
-								end
-								if gStates.monsterPerks[playAreaObj.guid]~=nil and gStates.monsterPerks[playAreaObj.guid].wallFortified~=nil then setAssaultWallFortified(playAreaObj, false) end
-								playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
-								combatTrackReturningObject(state,playAreaObj)
-							end
-						end
-					end
-
-					-- Defeated enemies are removed; partial bosses still run their level handler.
-					-- A survivor without a registered return position uses the legacy discard fallback.
-					if enemyRegistered and dragonGroundCleanup~=true and (enemyDefeated
-						or enemyPartial or gStates.monsterPlayLocation[playAreaObj.guid]==nil) then
-						if horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
-							if enemyDefeated then horsemanResolveDefeat(playAreaObj,cleanupPlayer,coopCombatReward) end
-						elseif playAreaObj.getRotationValues()[2]~=nil then
-							combatDiscardMonster(playAreaObj,enemyDefeated,state.cleanupContext)
-						else--Faction Leaders are resolved by their own damage handler
-							combatTrackReturningObject(state,playAreaObj)
-							factionLeaderResolveCombatToken(playAreaObj,cleanupPlayer,state.cleanupContext,combatDiscardMonster)
-						end
-					end
-
-					--Discard Reward Tokens
-					local rewardDiscardGUID=combatRewardDiscardByNotes[playAreaObj.getGMNotes()]
-					if rewardDiscardGUID~=nil then
-						playAreaObj.setRotation({0,180,180})
-						local rewardDiscard=getObjectFromGUID(rewardDiscardGUID)
-						if rewardDiscard~=nil then rewardDiscard.putObject(playAreaObj) end
-					end
-
-					if playAreaObj.type=="Card" then cardDestination=cleanupPlayedCardAtEndTurn(playAreaObj,cleanupPlayer,cardDestination) end
-					cleanupPlayedSkillAtEndTurn(playAreaObj,cleanupPlayer)
-				end, tokenWait+3)
-				tokenWait=tokenWait+3
-			end
+		local queue={}
+		for _,playAreaObj in pairs(playerCombatObjects(turnOrder[cleanupPlayer].seatPos)) do
+			if playAreaObj.type~="Deck" then queue[#queue+1]=playAreaObj.guid end
 		end
-		safeWaitFrames("Combat",function() tokenRefill() end,tokenWait+1)
+		local tokenWait=playAreaCleanup.schedule(queue,function(cleanupObjectGUID)
+			if recovery~=nil then
+				recovery.processedObjects=recovery.processedObjects or {}
+				if recovery.processedObjects[cleanupObjectGUID]==true then return end
+				recovery.processedObjects[cleanupObjectGUID]=true
+			end
+			--Returning an airborne Dragon head restores its real image with reload(), which invalidates
+			--the old TTS Object userdata for all four captured head objects. Identify them by GUID before
+			--touching that userdata, return the set once, and stop this object's ordinary cleanup here.
+			local dragonAirborneCleanup=againstDragonFullAttendInProgress~=nil and againstDragonFullAttendInProgress(cleanupPlayer)==true and againstDragonAirborneHeadGUID~=nil and againstDragonAirborneHeadGUID(cleanupObjectGUID)==true
+			if dragonAirborneCleanup==true then
+				againstDragonReturnAirborneHeads()
+				--The avatar is still raised at this cleanup boundary. Resolve site protection now so
+				--the Destroyed Site marker can settle underneath it before the avatar comes back down.
+				local pendingDragonAttack=gStates~=nil and gStates.apocalypseDragonPendingAttack or nil
+				if againstDragonResolveAirborneProtection~=nil then againstDragonResolveAirborneProtection(pendingDragonAttack) end
+				return
+			end
+			local playAreaObj=getObjectFromGUID(cleanupObjectGUID)
+			if playAreaObj==nil then return end
+
+			-- A multi-defender Ruin is conquered only after the FINAL defender.
+			-- Return its revealed token beside survivors; do not send it to the
+			-- Ruin discard or award a premature adventure-site Shield/reward.
+			local ruinPosition=recovery~=nil and recovery.ruinReturns
+				and recovery.ruinReturns[cleanupObjectGUID] or nil
+			if ruinPosition~=nil then
+				combatTrackReturningObject(state,playAreaObj)
+				playAreaObj.setRotation({0,180,0})
+				playAreaObj.setPositionSmooth(ruinPosition,false,false)
+				return
+			end
+
+			--Return any Mana dice
+			if playAreaObj.type=="Dice" and not manaClaimDieHeld(playAreaObj.guid) then
+				combatReturnPreEndTurnDie(cleanupPlayer,playAreaObj.guid)
+			end
+
+			--Delete wound tokens, shards and face up potions.
+			if playAreaCleanup.consumable(playAreaObj,true) then
+				playAreaCleanup.discardConsumable(playAreaObj)
+			end
+
+			--Return face down Potion
+			if ((scriptObjectId(playAreaObj)=="Green Potion" or scriptObjectId(playAreaObj)=="Red Potion" or scriptObjectId(playAreaObj)=="Blue Potion" or scriptObjectId(playAreaObj)=="White Potion") and playAreaObj.is_face_down==true) then
+				if gStates.mageSkills[playAreaObj.guid]~=nil then playAreaObj.setPositionSmooth(gStates.mageSkills[playAreaObj.guid],false,false) end
+			end
+
+			--Mark mine monster as defeated.
+			for _, monsters in pairs(gStates.mineMonsterQty) do
+				if monsters[playAreaObj.guid]~=nil and combatEnemyTokenDefeated(playAreaObj)==true then
+					monsters[playAreaObj.guid]="dead"
+					break
+				end
+			end
+
+			local dragonGroundCleanup=apocalypseDragonGroundCombatForPlayer~=nil and apocalypseDragonGroundCombatForPlayer(cleanupPlayer)==true and apocalypseDragonGroundCombatToken~=nil and select(1,apocalypseDragonGroundCombatToken(playAreaObj.guid))==true
+			if dragonGroundCleanup==true then
+				apocalypseDragonGroundResolveToken(playAreaObj)
+				apocalypseDragonGroundTryApplyLevelsBeforeRewards(cleanupPlayer)
+				return
+			end
+
+			-- Return surviving enemies using the calculator's recorded result, or
+			-- the manual face-down convention when the calculator was closed.
+			local enemyRegistered=monsterPugs[playAreaObj.guid]~=nil
+			local enemyDefeated=enemyRegistered and combatEnemyTokenDefeated(playAreaObj)==true
+			local enemyPartial=enemyRegistered and combatBossPartialRewardEligible(playAreaObj.guid)==true
+			if enemyRegistered and not enemyDefeated and not enemyPartial and dragonGroundCleanup~=true then
+				if gStates.monsterPlayLocation[playAreaObj.guid]==nil or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" then
+					--if manual drawn assign the avatar location as return spot.
+					if (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) and gStates.summonStates[playAreaObj.guid]~="summoned" and (turnOrder[cleanupPlayer].avatarLocation=="monster den" or turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" or turnOrder[cleanupPlayer].avatarLocation=="ruin") then
+						gStates.monsterPlayLocation[playAreaObj.guid]={avatarPos[1], 2.5, avatarPos[3]}
+					end
+				end
+				if gStates.monsterPlayLocation[playAreaObj.guid]~=nil then
+					combatTrackReturningObject(state,playAreaObj)
+					if gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage]~=nil and gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]~=nil then
+						local pursuit=gStates.pursuingMonsters[turnOrder[cleanupPlayer].mage][playAreaObj.guid]
+						pursuit.state="Stunned" pursuit.stunned=true
+						playAreaObj.setRotation({0, 180, 0})
+						broadcastToAll(joinLang({translateWord[turnOrder[cleanupPlayer].mage],"{en} Stunned the Pursuing Rampager (Skips next turns Movement){it} ha Stordito il Nemico Inseguitore (salta il Movimento del prossimo turno){ru} «оглушает» преследователя (тот пропускает одно Движение){zh-tw} 暈眩了狂暴追擊者（它會跳過下次移動）{zh-cn}晕眩了狂暴追击者(它跳过下次行动){ko}: 추적하는 적 기절시킴. (다음 추적 단계 건너뜀.){es} Aturdido al agresor que lo persigue (se salta el movimiento del siguiente turno){fr} Étourdi le saccageur à la poursuite (ignore le mouvement des tours suivants){pt-br} Atordoou o Irascível Perseguidor (Pule próximos turnos de movimento).{de} hat den Verfolger betäubt (überspringt die Bewegung des nächsten Zuges)"}), positionToColor(cleanupPlayer))
+					elseif playAreaObj.is_face_down==true then
+						-- Only manually flipped survivors need turning face up on return.
+						local returningMonsterGUID=playAreaObj.guid
+						safeWaitTime("Combat",function()
+							local returningMonster=getObjectFromGUID(returningMonsterGUID)
+							if returningMonster~=nil then returningMonster.setRotation({0,180,0}) end
+						end,3)--long enough to have travelled back to the board.
+					end
+					if gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="horsemen" and horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
+						--Each Horseman is assigned to exactly one participant; a survivor returns to its Portal-card slot.
+						playAreaObj.setRotation({0,180,0})
+						playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
+						combatTrackReturningObject(state,playAreaObj)
+					elseif gStates.coopAssaultPhase=="combat" and coopAssaultTargetType()=="leader" and factionLeaderForToken(playAreaObj.guid)~=nil then
+						factionLeaderReturnUnbeatenCoopToken(playAreaObj)
+					elseif getObjectFromGUID(turnOrder[nextTurnMerged("nextMage")].turnOrderTokenGUID).is_face_down==true and playAreaObj.getRotationValues()[2]==nil then
+						--Move to next players play area.
+						playAreaObj.setPositionSmooth({turnOrder[nextTurnMerged("nextMage")].seatPos*40-100, 1.5, -39.41},false,false)
+					else
+						if turnOrder[cleanupPlayer].avatarLocation=="spawning grounds" and (gStates.volkarePursuitEnemies==nil or gStates.volkarePursuitEnemies[playAreaObj.guid]~=true) then
+							gStates.monsterPlayLocation[playAreaObj.guid][1]=gStates.monsterPlayLocation[playAreaObj.guid][1]-0.22+(state.spawningGroundMonstersReturned*0.44)
+							gStates.monsterPlayLocation[playAreaObj.guid][2]=gStates.monsterPlayLocation[playAreaObj.guid][2]+(state.spawningGroundMonstersReturned*0.12)
+							state.spawningGroundMonstersReturned=state.spawningGroundMonstersReturned+1
+						end
+						if gStates.monsterPerks[playAreaObj.guid]~=nil and gStates.monsterPerks[playAreaObj.guid].wallFortified~=nil then setAssaultWallFortified(playAreaObj, false) end
+						playAreaObj.setPositionSmooth(gStates.monsterPlayLocation[playAreaObj.guid],false,false)
+						combatTrackReturningObject(state,playAreaObj)
+					end
+				end
+			end
+
+			-- Defeated enemies are removed; partial bosses still run their level handler.
+			-- A survivor without a registered return position uses the legacy discard fallback.
+			if enemyRegistered and dragonGroundCleanup~=true and (enemyDefeated
+				or enemyPartial or gStates.monsterPlayLocation[playAreaObj.guid]==nil) then
+				if horsemanTokenToName~=nil and horsemanTokenToName[playAreaObj.guid]~=nil then
+					if enemyDefeated then horsemanResolveDefeat(playAreaObj,cleanupPlayer,coopCombatReward) end
+				elseif playAreaObj.getRotationValues()[2]~=nil then
+					combatDiscardMonster(playAreaObj,enemyDefeated,state.cleanupContext)
+				else--Faction Leaders are resolved by their own damage handler
+					combatTrackReturningObject(state,playAreaObj)
+					factionLeaderResolveCombatToken(playAreaObj,cleanupPlayer,state.cleanupContext,combatDiscardMonster)
+				end
+			end
+
+			--Discard Reward Tokens
+			playAreaCleanup.discardReward(playAreaObj,combatRewardDiscardByNotes[playAreaObj.getGMNotes()],false)
+
+			if playAreaObj.type=="Card" then cardDestination=playAreaCleanup.card(playAreaObj,cleanupPlayer,cardDestination) end
+			local site=gStates.zigguratPyramidEncounter
+			if site==nil or not (site.cleanedSkills or {})[cleanupObjectGUID] then
+				playAreaCleanup.skill(playAreaObj,cleanupPlayer)
+			end
+		end)
+		safeWaitFrames("Combat",function()
+			playAreaCleanup.finish(scope)
+			tokenRefill()
+		end,tokenWait+1)
 
 		combatSchedulePreEndTurnAvatarDrop(cleanupPlayer,tokenRaised,avatarPos,avatarModel,state,tokenWait,recovery)
 		combatSchedulePreEndTurnStateRefresh(player,cleanupPlayer,state,tokenWait,recovery)
@@ -27950,6 +27953,8 @@ function attackLocation(playerDud, mouseButton, id)
 								if (player.avatarLocation=="ziggurat" or player.avatarLocation=="pyramid") then
 									--update Interface to be fresh and match the location.
 									gStates.zigguratPyramidFightFloor=nil
+									gStates.zigguratPyramidEncounter={seat=player.seatPos,turn=gStates.turnNumber,
+									floor=1,phase="trap",claimed={},traps={},spent={},cleanedSkills={},history={}}
 									UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "true")
 									UI.setAttribute("zigguratPyramidInteractClimb2", "interactable", "false")
 									UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "true")
@@ -27983,6 +27988,7 @@ function attackLocation(playerDud, mouseButton, id)
 										local shieldPos=mapSpatial.positions[shieldCheck.guid] or shieldCheck.getPosition()
 										if isShieldObject(shieldCheck) and volkarePursuitShieldRegistered(shieldCheck)~=true and math.sqrt(((shieldPos[1]-avPos[1])^2)+((shieldPos[3]-avPos[3])^2))<1.5 then
 											local floor=zigguratPyramidFloorFromPosition(terrain,avPos,shieldPos)
+											if floor~=nil then gStates.zigguratPyramidEncounter.claimed[tostring(floor)]=true end
 											if floor==1 then
 												UI.setAttribute("zigguratPyramidInteractFight1Image", "color", "Red")
 												UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "false")
@@ -28004,6 +28010,9 @@ function attackLocation(playerDud, mouseButton, id)
 										UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "false")
 									end
 									UI.setAttribute("zigguratPyramidInteract", "active", "true")
+									zigguratPyramidRefresh()
+									gStates.monsterOffsetX=0
+									gStates.monsterOffsetZ=0
 									--deploy three trap tokens.
 									local trapBag=monsterPiles.pyramidTrap
 									if player.avatarLocation=="ziggurat" then trapBag=monsterPiles.zigguratTrap end
@@ -28053,7 +28062,13 @@ end
 function drawMonster(color, player, id, possessedFaction)
 	local drawID=tostring(id or "")
 	local volkarePursuitDraw=drawID:sub(1,7)=="VPDraw|"
+	local siteDraw=gStates.zigguratPyramidEncounter
+	local trapDraw=siteDraw~=nil and siteDraw.seat==player.seatPos and siteDraw.phase=="trap"
+		and (color==monsterPiles.pyramidTrap or color==monsterPiles.zigguratTrap)
+	local siteFloor=trapDraw and siteDraw.floor or nil
 	local function takeDraw()
+		if trapDraw and (gStates.zigguratPyramidEncounter~=siteDraw or siteDraw.phase~="trap"
+			or siteDraw.floor~=siteFloor) then return end
 		local pile=getObjectFromGUID(color)
 		if pile==nil or pile.getQuantity()==0 then
 			broadcastToAll("{en}Sorry, there are no tokens left to deploy{it}Non ci sono più segnalini da posizionare{ru}Извините, жетонов для размещения больше не осталось.{zh-tw}抱歉，沒有可部署的標記了。{zh-cn}抱歉，没有token可供部署{ko}여분의 토큰이 없습니다{es}Lo sentimos, no quedan tokens para implementar{fr}Désolé, il n'y a plus de jetons à déployer{pt-br}Desculpe, Não tem Fichas sobrando para distribuir{de}Entschuldigung, es sind keine Marker mehr zum Platzieren übrig.",warningColor)
@@ -28061,6 +28076,11 @@ function drawMonster(color, player, id, possessedFaction)
 		end
 		local monsterDrawn=pile.takeObject({position={(player.seatPos*40)-96+gStates.monsterOffsetX,2.5,-39-gStates.monsterOffsetZ},rotation={0.00,180.00,0.00}})
 		if monsterDrawn==nil then return end
+		if trapDraw then siteDraw.traps[monsterDrawn.guid]=true end
+		if siteDraw~=nil and gStates.zigguratPyramidEncounter==siteDraw
+			and siteDraw.deploying and drawID:sub(1,23)=="zigguratPyramidInteract" then
+			siteDraw.deployed[monsterDrawn.guid]=true
+		end
 		if drawID=="ConquerHoldOwned" and gStates.conquerHoldAssault~=nil then
 			gStates.conquerHoldAssault.monsters[monsterDrawn.guid]=true
 		end
@@ -28081,7 +28101,8 @@ function drawMonster(color, player, id, possessedFaction)
 				gStates.monsterPlayLocation[monsterDrawn.guid]=nil
 				if gStates.volkarePursuitCombat~=nil then gStates.volkarePursuitCombat.monsters[monsterDrawn.guid]=true end
 			end
-			combatCameraFocus(player)
+			-- Site interaction deployment is already on the player's mat.
+			if drawID:sub(1,23)~="zigguratPyramidInteract" then combatCameraFocus(player) end
 		end
 		monsterDrawn.setDecals({})
 		if color~=monsterPiles.possessed then
@@ -28582,6 +28603,8 @@ end
 -- summon dropping a shared neighbour too early.
 function combatSummonLiftOccupants(summonGUID, summonerGUID, target, seatPos)
 	gStates.summonLiftedTokens=gStates.summonLiftedTokens or {}
+	local scaleRecords=gStates.playAreaScaledObjects or {}
+	local summonFactor=(scaleRecords[summonGUID] or {}).factor or 1
 	for _,other in ipairs(playerCombatObjects(seatPos)) do
 		local guid=other~=nil and other.guid or nil
 		if guid~=nil and guid~=summonGUID and guid~=summonerGUID
@@ -28589,7 +28612,10 @@ function combatSummonLiftOccupants(summonGUID, summonerGUID, target, seatPos)
 			and (gStates.summonedEnemyScales==nil or gStates.summonedEnemyScales[guid]==nil) then
 			local p=other.getPosition()
 			local distance2=(p[1]-target[1])^2+(p[3]-target[3])^2
-			if distance2<1.25^2 then
+			-- Keep the overlap test proportional to both tokens, including mixed-scale arrivals.
+			local otherFactor=(scaleRecords[guid] or {}).factor or 1
+			local clearance=1.25*(summonFactor+otherFactor)/2
+			if distance2<clearance^2 then
 				local raised=gStates.summonLiftedTokens[guid]
 				if raised~=nil then
 					raised.waiting[summonGUID]=true
@@ -28677,9 +28703,6 @@ summonMonster=function(player, mouseButton, id, rewindReady)
 			withTokenPoolReady(preferredPile,function()
 				-- An abandoned fight must not produce a late summon after its cleanup has started.
 				if gStates.preEndTurn==true or gStates.summonStates[id]~="SummonDone" then finishSummon(order) return end
-				-- First summon 1.6 left; each subsequent summon adds another 1.5.
-				-- Aim at mat height so the joint forms with the token sitting flat.
-				local summonTarget={location[1]-1.6-(1.5*(order-1)),1.08,location[3]}
 				local actualPileGUID=factionMonsterPileGUID(monsterColor,summonerFaction)
 				local actualPile=getObjectFromGUID(actualPileGUID)
 				local drawPos=actualPile~=nil and actualPile.getPosition() or location
@@ -28697,9 +28720,22 @@ summonMonster=function(player, mouseButton, id, rewindReady)
 				summonedMonster.setScale({0.70,1.00,0.70})
 				local summonSeat=turnOrder[gStates.turnNumber]~=nil and turnOrder[gStates.turnNumber].seatPos or nil
 				if summonSeat~=nil then playAreaScaleApplyObject(summonSeat,summonedMonster,true) end
+				-- Use the actual applied play-area multipliers, not the Cards-only setting.
+				local scaleRecords=gStates.playAreaScaledObjects or {}
+				local summonFactor=(scaleRecords[summonedMonster.guid] or {}).factor or 1
+				local ownerFactor=(scaleRecords[id] or {}).factor or 1
+				local possessedOffset=0
+				for _,attachment in ipairs(summoner.getAttachments()) do
+					local data=monsterPugs[attachment.guid]
+					if data~=nil and data.pugType=="possessed" then possessedOffset=0.8 break end
+				end
+				-- At natural scale: first summon 1.6 left, subsequent summons another 1.5.
+				-- Reserve extra room for the Possessed marker once, not for every summon.
+				-- Keep the landing height unchanged so the Fixed joint forms on the mat.
+				local offset=(1.0+possessedOffset)*ownerFactor+(0.6+1.5*(order-1))*summonFactor
+				local summonTarget={location[1]-offset,1.08,location[3]}
 				-- Hold any existing enemy occupying this slot above the mat during the flight.
-				local seat=turnOrder[gStates.turnNumber]~=nil and turnOrder[gStates.turnNumber].seatPos or nil
-				if seat~=nil then combatSummonLiftOccupants(summonedMonster.guid,id,summonTarget,seat) end
+				if summonSeat~=nil then combatSummonLiftOccupants(summonedMonster.guid,id,summonTarget,summonSeat) end
 				summonedMonster.setPositionSmooth(summonTarget,false,false)
 				local summonPile=getObjectFromGUID(summonPileGUID)
 				local summonPilePos=summonPile~=nil and summonPile.getPosition() or drawPos
@@ -29078,98 +29114,322 @@ function leaveAvatarSite(player)
 	gStates.zigguratPyramidFightFloor=nil
 end
 
--- Ziggurat and Pyramid interaction
-local function zigguratPyramidStartFloor3Fight(player,thirdFight)
-	gStates.zigguratPyramidFightFloor=3
-	UI.setAttribute("zigguratPyramidInteractFight3", "interactable", "false")
-	UI.setAttribute("zigguratPyramidInteractFight3Image", "color", "Yellow")
-	--Floor 3 is mandatory once the Hero ascends: the final trap and possessed enemy are dealt with
-	--together. Keep the same possessed+faction pairing used by the former separate Fight button.
-	drawMonster(monsterPiles.possessed, player, "zigguratPyramidInteractFight3", "Apoc")
-	drawMonster(thirdFight, player, "zigguratPyramidInteractFight3")
+-- Sequential trap encounters share a turn, not a damage ledger.
+function zigguratPyramidState()
+	local site=gStates~=nil and gStates.zigguratPyramidEncounter or nil
+	local hero=site~=nil and turnOrder[gStates.turnNumber] or nil
+	if hero~=nil and site.turn==gStates.turnNumber and site.seat==hero.seatPos then return site end
 end
 
-function zigguratPyramidInteract(_, mouseButton, id)
-	if mouseButton=="-1" then
-		local trapBag=monsterPiles.pyramidTrap
-		local firstFight=monsterPiles.gray
-		local secondFight=monsterPiles.white
-		local thirdFight=monsterPiles.red
-		if turnOrder[gStates.turnNumber].avatarLocation=="ziggurat" then
-			trapBag=monsterPiles.zigguratTrap
-			firstFight=monsterPiles.green
-			secondFight=monsterPiles.purple
-			thirdFight=monsterPiles.tan
-		end
-		--remove face down traps
-		local playArea=getObjectFromGUID(playerPlayAreas[turnOrder[gStates.turnNumber].seatPos])
-		local playAreaObjects=playArea~=nil and playArea.getObjects() or {}
-		for _, obj in pairs(playAreaObjects) do
-			if obj.getGMNotes()=="Trap Reminder Token" and obj.is_face_down==true then obj.destruct() end
-			local adjust=0
-			if id=="zigguratPyramidInteractFight3" then adjust=0 end
-			if obj.getGMNotes()=="Trap Reminder Token" and obj.is_face_down==false and obj.getPosition()[3]<=-39-gStates.monsterOffsetZ+adjust+0.5 then
-				obj.setPosition({(turnOrder[gStates.turnNumber].seatPos*40)-101, 2.5, -39-gStates.monsterOffsetZ+adjust})
-			end
-		end
-		--adjust interface
-		if id=="zigguratPyramidInteractClimb1" then
-			UI.setAttribute("zigguratPyramidInteractClimb1Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight1Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractClimb2Image","color","White")
-			UI.setAttribute("zigguratPyramidInteractClimb2","interactable","true")
-			UI.setAttribute("zigguratPyramidInteractFight2Image","color","White")
-			UI.setAttribute("zigguratPyramidInteractFight2","interactable","true")
-			--Ascend first, then deploy both Floor 2 traps on that row. drawMonster() can now
-			--complete immediately when the pool is ready, so changing rows between the two draws
-			--would leave the first trap behind on Floor 1.
-			gStates.monsterOffsetZ=gStates.monsterOffsetZ+2.5
-			gStates.monsterOffsetX=0
-			drawMonster(trapBag, turnOrder[gStates.turnNumber], id)
-			safeWaitFrames("Combat",function() drawMonster(trapBag, turnOrder[gStates.turnNumber], id) end, 10)
-		end
-		if id=="zigguratPyramidInteractClimb2" then
-			UI.setAttribute("zigguratPyramidInteractClimb2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb2", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight2", "interactable", "false")
-			gStates.monsterOffsetX=0
-			gStates.monsterOffsetZ=gStates.monsterOffsetZ+2.5
-			local currentPlayer=turnOrder[gStates.turnNumber]
-			--Floor 3 still deploys its trap in the normal combat-row slot. drawMonster() advances one
-			--slot after that trap; skip one more slot before placing the mandatory possessed enemy pair.
-			drawMonster(trapBag,currentPlayer,id)
-			gStates.monsterOffsetX=gStates.monsterOffsetX+2.5
-			zigguratPyramidStartFloor3Fight(currentPlayer,thirdFight)
-		end
-		if id=="zigguratPyramidInteractFight1" then
-			gStates.zigguratPyramidFightFloor=1
-			UI.setAttribute("zigguratPyramidInteractClimb1Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight3Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight1", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight1Image", "color", "Yellow")
-			drawMonster(monsterPiles.possessed, turnOrder[gStates.turnNumber], id, "Apoc")
-			drawMonster(firstFight, turnOrder[gStates.turnNumber], id)
-		end
-		if id=="zigguratPyramidInteractFight2" then
-			gStates.zigguratPyramidFightFloor=2
-			UI.setAttribute("zigguratPyramidInteractClimb2Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractFight3Image", "color", "Gray")
-			UI.setAttribute("zigguratPyramidInteractClimb2", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight2", "interactable", "false")
-			UI.setAttribute("zigguratPyramidInteractFight2Image", "color", "Yellow")
-			drawMonster(monsterPiles.possessed, turnOrder[gStates.turnNumber], id, "Apoc")
-			drawMonster(secondFight, turnOrder[gStates.turnNumber], id)
-		end
-		if id=="zigguratPyramidInteractFight3" then
-			zigguratPyramidStartFloor3Fight(turnOrder[gStates.turnNumber],thirdFight)
+function zigguratPyramidSourceSpent(guid)
+	local site=zigguratPyramidState()
+	if site==nil or guid==nil then return false end
+	local replacement=skillStateReplacement~=nil and skillStateReplacement[guid] or nil
+	return (site.spent or {})[guid]==true or (replacement~=nil and (site.spent or {})[replacement]==true)
+end
+
+function zigguratPyramidTrapReady()
+	local site=zigguratPyramidState()
+	if site==nil or site.phase~="trap" or site.deploying then return nil end
+	local present={}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do present[obj.guid]=true end
+	local selected,count=nil,0
+	for guid in pairs(site.traps) do
+		local obj=getObjectFromGUID(guid)
+		local perks=gStates.monsterPerks[guid]
+		if obj==nil or (obj.held_by_color~=nil and obj.held_by_color~="")
+			or obj.isSmoothMoving() or perks==nil or type(perks.attack)~="table"
+			or not present[guid] then return nil end
+		count=count+1
+		if obj.is_face_down~=true then
+			if selected~=nil then return nil end
+			selected=guid
 		end
 	end
+	if count==4-site.floor then return selected end
+end
+
+function zigguratPyramidRefresh()
+	local site=zigguratPyramidState()
+	if site==nil then return end
+	local floorText=joinLang({"{en}Floor {it}Piano {ru}Этаж {zh-tw}樓層 {zh-cn}楼层 {ko}층 {es}Piso {fr}Étage {pt-br}Andar {de}Etage ",site.floor,"\n"})
+	local status
+	if site.phase=="resolved" then
+		status="{en}Trap resolved. Choose your next encounter.{it}Trappola risolta. Scegli il prossimo incontro.{ru}Ловушка пройдена. Выберите следующую встречу.{zh-tw}陷阱已處理。選擇下一場遭遇。{zh-cn}陷阱已处理。选择下一场遭遇。{ko}함정 해결. 다음 조우를 선택하세요.{es}Trampa resuelta. Elige el siguiente encuentro.{fr}Piège résolu. Choisissez la prochaine rencontre.{pt-br}Armadilha resolvida. Escolha o próximo encontro.{de}Falle abgehandelt. Wähle die nächste Begegnung."
+	elseif site.phase=="fight" then
+		status="{en}Fight the possessed enemy.{it}Combatti il nemico posseduto.{ru}Сразитесь с одержимым врагом.{zh-tw}與附身敵人戰鬥。{zh-cn}与附身敌人战斗。{ko}빙의된 적과 전투하세요.{es}Lucha contra el enemigo poseído.{fr}Combattez l'ennemi possédé.{pt-br}Enfrente o inimigo possuído.{de}Bekämpfe den besessenen Gegner."
+	elseif site.cleanupFailed then
+		status="{en}Cleanup failed. Use TTS Rewind.{it}Pulizia fallita. Usa il riavvolgimento TTS.{ru}Ошибка очистки. Используйте перемотку TTS.{zh-tw}清理失敗。請使用 TTS 時間回溯。{zh-cn}清理失败。请使用 TTS 时间回溯。{ko}정리 실패. TTS 되감기를 사용하세요.{es}Error de limpieza. Usa el rebobinado de TTS.{fr}Échec du nettoyage. Utilisez le retour arrière TTS.{pt-br}Falha na limpeza. Use o retrocesso TTS.{de}Aufräumen fehlgeschlagen. Nutze TTS-Zeit zurückspulen."
+	elseif site.phase=="transition" or site.deploying then
+		status="{en}Preparing next encounter…{it}Preparazione del prossimo incontro…{ru}Подготовка следующей встречи…{zh-tw}準備下一場遭遇…{zh-cn}准备下一场遭遇…{ko}다음 조우 준비 중…{es}Preparando el siguiente encuentro…{fr}Préparation de la prochaine rencontre…{pt-br}Preparando o próximo encontro…{de}Nächste Begegnung wird vorbereitet…"
+	else
+		status="{en}Leave one trap face up. Resolve it in the calculator.{it}Lascia una trappola scoperta. Risolvila nel calcolatore.{ru}Оставьте одну ловушку лицом вверх. Разрешите её в калькуляторе.{zh-tw}保留一個正面朝上的陷阱。使用計算器處理。{zh-cn}保留一个正面朝上的陷阱。使用计算器处理。{ko}함정 하나를 앞면으로 남기고 계산기에서 해결하세요.{es}Deja una trampa boca arriba. Resuélvela en la calculadora.{fr}Laissez un piège visible. Résolvez-le dans le calculateur.{pt-br}Deixe uma armadilha virada para cima. Resolva-a na calculadora.{de}Lass eine Falle offen. Handle sie im Rechner ab."
+	end
+	UI.setAttribute("zigguratPyramidInteractText2","text",joinLang({floorText,status}))
+	for floor=1,3 do
+		local claimed=site.claimed[tostring(floor)]==true
+		local fight="zigguratPyramidInteractFight"..floor
+		local enabled=site.phase=="resolved" and site.floor==floor and not claimed
+		UI.setAttribute(fight,"interactable",enabled and "true" or "false")
+		UI.setAttribute(fight.."Image","color",claimed and "Red"
+			or (site.phase=="fight" and site.floor==floor and "Yellow")
+			or (enabled and "White") or "Gray")
+		if floor<3 then
+			local higher=false
+			for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
+			local climb="zigguratPyramidInteractClimb"..floor
+			local canClimb=site.phase=="resolved" and site.floor==floor and higher
+			UI.setAttribute(climb,"interactable",canClimb and "true" or "false")
+			UI.setAttribute(climb.."Image","color",not higher and "Red" or canClimb and "White" or "Gray")
+		end
+	end
+end
+
+function zigguratPyramidCaptureCommit()
+	local site=zigguratPyramidState()
+	if site==nil or site.phase~="trap" then return end
+	site.committedObjects=site.committedObjects or {}
+	site.committedZoneObjects=site.committedZoneObjects or {}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do
+		site.committedObjects[obj.guid]=true
+		site.committedZoneObjects[obj.guid]=true
+	end
+	-- The authoritative calculator scan also includes tucked discard payments
+	-- outside the shallow scripting zone. Freeze those GUIDs before cleanup
+	-- moves their parent card and destroys the physical payment link.
+	for guid in pairs(site.previewObjects or {}) do site.committedObjects[guid]=true end
+	site.committedMana=site.committedMana or {}
+	for manaGUID in pairs(site.previewMana or {}) do site.committedMana[manaGUID]=true end
+end
+
+function zigguratPyramidTrapResolved(guid)
+	local site=zigguratPyramidState()
+	if site==nil or site.phase~="trap" or site.traps[guid]~=true then return end
+	zigguratPyramidCaptureCommit()
+	site.phase="resolved"
+	site.selected=guid
+	zigguratPyramidRefresh()
+end
+
+-- Do not return Source dice early or circulate other players' skills early.
+-- Round/Turn skills are cleaned once; Coop/Comp remain for actual turn cleanup.
+function zigguratPyramidCleanup(site,onComplete)
+	local playerIndex=gStates.turnNumber
+	if getObjectFromGUID(trashCan)==nil then error("Site cleanup destination missing") end
+	local cardDestination,alreadyDiscarded=playAreaCleanup.findDiscard(site.seat,true)
+	playAreaCleanup.prepareCards(site.seat,false)
+	manaClaimRegisterForTurn(playerIndex)
+	local guids,zoneObjects={},{}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do
+		guids[obj.guid]=true zoneObjects[obj.guid]=true
+	end
+	for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
+	for guid in pairs(site.traps) do guids[guid]=true end
+	site.cleanupDiagnostics={}
+	local function cardDiagnostic(guid,name,disposition,reason)
+		local data={guid=guid,name=name,disposition=disposition,reason=reason,
+			inZoneAtCommit=(site.committedZoneObjects or {})[guid]==true,
+			inZoneAtCleanup=zoneObjects[guid]==true,
+			inCommittedScan=(site.committedObjects or {})[guid]==true}
+		site.cleanupDiagnostics[#site.cleanupDiagnostics+1]=data
+		if type(print)=="function" then
+			print("Site cleanup floor "..tostring(site.floor)..": "..guid
+				.." "..tostring(data.name or "").." "..tostring(disposition).." ("..tostring(reason)..")"
+				.." zoneAtCommit="..tostring(data.inZoneAtCommit)
+				.." zoneAtCleanup="..tostring(data.inZoneAtCleanup)
+				.." committed="..tostring(data.inCommittedScan))
+		end
+	end
+	site.committedMana=site.committedMana or {}
+	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
+	local forfeited=gStates.turnForfeited
+	site.cleanupPending={}
+	site.cleanupExpectedDiscards={}
+	local queue={}
+	for guid in pairs(guids) do queue[#queue+1]=guid end
+	-- As with ordinary End Turn, re-acquire each object by GUID and allow
+	-- TTS three frames between transfers (including loose Card -> Deck).
+	local function process(guid)
+		local obj=getObjectFromGUID(guid)
+		if obj~=nil then
+			local notes=obj.getGMNotes()
+			local skill=skillTokens[guid]
+			local rewardDiscardGUID=combatRewardDiscardByNotes[notes]
+			if site.traps[guid] or notes=="Trap Reminder Token" then
+				gStates.monsterPerks[guid]=nil
+				site.cleanupPending[guid]=true
+				obj.destruct()
+			elseif skill~=nil then
+				if not zigguratPyramidSourceSpent(guid) then
+					site.spent[guid]=true
+					local replacement=skillStateReplacement~=nil and skillStateReplacement[guid] or nil
+					if replacement~=nil then site.spent[replacement]=true end
+					if skill.skillType=="Turn" or skill.skillType=="Round" then
+						playAreaCleanup.skill(obj,playerIndex)
+						if gStates.mageSkills~=nil and gStates.mageSkills[replacement or guid]~=nil then
+							site.cleanupPending[replacement or guid]=true
+						end
+						site.cleanedSkills[guid]=true
+						if replacement~=nil then site.cleanedSkills[replacement]=true end
+					end
+				end
+			elseif rewardDiscardGUID~=nil then
+				site.cleanupPending[guid]=true
+				playAreaCleanup.discardReward(obj,rewardDiscardGUID,true)
+			elseif obj.type=="Card" then
+				local data=gameCards[guid]
+				if alreadyDiscarded[guid] then
+					cardDiagnostic(guid,obj.getName~=nil and obj.getName() or nil,"skipped","alreadyDiscarded")
+				elseif zigguratPyramidSourceSpent(guid) then
+					cardDiagnostic(guid,obj.getName~=nil and obj.getName() or nil,"skipped","alreadySpent")
+				elseif data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
+					local disposition,reason
+					local cardName=obj.getName~=nil and obj.getName() or nil
+					cardDestination,disposition,reason=playAreaCleanup.card(obj,playerIndex,cardDestination,true)
+					-- The Card reference may already have merged into a Deck.
+					cardDiagnostic(guid,cardName,disposition,reason)
+					if disposition=="removed" then
+						site.cleanupPending[guid]=true
+						if reason=="discard" then site.cleanupExpectedDiscards[guid]=true end
+					else
+						-- No stale scripting-zone result may mark a discarded
+						-- deed permanently spent if legitimately recovered later.
+						site.spent[guid]=true
+					end
+				end
+			elseif playAreaCleanup.consumable(obj,false) then
+				site.cleanupPending[guid]=true
+				playAreaCleanup.discardConsumable(obj)
+			end
+		end
+	end
+	local function finish()
+		playAreaCleanup.consumeMana(site.committedMana,site.spent,site.cleanupPending)
+		gStates.turnForfeited=forfeited
+		gStates.throwAwayCleanupByGUID=nil
+		resourceCardsResetZigguratEncounter(site.seat)
+		gStates.monsterOffsetX=0
+		gStates.monsterOffsetZ=0
+	end
+	playAreaCleanup.schedule(queue,process,function(ok,problem)
+		if not ok then onComplete(false,problem) return end
+		local finished,finishProblem=pcall(finish)
+		onComplete(finished,finishProblem)
+	end,function() return zigguratPyramidState()==site and site.phase=="transition" end)
+end
+
+function zigguratPyramidInteract(player,mouseButton,id)
+	local site=zigguratPyramidState()
+	if mouseButton~="-1" or site==nil or site.phase~="resolved"
+		or player==nil or not resourceCardsPlayerCanEdit(player.color) then return end
+	local floor=site.floor
+	local climb=id=="zigguratPyramidInteractClimb"..floor and floor<3
+	local fight=id=="zigguratPyramidInteractFight"..floor and not site.claimed[tostring(floor)]
+	if climb then
+		local higher=false
+		for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
+		if not higher then return end
+	elseif not fight then return end
+	if not rewindTransactionCanStartFresh() then return end
+	local owner="Ziggurat/Pyramid encounter"
+	rewindTransactionStart(function()
+		if zigguratPyramidState()~=site or site.phase~="resolved" then rewindTransactionFinish(owner) return end
+		local guids={}
+		for _,obj in ipairs(playerCombatObjects(site.seat)) do guids[obj.guid]=true end
+		for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
+		for guid in pairs(guids) do
+			local obj=getObjectFromGUID(guid)
+			if obj~=nil and obj.held_by_color~=nil and obj.held_by_color~="" then
+				rewindTransactionFinish(owner)
+				safeBroadcastToColor("Release played objects before continuing.",player.color,warningColor)
+				return
+			end
+		end
+		local scope=playAreaCleanup.begin(site.seat,"intermediate")
+		site.phase="transition"
+		zigguratPyramidRefresh()
+		local function afterCleanup(ok,problem)
+		if not ok then
+			playAreaCleanup.finish(scope)
+			site.cleanupFailed=true
+			zigguratPyramidRefresh()
+			rewindTransactionFinish(owner)
+			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
+			return
+		end
+		site.history[tostring(floor)]={trap=site.selected,resolved=true,cleanup=site.cleanupDiagnostics}
+		site.traps={} site.selected=nil site.previewMana={} site.previewObjects={}
+		site.committedMana={} site.committedObjects={} site.committedZoneObjects={}
+		site.cleanupDiagnostics=nil
+		local hero=turnOrder[gStates.turnNumber]
+		local ziggurat=hero.avatarLocation=="ziggurat"
+		local trapBag=ziggurat and monsterPiles.zigguratTrap or monsterPiles.pyramidTrap
+		local fights=ziggurat and {monsterPiles.green,monsterPiles.purple,monsterPiles.tan}
+			or {monsterPiles.gray,monsterPiles.white,monsterPiles.red}
+		local function deploy()
+			playAreaCleanup.finish(scope)
+			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
+			site.cleanupPending=nil
+			site.cleanupExpectedDiscards=nil
+			site.deploying=true
+			site.deployed={}
+			if climb then
+				site.floor=floor+1
+				site.phase="trap"
+				for _=1,4-site.floor do drawMonster(trapBag,hero,id) end
+			else
+				site.phase="fight"
+				gStates.zigguratPyramidFightFloor=floor
+				drawMonster(monsterPiles.possessed,hero,id,"Apoc")
+				drawMonster(fights[floor],hero,id)
+			end
+			zigguratPyramidRefresh()
+			local expected=climb and (4-site.floor) or 2
+			local function settled()
+				if zigguratPyramidState()~=site then return true end
+				local count=0
+				for guid in pairs(site.deployed) do
+					local obj=getObjectFromGUID(guid)
+					if obj==nil or obj.resting~=true or obj.isSmoothMoving() then return false end
+					if climb and (gStates.monsterPerks[guid]==nil or type(gStates.monsterPerks[guid].attack)~="table") then return false end
+					count=count+1
+				end
+				return count==expected
+			end
+			safeWaitCondition("Combat",function()
+				if zigguratPyramidState()==site then
+					site.deploying=nil
+					site.deployed=nil
+					zigguratPyramidRefresh()
+					resourceCardsSourceChanged()
+				end
+				rewindTransactionFinish(owner)
+			end,settled,20,function()
+				rewindTransactionFinish(owner)
+				safeBroadcastToColor("Site deployment did not finish. Use TTS Rewind to recover.",player.color,warningColor)
+			end)
+		end
+		safeWaitFrames("Combat",function()
+			safeWaitCondition("Combat",deploy,function()
+				if zigguratPyramidState()~=site then return true end
+				return playAreaCleanup.settled(site.seat,site.cleanupPending,site.cleanupExpectedDiscards)
+			end,8,function()
+				playAreaCleanup.finish(scope)
+				rewindTransactionFinish(owner)
+				site.cleanupFailed=true
+				zigguratPyramidRefresh()
+				safeBroadcastToColor("Site cleanup did not settle or a card failed to reach discard. Use TTS Rewind to recover.",player.color,warningColor)
+				if type(print)=="function" then
+					for guid in pairs(site.cleanupExpectedDiscards or {}) do
+						print("Site cleanup verification: expected discard GUID "..guid)
+					end
+				end
+			end)
+		end,2)
+		end
+		local ok,problem=pcall(zigguratPyramidCleanup,site,afterCleanup)
+		if not ok then afterCleanup(false,problem) end
+	end,owner)
 end
 
 -- Public Fame/Reputation-integrated entry points. The cross-cutting accounting service is loaded
@@ -51477,6 +51737,8 @@ end
 function resourceCardsPanelOpen()
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
     return not trackerPrivate.trackerWasDisabled and resourceCardsPanelReady()
+        and not (gStates.playAreaCleanup~=nil and gStates.playAreaCleanup.mode=="intermediate")
+        and not (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition")
         and current~=nil and resourceCardsSeatEnabled(current.seatPos)
 end
 
@@ -51598,9 +51860,12 @@ local function resourceCardsApplyFameRep(seat)
     local player=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
     if player==nil or player.seatPos~=seat then return end
     local base=scan~=nil and scan.fameRepBase or nil
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    local conditionalFame,conditionalRep=0,0
+    if site~=nil and base==nil then conditionalFame,conditionalRep=combatConfig.startingCardConditionalFameRep() end
     resourceFameRepApply(gStates.turnNumber,
-        (base~=nil and base.fame or 0)+combatDefeatFameRep.fame,
-        (base~=nil and base.rep or 0)+combatDefeatFameRep.rep)
+        (base~=nil and base.fame or conditionalFame)+combatDefeatFameRep.fame+(site~=nil and (site.fame or 0) or 0),
+        (base~=nil and base.rep or conditionalRep)+combatDefeatFameRep.rep+(site~=nil and (site.rep or 0) or 0))
 end
 -- The calculator runs only while the Resource Tracker details are open and an enemy is in play.
 local combatCalcOn=false
@@ -51680,7 +51945,7 @@ combatConfig.resistTypes={pResist="P",fResist="F",iResist="I",mResist="M"}
 -- Volkare and trap rolls already put the current attack in gStates.monsterPerks.
 combatConfig.attackOnlyReminders={
     ["Volkare Reminder Token"]={name="Volkare's Attack",armour=0,attackOnly=true},
-    ["Trap Reminder Token"]={name="Trap",armour=0,attackOnly=true}
+    ["Trap Reminder Token"]={name="Trap",armour=0,attackOnly=true,trap=true}
 }
 -- Co-op Leader planning copies have no monsterPugs entry. Read the current
 -- real Leader's data without registering a clone as an actual enemy.
@@ -52325,6 +52590,131 @@ local function combatPhaseLock(seat)
     return nil
 end
 
+-- First Flexible Defense scope: ordinary, direct Deed resources only.
+-- A printed Block/Move/Influence choice has no hidden earlier-phase side
+-- effects. Linked, converted, repeated and conditional effects stay strict.
+combatConfig.directDefenseSource=function(source,scan,availableCards,availableMana,lock)
+    if source==nil then return false,"no recognized combat source" end
+    if not (availableCards or {})[source.guid] then
+        return false,"card was not recorded in hand or play before Damage ("..tostring(source.guid)..")"
+    end
+    if source.kind~="card" or source.key~=source.guid or source.damagePhaseWound
+        or (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)>0
+        or (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)<=0
+        or source.convertedResource~=nil or source.retiredUnit
+        or source.excessBlockArmour or source.conditionalFireAttack~=nil
+        or source.conditionalCounterattack~=nil or source.shieldWallBonus~=nil
+        or source.swiftDouble or source.repeatBlocks~=nil then return false,"special or mixed combat resource" end
+    local record=scan~=nil and scan.cards~=nil and scan.cards[source.guid] or nil
+    local data=gameCards~=nil and gameCards[source.guid] or nil
+    if record==nil or record.complete~=true or data==nil
+        or data.cardType=="Artifact" or data.cardType=="Spell"
+        or record.compositeAction or record.linkedSkill~=nil
+        or record.repeatLink~=nil or record.combatConversion~=nil
+        or record.shapeshiftField~=nil or record.copiedBasicField~=nil
+        or record.enemyGUID~=nil or next(record.enemyEffectTargetKeys or {})~=nil
+        or record.fameRep~=nil or record.defeatFameRep~=nil then return false,"card effect is incomplete or has additional effects" end
+    local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
+    local object=getObjectFromGUID(source.guid)
+    if object==nil or object.is_face_down or object.getRotation==nil then return false end
+    local rule=cardResourceDefinitions~=nil and cardResourceDefinitions[data.resourceKey] or nil
+    local discardRule=rule~=nil and data.resourceKey=="improvisation"
+        and rule.requiredLink~=nil and rule.requiredLink.mode=="discard"
+        and physical.cardPosture(object)=="upright"
+    local discardGUID
+    local payments=scan.defenseManaPayments or {}
+    local paid=false
+    for manaGUID,owner in pairs(payments) do
+        if owner==source.guid then
+            local mana=getObjectFromGUID(manaGUID)
+            local color=mana~=nil and physical.manaColor(mana) or nil
+            if color==nil or (availableMana or {})[manaGUID]~=color then return false,"mana was not recorded as available before Damage ("..tostring(manaGUID)..")" end
+            paid=true
+        end
+    end
+    for _,guid in pairs(record.links or {}) do
+        if payments[guid]~=source.guid then
+            if not discardRule or discardGUID~=nil or guid==source.guid
+                or not (availableCards or {})[guid] or lock==nil
+                or (lock.rangeObjectKeys or {})[guid] then return false end
+            -- Only a genuine pre-Damage Deed discard can pay Improvisation.
+            -- A reciprocal ActionLink is required; no wound or mana substitute.
+            local cost=getObjectFromGUID(guid)
+            local costData=gameCards[guid]
+            local costRecord=scan.cards[guid]
+            if cost==nil or cost.is_face_down or cost.getRotation==nil
+                or costData==nil or (costData.cardType~="Starting"
+                    and costData.cardType~="Advanced Action" and costData.cardType~="Spell")
+                or (cost.getGMNotes~=nil and (cost.getGMNotes()=="Wound" or cost.getGMNotes()=="Quest"))
+                or physical.cardPosture(cost)~="discard" or costRecord==nil
+                or #(costRecord.links or {})~=1 or costRecord.links[1]~=source.guid then return false end
+            for _,value in pairs(costRecord.resources or {}) do
+                if type(value)=="number" and value>0 then return false end
+            end
+            if (lock.objectKeys or {})[guid] then
+                -- During planning, a direct defense candidate may still be
+                -- committed; after enabling, only actually released objects
+                -- can pay a new discard. Frozen mixed cards must never pay.
+                if lock.flexibleDefense~=nil or not (lock.defenseObjectKeys or {})[guid] then return false end
+            end
+            for _,original in ipairs(lock.sources or {}) do
+                if original.guid==guid and not (lock.defenseObjectKeys or {})[guid] then return false end
+            end
+            discardGUID=guid
+        end
+    end
+    if discardRule and discardGUID==nil then return false end
+    for guid,other in pairs(scan.cards or {}) do
+        if guid~=source.guid then
+            for _,linked in pairs(other.links or {}) do
+                if linked==source.guid and guid~=discardGUID then return false end
+            end
+        end
+    end
+    local function sameResources(printed)
+        if type(printed)~="table" then return false end
+        local count=0
+        for field,value in pairs(record.resources or {}) do
+            if type(value)=="number" and value~=0 then
+                if type(field)~="string" or (field~="move" and field~="influence"
+                    and field:sub(1,5)~="block") or printed[field]~=value
+                    or (source.resources or {})[field]~=value then return false end
+                count=count+1
+            end
+        end
+        for field,value in pairs(printed) do
+            if type(value)=="number" and value~=0 and (record.resources or {})[field]~=value then
+                return false
+            end
+            if type(value)~="number" and field~="key" and field~="icon" then return false end
+        end
+        return count>0
+    end
+    if physical.cardPosture(object)=="sideways" then
+        if record.powered or paid then return false end
+        local matches=sameResources({block=1}) or sameResources({move=1})
+            or sameResources({influence=1})
+        if not matches then return false,"sideways resource differs from printed value" end
+        return true
+    end
+    if physical.cardPosture(object)~="upright" or (record.powered==true)~=paid then return false,"card posture or mana payment does not match" end
+    if rule==nil then return false end
+    -- Unknown rule attributes may represent costs or irreversible effects.
+    local plain={normal=true,powered=true,normalChoices=true,poweredChoices=true,
+        normalPartial=true,poweredPartial=true,partial=true}
+    for field in pairs(rule) do
+        if not plain[field] and not (discardRule and field=="requiredLink") then return false,"unsupported printed effect: "..tostring(field) end
+    end
+    local side=record.powered and rule.powered or not record.powered and rule.normal
+    local choices=record.powered and rule.poweredChoices or not record.powered and rule.normalChoices
+    if choices then
+        for _,choice in ipairs(choices) do if sameResources(choice) then return true,discardGUID end end
+        return false,"resource does not match a printed choice"
+    end
+    if not sameResources(side) then return false,"resource does not match the printed effect" end
+    return true,discardGUID
+end
+
 local function combatPhaseLockSources(lock,live)
     if lock==nil then return live end
     local results,byKey={},{}
@@ -52394,6 +52784,16 @@ local function combatPhaseLockSources(lock,live)
     end
     for _,source in ipairs(live) do
         if not frozenKeys[source.key] then
+            local flexible=lock.flexibleDefense
+            local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
+            if flexible~=nil and not (lock.objectKeys or {})[source.guid]
+                and not (lock.rangeObjectKeys or {})[source.guid]
+                and combatConfig.directDefenseSource(source,scan,
+                lock.defenseAvailableCards,flexible.mana,lock) then
+                local current=combatFrozenCopy(source)
+                current.flexibleDefense=true
+                results[#results+1]=current
+            else
             local late=combatFrozenCopy(source) or {}
             -- Only new Attack-phase actions may be introduced after Damage.
             -- Ranged/Siege can fall back as Attack; Block and Move cannot.
@@ -52414,6 +52814,7 @@ local function combatPhaseLockSources(lock,live)
             end
             if late.attack+late.ranged+late.siege>0 then
                 results[#results+1]=late
+            end
             end
         end
     end
@@ -52744,12 +53145,69 @@ function resourceCardsEnemyEffectivelyUnfortified(guid,effects,ignoreSiteFortifi
 end
 
 function resourceCardsCombatTargetRejectMessage(sourceKey,targetGUID)
+    if combatConfig.flexibleDefenseTargetRejection~=nil then
+        local reason=combatConfig.flexibleDefenseTargetRejection(sourceKey,targetGUID)
+        if reason~=nil then return reason end
+    end
     return trackerPrivate.combatTargetPolicy.rejectMessage(sourceKey,targetGUID,combatAssignmentActiveSeat)
 end
 
 -- Reminders accept only Block/Move and enemy-attack effects, not attacks
 -- against Armour. Unknown source keys represent effect-only targeting links.
+-- Replacement defense is only useful against an attack already stopped
+-- at commitment. For multiattack enemies, allow the enemy if at least one
+-- attack was blocked; the immutable damage comparison protects each slot.
+combatConfig.flexibleDefenseTargetAllowed=function(lock,targetGUID)
+    for index,entry in ipairs(lock.earlyEntries or lock.entries or {}) do
+        if entry.guid==targetGUID then
+            local group
+            for _,candidate in ipairs(lock.earlyGroups or {}) do
+                for _,member in ipairs(candidate.members or {}) do
+                    if member==index then group=candidate break end
+                end
+                if group~=nil then break end
+            end
+            if group~=nil and (group.rangeDefeated or group.destroyed) then return false end
+            local block=(lock.rowBlock or {})[index]
+            if block==nil or entry.rangeDead or entry.destroyed then return false end
+            for _,line in pairs(block.lines or {}) do
+                if type(line)=="string" and line:match(" Blocked$") then return true end
+            end
+            return false
+        end
+    end
+    return false
+end
+
+-- One shared policy for automatic targeting, manual targeting and the
+-- rejection message. A refusal must never masquerade as a reminder error.
+combatConfig.flexibleDefenseTargetRejection=function(sourceKey,targetGUID,knownSource)
+    local seat=combatAssignmentActiveSeat()
+    local lock=combatPhaseLock(seat)
+    if lock==nil or lock.flexibleDefense==nil or (lock.sourceKeys or {})[sourceKey] then return nil end
+    local candidates=knownSource~=nil and {knownSource} or combatAssignmentSources(seat)
+    for _,source in ipairs(candidates) do
+        if source.key==sourceKey and (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)>0
+            and (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)==0 then
+            if (lock.objectKeys or {})[source.guid] or (lock.rangeObjectKeys or {})[source.guid] then
+                return "Defense: this card has a frozen combat commitment."
+            end
+            if not source.flexibleDefense then
+                local eligible,reason=combatConfig.directDefenseSource(source,resourceCardScanBySeat[seat],
+                    lock.defenseAvailableCards,lock.flexibleDefense.mana,lock)
+                if not eligible then return "Defense: "..tostring(reason or "card or linked payment is not eligible") end
+            end
+            if not combatConfig.flexibleDefenseTargetAllowed(lock,targetGUID) then
+                return "Defense: only enemies with a committed successful Block can be targeted."
+            end
+            break
+        end
+    end
+    return nil
+end
+
 function resourceCardsCombatTargetAcceptsSource(sourceKey,targetGUID,knownSource)
+    if combatConfig.flexibleDefenseTargetRejection(sourceKey,targetGUID,knownSource)~=nil then return false end
     -- The allocation pass already has this source. Do not reconstruct every
     -- card/Unit/conversion just to check this one numeric source.
     local sourceProvider=knownSource~=nil and function() return {knownSource} end
@@ -53127,6 +53585,7 @@ local function combatUnitSiteRestriction(seatPos,combatEnemies)
     if player==nil or player.seatPos~=seatPos then return nil end
     local site=player.avatarLocation
     local mode=trackerPrivate.combatUnitSiteModeByLocation[site]
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil then return "none",site end
     if mode==nil then return nil end
     local perkKey=mode=="one" and "oneUnit" or "noUnits"
     for guid,enemy in pairs(combatEnemies or combatPlayMonsters()) do
@@ -53265,6 +53724,8 @@ end
 -- observed GUIDs remain counted even if those Wounds are played or discarded.
 -- Do not count enemy Wounds already recorded by the Apply Wounds ledger.
 combatConfig.combatOtherWounds=function(seat)
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site~=nil and site.phase~="fight" then return 0 end
     local ledger=combatConfig.woundLedger(seat)
     if ledger==nil then return 0 end
     local observed=ledger.otherCombatWounds or {}
@@ -53531,7 +53992,10 @@ combatConfig.woundCommitSignature=function(ledger)
             targets=phase.targets,explicit=phase.explicit,
             earlyGroups=phase.earlyGroups,rowBlock=phase.rowBlock,
             spentRange=phase.spentRange,damage=phase.damage,
-            damageResults=phase.damageResults,attackDiscards=phase.attackDiscards
+            damageResults=phase.damageResults,attackDiscards=phase.attackDiscards,
+            defenseOutcome=phase.defenseOutcome,
+            rangeSourceKeys=phase.rangeSourceKeys,rangeObjectKeys=phase.rangeObjectKeys,
+            defenseSourceKeys=phase.defenseSourceKeys,defenseObjectKeys=phase.defenseObjectKeys
         })
     end
     if ledger.phaseLock==nil then
@@ -53573,8 +54037,18 @@ function resourceCardsRequestCombatWounds(player)
     if active==nil or active.seatPos==nil then return end
     local ledger=combatConfig.woundLedger(active.seatPos)
     if ledger==nil then return end
+    local trapGUID=nil
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site~=nil and site.deploying then return end
+    if site~=nil and site.phase~="fight" then
+        trapGUID=zigguratPyramidTrapReady()
+        local preview=ledger.phaseLock or combatConfig.phasePreview
+        if trapGUID==nil or not ledger.hasPreview or preview==nil or #(preview.entries or {})~=1
+            or preview.entries[1].guid~=trapGUID then return end
+    end
+    if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return end
     local _,hand,discard,changed,effects=combatConfig.woundPending(ledger)
-    if hand+discard+effects.destroyCount+effects.stagedDiscardCount==0
+    if trapGUID==nil and hand+discard+effects.destroyCount+effects.stagedDiscardCount==0
         and not effects.handDiscard and not effects.unitCommitPending then
         if changed then
             broadcastToColor("Combat damage changed after consequences were applied. Check physical cards; they cannot be undone automatically.",
@@ -53586,7 +54060,7 @@ function resourceCardsRequestCombatWounds(player)
     if signature==nil then return end
     combatConfig.woundConfirmation={
         seat=active.seatPos,turn=gStates.turnNumber,color=color,
-        ledger=ledger,signature=signature,skipNext=false}
+        ledger=ledger,signature=signature,skipNext=false,trapGUID=trapGUID}
     -- This option is saved per player colour with the game. Skipping the
     -- prompt still uses the exact validation and protected rewind transaction.
     if gStates.combatDamageSkipConfirmationByColor~=nil
@@ -53599,16 +54073,16 @@ function resourceCardsRequestCombatWounds(player)
     -- strings repeats {en}/{it}/... tags, so TTS may display only the first
     -- paragraph and hide the actual wound totals.
     local summaryParts={
-        "{en}Calculator will be locked in to attack adjustments only. Use TTS Rewind to undo."
-        .."{it}Il calcolatore sarà bloccato: potrai solo modificare gli attacchi. Usa il riavvolgimento TTS per annullare."
-        .."{ru}Калькулятор будет заблокирован, кроме корректировок атаки. Для отмены используйте перемотку TTS."
-        .."{zh-tw}計算器將鎖定，只允許調整攻擊。若要復原，請使用 TTS 時間回溯。"
-        .."{zh-cn}计算器将锁定，只允许调整攻击。若要撤销，请使用 TTS 时间回溯。"
-        .."{ko}계산기는 공격 조정만 허용하도록 잠깁니다. 취소하려면 TTS 되감기를 사용하세요."
-        .."{es}La calculadora quedará bloqueada, salvo los ajustes de ataque. Usa Rebobinar tiempo de TTS para deshacerlo."
-        .."{fr}Le calculateur sera verrouillé, sauf pour ajuster les attaques. Utilisez le retour arrière de TTS pour annuler."
-        .."{pt-br}A calculadora ficará bloqueada, exceto para ajustes de ataque. Use o Retroceder tempo do TTS para desfazer."
-        .."{de}Der Rechner wird gesperrt; nur Angriffsanpassungen bleiben möglich. Zum Rückgängigmachen TTS-Zeit zurückspulen.",
+        "{en}Damage and Ranged/Siege are locked. Eligible defense can be adjusted. Use TTS Rewind to undo."
+        .."{it}Danni e attacchi a distanza/assedio sono bloccati. Le difese idonee sono modificabili. Usa il riavvolgimento TTS per annullare."
+        .."{ru}Урон и дальние/осадные атаки зафиксированы. Допустимую защиту можно изменить. Для отмены используйте перемотку TTS."
+        .."{zh-tw}傷害及遠程／攻城攻擊已鎖定。符合條件的防禦可調整。使用 TTS 時間回溯復原。"
+        .."{zh-cn}伤害及远程／攻城攻击已锁定。符合条件的防御可调整。使用 TTS 时间回溯撤销。"
+        .."{ko}피해와 원거리/공성 공격이 확정됩니다. 가능한 방어는 조정할 수 있습니다. 취소하려면 TTS 되감기를 사용하세요."
+        .."{es}El daño y los ataques a distancia/asedio quedan fijados. Se puede ajustar la defensa válida. Usa el rebobinado de TTS para deshacer."
+        .."{fr}Les dégâts et les attaques à distance/de siège sont verrouillés. Les défenses admissibles restent ajustables. Utilisez le retour arrière de TTS."
+        .."{pt-br}O dano e os ataques à distância/cerco ficam fixos. A defesa elegível pode ser ajustada. Use o retrocesso do TTS para desfazer."
+        .."{de}Schaden und Fern-/Belagerungsangriffe sind festgelegt. Zulässige Verteidigung bleibt anpassbar. Zum Rückgängigmachen TTS-Zeit zurückspulen.",
         " ",
         "{en}Confirm your Ranged/Siege and Block decisions before applying combat damage."
         .."{it}Conferma le decisioni di Attacco a distanza/Assedio e Blocco prima di applicare i danni."
@@ -53627,6 +54101,26 @@ function resourceCardsRequestCombatWounds(player)
         "{en}Poison Wounds to discard: {it}Ferite da Veleno negli scarti: {ru}Ядовитые раны в сброс: {zh-tw}棄牌區的毒傷：{zh-cn}弃牌区的毒伤：{ko}버림더미 독 상처: {es}Heridas de Veneno al descarte: {fr}Blessures de poison en défausse : {pt-br}Ferimentos de Veneno no descarte: {de}Giftwunden in den Ablagestapel: ",
         discard
     }
+    if trapGUID~=nil then
+        summaryParts[1]="{en}Resolve this trap. Use TTS Rewind to undo."
+            .."{it}Risolvi questa trappola. Usa il riavvolgimento TTS per annullare."
+            .."{ru}Разрешите эту ловушку. Для отмены используйте перемотку TTS."
+            .."{zh-tw}處理此陷阱。使用 TTS 時間回溯復原。{zh-cn}处理此陷阱。使用 TTS 时间回溯复原。"
+            .."{ko}이 함정을 해결합니다. 취소하려면 TTS 되감기를 사용하세요."
+            .."{es}Resuelve esta trampa. Usa el rebobinado de TTS para deshacer."
+            .."{fr}Résolvez ce piège. Utilisez le retour arrière TTS pour annuler."
+            .."{pt-br}Resolva esta armadilha. Use o retrocesso TTS para desfazer."
+            .."{de}Handle diese Falle ab. Nutze TTS-Zeit zurückspulen zum Rückgängigmachen."
+        summaryParts[3]="{en}Confirm Block and damage before choosing the next encounter."
+            .."{it}Conferma Blocco e danni prima del prossimo incontro."
+            .."{ru}Подтвердите блок и урон перед следующей встречей."
+            .."{zh-tw}選擇下一場遭遇前確認格擋與傷害。{zh-cn}选择下一场遭遇前确认格挡与伤害。"
+            .."{ko}다음 조우 전에 방어와 피해를 확정하세요."
+            .."{es}Confirma bloqueo y daño antes del siguiente encuentro."
+            .."{fr}Confirmez le blocage et les dégâts avant la prochaine rencontre."
+            .."{pt-br}Confirme o bloqueio e os danos antes do próximo encontro."
+            .."{de}Bestätige Block und Schaden vor der nächsten Begegnung."
+    end
     local summaryHeight=154
     if effects.unitCommitPending then
         summaryParts[#summaryParts+1]="\n"
@@ -53693,6 +54187,172 @@ function resourceCardsRequestCombatWounds(player)
     UI.setAttribute("CombatDamageConfirm","active","true")
 end
 
+-- Capture which physical Deed cards were available BEFORE any damage is
+-- applied. Cards drawn after this boundary must never fund an earlier Block.
+-- This is a one-time hand/play inspection, not a per-scan cost. A missing
+-- or unreadable zone leaves the eligibility snapshot absent (strict lock).
+combatConfig.captureDefenseAvailability=function(seat,color)
+    local available={}
+    local function inspect(objects)
+        if type(objects)~="table" then return false end
+        for _,obj in ipairs(objects) do
+            if obj.type=="Card" then
+                if type(obj.guid)~="string" then return false end
+                available[obj.guid]=true
+            elseif obj.type=="Deck" then
+                if obj.getObjects==nil then return false end
+                local ok,cards=pcall(obj.getObjects)
+                if not ok or type(cards)~="table" then return false end
+                for _,card in ipairs(cards) do
+                    if type(card.guid)~="string" then return false end
+                    available[card.guid]=true
+                end
+            end
+        end
+        return true
+    end
+    local function inspectZone(guid)
+        if guid==nil or getObjectFromGUID==nil then return nil end
+        local zone=getObjectFromGUID(guid)
+        if zone==nil or zone.getObjects==nil then return nil end
+        -- Match combatDiscardParalyzedHand: tag-filtered scripting zones
+        -- can hide perfectly legitimate cards in the player's actual hand.
+        local ok,objects=pcall(zone.getObjects,true)
+        if not ok then ok,objects=pcall(zone.getObjects) end
+        if not ok then return false end
+        return inspect(objects)
+    end
+    local hand=inspectZone(handZones~=nil and handZones[seat] or nil)
+    if hand==false then return nil end
+    local player=Player~=nil and color~=nil and Player[color] or nil
+    if player~=nil and player.getHandObjects~=nil then
+        local ok,objects=pcall(player.getHandObjects)
+        if not ok or not inspect(objects) then return nil end
+        hand=true
+    end
+    if hand~=true then return nil end
+    if inspectZone(playerPlayAreas~=nil and playerPlayAreas[seat] or nil)~=true then return nil end
+    -- Include cards already recognized by the pre-Damage scan even when
+    -- they sit slightly above the shallow scripting zone.
+    local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[seat] or nil
+    for guid,record in pairs(scan~=nil and scan.cards or {}) do
+        if record.kind=="card" and gameCards~=nil and gameCards[guid]~=nil then
+            available[guid]=true
+        end
+    end
+    return available
+end
+
+-- Snapshot the mana that really existed before Damage. A die must retain
+-- its colour, and payments already consumed by nonrecoverable plays cannot
+-- be used to replace Block. No repeated global object scans are needed.
+combatConfig.captureDefenseMana=function(seat)
+    local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
+    local mana={}
+    for _,guid in pairs({play=playerPlayAreas~=nil and playerPlayAreas[seat],
+        crystal=playerCrystalAreas~=nil and playerCrystalAreas[seat],
+        unit=playerUnitAreas~=nil and playerUnitAreas[seat],
+        source=GUID~=nil and GUID.zone~=nil and GUID.zone.mana}) do
+        if type(guid)=="string" then
+            local zone=getObjectFromGUID(guid)
+            if zone~=nil and zone.getObjects~=nil then
+                local ok,objects=pcall(zone.getObjects,true)
+                if not ok then ok,objects=pcall(zone.getObjects) end
+                if not ok then error("Cannot inspect pre-Damage mana zone "..guid) end
+                for _,obj in ipairs(objects or {}) do
+                    local color=physical.manaColor(obj)
+                    if color~=nil then mana[obj.guid]=color end
+                end
+            end
+        end
+    end
+    return mana
+end
+
+combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
+    if type(lock.defenseAvailableCards)~="table" then return nil,"pre-Damage hand/play snapshot unavailable" end
+    if type(lock.defenseOutcome)~="table" or type(lock.defenseSourceKeys)~="table"
+        or type(lock.rangeSourceKeys)~="table" then return nil,"missing phase snapshot" end
+    if ledger.previewKnockout or ledger.handDiscardApplied then return nil,"Knockout or hand discard" end
+    if (ledger.previewUnitAssignments or 0)>0 then return nil,"Unit damage" end
+    if #(lock.attackDiscards or {})>0 then return nil,"committed Attack discards" end
+    if next(lock.enemyEffects or {})~=nil then return nil,"special enemy effects" end
+    for _,result in pairs(lock.damageResults or {}) do
+        if result.paralyse or #(result.units or {})>0 then return nil,"Paralysis or Unit damage" end
+    end
+    for _,entry in ipairs(lock.earlyEntries or lock.entries or {}) do
+        if entry.preview or entry.attackOnly or entry.bossType~=nil or entry.data==nil then
+            return nil,"special enemy or encounter"
+        end
+        -- A resolved summon is already part of the frozen enemy snapshot.
+        -- Ordinary Block substitution does not move or draw another token.
+        -- Never relax an unresolved summon; its incoming attack is not known.
+        if entry.data.monsters~=nil then
+            if not entry.summonDone or (tonumber(entry.summonPending) or 0)>0
+                or #(entry.summoned or {})==0 then return nil,"unresolved summon" end
+        end
+    end
+    local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
+    if scan==nil then return nil,"resource scan unavailable" end
+    if scan.unitState~=nil and next(scan.unitState.units or {})~=nil then return nil,"active Units" end
+    if scan.heroFirstWoundIgnored or scan.preventUnitDamage or scan.heroPsychicBlock
+        or scan.ignoreSiteFortifications or next(scan.attackTransforms or {})~=nil then
+        return nil,"special combat modifiers"
+    end
+    local mana=combatConfig.captureDefenseMana(lock.seat)
+    local keys,objects,discardOwners={},{},{}
+    for _,source in ipairs(lock.sources or {}) do
+        if source.conditionalFireAttack~=nil or source.conditionalCounterattack~=nil
+            or source.excessBlockArmour or source.flameWave or source.explosiveBolt
+            or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil,"conditional combat source: "..tostring(source.name) end
+        if lock.defenseSourceKeys[source.key] then
+            local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock)
+            -- A split/mixed card (e.g. Tempered Steel) may stay committed
+            -- while independent ordinary Block cards are rearranged. Do not
+            -- disable flexibility for the whole encounter on its account.
+            if eligible then
+                if discardGUID~=nil then discardOwners[discardGUID]=source.guid end
+                keys[source.key]=true
+                objects[source.guid]=true
+            end
+        end
+    end
+    -- Never release a physical object if another committed source on that
+    -- object must remain frozen, even when one key is independently eligible.
+    for _,source in ipairs(lock.sources or {}) do
+        if (lock.sourceKeys or {})[source.key] and not keys[source.key] then
+            objects[source.guid]=nil
+        end
+    end
+    for _,source in ipairs(lock.sources or {}) do
+        if not objects[source.guid] then keys[source.key]=nil end
+    end
+    if next(keys)==nil then return nil,"no eligible committed defensive cards" end
+    for owner,record in pairs(scan.cards or {}) do
+        for _,guid in pairs(record.links or {}) do
+            if objects[guid] and discardOwners[owner]~=guid then return nil,"linked committed defense" end
+        end
+    end
+    for guid,owner in pairs(scan.defenseManaPayments or {}) do
+        if not objects[owner] then mana[guid]=nil end
+    end
+    return {keys=keys,objects=objects,mana=mana}
+end
+
+combatConfig.enableFlexibleDefense=function(lock,plan)
+    if lock==nil or plan==nil or lock.flexibleDefense~=nil then return false end
+    -- Keep the original outcome, spent-range sets and full source snapshot.
+    -- Existing arrow/choice guards read sourceKeys/objectKeys directly.
+    for key in pairs(plan.keys) do
+        lock.sourceKeys[key]=nil
+        if lock.positions~=nil then lock.positions[key]=nil end
+    end
+    for guid in pairs(plan.objects) do lock.objectKeys[guid]=nil end
+    lock.flexibleDefense=plan
+    combatConfig.flexibleDefenseCheckedLock=nil
+    return true
+end
+
 -- Only a confirmed and successfully snapshotted action reaches the physical
 -- wound routine. No custom Undo: Rewind Time restores the entire pre-commit
 -- table, including the attack ledger and Units.
@@ -53714,6 +54374,7 @@ combatConfig.woundConfirmChoice=function(player,id)
             and current.seatPos==confirmation.seat
             and gStates.turnNumber==confirmation.turn
             and gStates.combatWoundApplication==confirmation.ledger
+            and (confirmation.trapGUID==nil or zigguratPyramidTrapReady()==confirmation.trapGUID)
             and combatConfig.woundCommitSignature(confirmation.ledger)==confirmation.signature
     end
     if not stillCurrent() then
@@ -53750,6 +54411,7 @@ combatConfig.woundConfirmChoice=function(player,id)
         end
         combatConfig.woundTransactionPending=false
         local existingLock=confirmation.ledger.phaseLock
+        local flexiblePlan
         if existingLock==nil then
             local preview=combatConfig.phasePreview
             if preview==nil or preview.seat~=confirmation.seat
@@ -53758,9 +54420,30 @@ combatConfig.woundConfirmChoice=function(player,id)
                 return
             end
             confirmation.ledger.phaseLock=combatFrozenCopy(preview)
+            local captured,available=pcall(combatConfig.captureDefenseAvailability,
+                confirmation.seat,confirmation.color)
+            if captured then confirmation.ledger.phaseLock.defenseAvailableCards=available end
+            if confirmation.trapGUID==nil then
+                local planned,plan,reason=pcall(combatConfig.buildFlexibleDefensePlan,
+                    confirmation.ledger.phaseLock,confirmation.ledger)
+                if planned then
+                    flexiblePlan=plan
+                    confirmation.ledger.phaseLock.flexibleDefenseReason=reason
+                else
+                    confirmation.ledger.phaseLock.flexibleDefenseReason="eligibility error: "..tostring(plan)
+                    print("Flexible Defense eligibility error: "..tostring(plan))
+                end
+            else
+                confirmation.ledger.phaseLock.flexibleDefenseReason="trap encounter"
+            end
         end
+        if confirmation.trapGUID~=nil then zigguratPyramidCaptureCommit() end
         local ok,startedOrError=pcall(resourceCardsApplyCombatWounds,player,
             function(success,_,physicallyTouched)
+                if success and confirmation.trapGUID~=nil then
+                    zigguratPyramidTrapResolved(confirmation.trapGUID)
+                end
+                local enabled=success and combatConfig.enableFlexibleDefense(confirmation.ledger.phaseLock,flexiblePlan)
                 if success and confirmation.skipNext then
                     gStates.combatDamageSkipConfirmationByColor=
                         gStates.combatDamageSkipConfirmationByColor or {}
@@ -53774,6 +54457,13 @@ combatConfig.woundConfirmChoice=function(player,id)
                     resourceCardsSourceChanged()
                 end
                 rewindTransactionFinish(owner)
+                if enabled then resourceCardsSourceChanged()
+                elseif success and existingLock==nil and confirmation.trapGUID==nil then
+                    local reason=confirmation.ledger.phaseLock.flexibleDefenseReason
+                    if reason~=nil then
+                        safeBroadcastToColor("Defense locked: "..reason,color,warningColor)
+                    end
+                end
             end)
         if not ok or startedOrError~=true then
             -- A synchronous exception can bypass the normal finish callback.
@@ -53812,9 +54502,17 @@ function resourceCardsApplyCombatWounds(player,onComplete)
     local ledger=current~=nil and combatConfig.woundLedger(current.seatPos) or nil
     local allocations,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if current==nil or ledger==nil then return false end
+    if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return false end
     if hand+discard==0 and not effects.handDiscard
         and effects.destroyCount+effects.stagedDiscardCount==0
         and not effects.unitCommitPending then
+        -- Even a zero-wound trap must commit its Block decisions.
+        if zigguratPyramidTrapReady~=nil and zigguratPyramidTrapReady()~=nil
+            and ledger.phaseLock~=nil and not changed then
+            if onComplete~=nil then onComplete(true,nil,false) end
+            resourceCardsSourceChanged()
+            return true
+        end
         if changed then
             broadcastToColor("Combat damage changed after Wounds were dealt. Check the physical cards; none are removed automatically.",
                 player.color,warningColor)
@@ -54022,6 +54720,11 @@ end
 -- A soft two-click acknowledgement also works if the tracker was minimized.
 -- An in-progress physical transfer is always held until its queue finishes.
 function combatWoundsEndTurnReminder(color)
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site~=nil and (site.phase~="fight" or site.deploying) then
+        safeBroadcastToColor("Resolve the trap and choose the next Ziggurat/Pyramid encounter before ending the turn.",color,warningColor)
+        return true
+    end
     if combatConfig.scanAwaitingRescan then
         safeBroadcastToColor("Combat resources are being recalculated. Review the calculator before ending the turn.",
             color,warningColor)
@@ -54044,6 +54747,16 @@ function combatWoundsEndTurnReminder(color)
         safeBroadcastToColor("Combat consequences are still being applied. Finish before ending combat.",
             color,warningColor)
         return true
+    end
+    if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then
+        local seat=current.seatPos
+        local pending=trackerPrivate.pendingSeatRender~=nil and trackerPrivate.pendingSeatRender[seat]~=nil
+        local settling=trackerPrivate.pendingSeatSettles~=nil and trackerPrivate.pendingSeatSettles[seat] or nil
+        if not resourceCardsPanelOpen() or pending or next(settling or {})~=nil
+            or combatConfig.flexibleDefenseCheckedLock~=ledger.phaseLock then
+            safeBroadcastToColor("Restore the committed defense and allow the Combat Calculator to update before ending the turn.",color,warningColor)
+            return true
+        end
     end
     local _,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if effects.unitCommitPending then
@@ -54416,8 +55129,22 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local rowBlock=trackerPrivate.earlyCombatPhase.resolve(entries,groups,allocated,emptyTarget,rangedBeforeBlock,trackerPrivate)
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.resolve",earlyProfile) end
     local earlyLock=combatPhaseLock(combatAssignmentActiveSeat())
+    local liveDefense=earlyLock~=nil and earlyLock.flexibleDefense~=nil and rowBlock or nil
+    local defenseValid=false
+    if liveDefense~=nil then combatConfig.flexibleDefenseCheckedLock=nil end
     rowBlock=trackerPrivate.earlyCombatPhase.snapshot(
         entries,groups,groupOf,rowBlock,earlyLock,combatConfig.phasePreview)
+    if liveDefense~=nil then
+        local _,candidate=trackerPrivate.damagePreparation.build(entries,groups,liveDefense,{}, {})
+        local valid=trackerPrivate.damagePreparation.defenseOutcomeMatches(earlyLock.defenseOutcome,candidate)
+        -- Identical unblocked inputs alone do not distinguish an attackless
+        -- enemy from a completely blocked one. Retain the exact block status.
+        for index,original in ipairs(rowBlock) do
+            if liveDefense[index]==nil or liveDefense[index].allBlocked~=original.allBlocked then valid=false end
+        end
+        defenseValid=valid
+        if valid then rowBlock=liveDefense end
+    end
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.snapshot",earlyProfile) end
     local blockedEnemies=trackerPrivate.earlyCombatPhase.countBlockedEnemies(entries,groups,rowBlock)
     local blockSeat=combatAssignmentActiveSeat()
@@ -54462,6 +55189,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.resolved") end
         if combatConfig.phasePreview~=nil then
             combatConfig.phasePreview.damageResults=combatFrozenCopy(damageResults)
+            combatConfig.phasePreview.defenseOutcome=trackerPrivate.damagePreparation.defenseOutcome(damageItems)
             if attackAssignmentsDamageSnapshot~=nil then
                 combatConfig.phasePreview.damage=attackAssignmentsDamageSnapshot()
             end
@@ -54492,6 +55220,11 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         and turnOrder[gStates.turnNumber] or nil
     local handLimit=math.max(1,tonumber(currentPlayer~=nil and currentPlayer.baseHand) or 5)
     local knockout=totalHeroWounds+otherCombatWounds>=handLimit
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
+        and zigguratPyramidState().phase~="fight" then knockout=false end
+    if earlyLock~=nil and earlyLock.flexibleDefense~=nil and knockout then
+        defenseValid=false
+    end
     local paralysisAttackCards=combatConfig.paralysisAttackCards(sources,damageResults,earlyLock,knockout)
     local stagedAttackCards={}
     if earlyLock~=nil and earlyLock.attackDiscards~=nil then
@@ -54714,18 +55447,25 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         knockout,otherCombatWounds,stagedAttackCards)
     local ledger=combatConfig.woundLedger(damageSeat)
     local _,pendingHand,pendingDiscard,changed,effects=combatConfig.woundPending(ledger)
+    effects.defenseInvalid=earlyLock~=nil and earlyLock.flexibleDefense~=nil
+        and not defenseValid
+    effects.defenseCommitted=earlyLock~=nil
+    effects.defenseFlexible=earlyLock~=nil and earlyLock.flexibleDefense~=nil
+    effects.defenseReason=earlyLock~=nil and earlyLock.flexibleDefenseReason or nil
     totalRowHeight=totalRowHeight+trackerPrivate.combatPanelRenderer.woundSummary(
         totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
 
     if stageProfile~=nil then stageProfile=trackerPrivate.profileCheckpoint("rows.woundSummary",stageProfile) end
     trackerPrivate.combatPanelRenderer.finish(overflow,baseWidth,columnWidths,enemyNameWidth,combatExpandedResults,pages)
     if stageProfile~=nil then trackerPrivate.profileFinish("rows.finalLayout",stageProfile) end
+    if defenseValid then combatConfig.flexibleDefenseCheckedLock=earlyLock end
     return totalRowHeight+(pages>1 and 22 or 0)+(overflow>0 and 18 or 0)
 end
 
 local function combatCalcShutdown()
     combatConfig.scanAwaitingRescan=false
     combatConfig.shutdownClean=true
+    combatConfig.flexibleDefenseCheckedLock=nil
     combatConfig.lastSimpleScanKey=nil
     combatConfig.resultRowCache={}
     combatConfig.slotSelection={}
@@ -54755,6 +55495,34 @@ local function combatCalcShutdown()
     combatAttackChoiceByRow={}
     -- Includes pending target buttons, previews, damage allocations and arrows.
     attackAssignmentsClearAll()
+end
+
+-- Reset only the encounter; preserve all genuine turn-scoped state.
+function resourceCardsResetZigguratEncounter(seat)
+    local site=zigguratPyramidState()
+    local scan=resourceCardScanBySeat[seat]
+    local base=scan~=nil and scan.fameRepBase or nil
+    if site~=nil and base~=nil then
+        -- Conditional starting-card rewards already persist in the true
+        -- turn history and are included again by every future scan.
+        local conditionalFame,conditionalRep=combatConfig.startingCardConditionalFameRep()
+        site.fame=(site.fame or 0)+(base.fame or 0)-conditionalFame
+        site.rep=(site.rep or 0)+(base.rep or 0)-conditionalRep
+    end
+    resourceCardsResetEncounter(seat)
+end
+
+-- Reset encounter-local assignments without applying site-specific fame or
+-- advancing the actual turn. Other multi-encounter callers can use this.
+function resourceCardsResetEncounter(seat)
+    resourceCardScanBySeat[seat]=nil
+    gStates.combatWoundApplication=nil
+    gStates.battleHardenedAttackKey=nil
+    gStates.elementalResistanceAttackKey=nil
+    gStates.forkedLightningPhase=nil
+    combatConfig.phasePreview=nil
+    combatConfig.woundConfirmClose()
+    combatCalcShutdown()
 end
 
 -- Conservative reuse for ordinary sideways-card combat. Complex effects,
@@ -56586,7 +57354,8 @@ function resourceCardsThrowAwayReason(card)
         and resourceCardsArtifactBroken(card.guid,card) then return "artifact" end
     -- A resumed End Turn must retain the pre-cleanup verdict after a reload,
     -- even if its source Action has already moved to discard.
-    local saved=gStates~=nil and gStates.preEndTurn==true
+    local saved=gStates~=nil and (gStates.preEndTurn==true or gStates.playAreaCleanup~=nil
+        or (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition"))
         and gStates.throwAwayCleanupByGUID or nil
     if saved~=nil and saved[card.guid]~=nil then return saved[card.guid] end
     -- Older saves taken midway through cleanup may have an X but no saved
@@ -56635,7 +57404,8 @@ end
 -- Marker reconciliation while minimized is independent of card recalculation.
 function resourceCardsMaximalEffectOffDrop(obj)
     if obj==nil or gStates==nil or gStates.firstStarted~=true
-        or gStates.preEndTurn==true or resourceCardsPanelOpen() then return end
+        or gStates.preEndTurn==true or gStates.playAreaCleanup~=nil
+        or resourceCardsPanelOpen() then return end
     local current=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
     local seat=current~=nil and current.seatPos or nil
     local data=gameCards~=nil and gameCards[obj.guid] or nil
@@ -56656,7 +57426,8 @@ function resourceCardsMaximalEffectOffDrop(obj)
     end
     local guid=obj.guid
     local function update()
-        if gStates==nil or gStates.preEndTurn==true or resourceCardsPanelOpen() then return end
+        if gStates==nil or gStates.preEndTurn==true or gStates.playAreaCleanup~=nil
+            or resourceCardsPanelOpen() then return end
         local zone=getObjectFromGUID(playerPlayAreas[seat])
         if zone==nil then return end
         local cards={}
@@ -56942,6 +57713,7 @@ local function combatEffectTargetEligible(spec)
     return function(enemy,guid)
         local data=combatEnemyData(guid,enemy)
         return data~=nil and (data.attackOnly~=true or not defenceEffect)
+            and not (data.trap==true and combatEffectPreventionOnly(spec))
             and (not combatEffectPreventionOnly(spec)
                 or combatEffectSummonPreventionLegal(guid,spec))
     end
@@ -57064,6 +57836,26 @@ local function renderSeat(seatPos)
         manaColor=manaColor, effectManaPossibilities=effectManaPossibilities,
         resolveActionLinks=resolveActionLinks, manaStormEnabled=true,
     })
+    do
+        local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+        if site~=nil and site.phase~="fight" then
+            -- The calculator recovers previously observed cards by X/Z even
+            -- when a tucked/stacked card misses the shallow play-zone query.
+            -- Keep the same physical GUIDs for the trap commitment, including
+            -- cards paid as discard costs which generate no resources themselves.
+            site.previewObjects={}
+            for guid,placement in pairs(placements) do
+                if placement=="play" then site.previewObjects[guid]=true end
+            end
+            for guid in pairs(discarded or {}) do site.previewObjects[guid]=true end
+            site.previewMana={}
+            for guid in pairs(usedMana or {}) do site.previewMana[guid]=true end
+            for guid in pairs(sidewaysSkillMana or {}) do site.previewMana[guid]=true end
+            for guid,link in pairs(manaByObject or {}) do
+                if link.targetGUID~=nil then site.previewMana[guid]=true end
+            end
+        end
+    end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.payments",scanStage) end
     local current,records,totals={}, {}, {}
     local usesCurrentHexBlock=false
@@ -57300,6 +58092,7 @@ local function renderSeat(seatPos)
     end
     trackerPrivate.scanPublication.publish({
         seatPos=seatPos, records=records, resourceCardsMoveRole=resourceCardsMoveRole,
+        defenseManaPayments=usedMana,
         combatForgetPhysicalSourceTargets=combatForgetPhysicalSourceTargets,
         showChoiceButtons=showChoiceButtons,objects=objects,
         trackerPrivate=trackerPrivate, combatEnemyInPlay=combatEnemyInPlay, terrainModifiers=terrainModifiers,
@@ -59105,7 +59898,7 @@ return function(deps)
             linkedObjects[1]=skillLink.skillGUID
             if skillLink.manaGUID~=nil then linkedObjects[2]=skillLink.manaGUID end
         end
-        return {guid=card.guid,known=known,complete=choice~=nil,powered=linked,
+        return {guid=card.guid,kind="card",known=known,complete=choice~=nil,powered=linked,
             links=linkedObjects,
             linkedSkill=linked and skillLink.skillGUID or nil,
             status=linked and "purple" or (choice~=nil and "green" or "yellow"),
@@ -59468,6 +60261,7 @@ local function overlapArea(a,b)
 end
 
 local function manaColor(obj)
+    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
     if isManaTokenFigurine(obj) then return manaTokenColor(obj) end
     if obj.type=="Dice" then
         -- Treat released dice like crystals: a slight physical wobble can
@@ -59511,6 +60305,7 @@ end
 
 local function resourceObjectKind(obj)
     if obj==nil then return nil end
+    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
     if skillTokens[obj.guid]~=nil then return "skill" end
     if obj.getGMNotes()=="Puppet Master" then return "puppet" end
     if obj.type=="Card" then
@@ -61635,11 +62430,24 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
 
     local function woundSummary(totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
         -- Unit assignments need a phase commit even when no Wound is drawn.
-        local showTotal=totalHeroWounds>0 or knockout or effects.destroyCount>0
+        local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+        local trap=site~=nil and site.phase~="fight"
+        local trapReady=trap and site.phase=="trap" and zigguratPyramidTrapReady()~=nil
+        local showTotal=totalHeroWounds>0 or knockout or effects.destroyCount>0 or trap
             or effects.handDiscard or effects.stagedDiscardCount>0
-            or (effects.unitAssignments or 0)>0
+            or (effects.unitAssignments or 0)>0 or effects.defenseInvalid
         combatConfig.combatPanelShowsWounds=showTotal
         combatPanelSetAttribute("CombatTotalRow","active",showTotal and "true" or "false")
+        local prompt="Perform Damage Phase →"
+        if effects.defenseCommitted then
+            prompt=effects.defenseFlexible and "Defense adjustable →" or "Defense locked →"
+        end
+        combatPanelSetAttribute("CombatDamagePhasePrompt","text",prompt)
+        combatPanelSetAttribute("CombatDamagePhasePrompt","color",
+            effects.defenseFlexible and "rgb(0.65,0.90,0.65)" or "White")
+        combatPanelSetAttribute("CombatApplyWounds","tooltip",
+            effects.defenseCommitted and not effects.defenseFlexible
+                and ("Defense locked: "..tostring(effects.defenseReason or "existing strict commitment")) or "")
         if showTotal then
             -- The XML's fixed-width, right-anchored Panel is outside any
             -- HorizontalLayout, so Unity's layout group cannot expand its child.
@@ -61652,19 +62460,30 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                         or (effects.destroyCount>0 and ("Apply: Destroy "..tostring(effects.destroyCount)..
                             (effects.destroyCount==1 and " Unit" or " Units"))
                             or (effects.unitCommitPending and "Draw: 0 Wounds" or "Damage: Confirmed")))))
+            if trap then
+                if site.phase=="resolved" then text="Trap resolved"
+                elseif not trapReady then text="Leave one Trap face up"
+                elseif totalHeroWounds+totalDiscardWounds==0 then text="Confirm Block / Resolve Trap" end
+            end
+            if effects.defenseInvalid then text="Restore committed defense" end
             combatPanelSetAttribute("CombatTotalDamage","text",text)
             combatPanelSetAttribute("CombatTotalDamage","font","Fonts/MKCardText")
             local pending=pendingHand+pendingDiscard>0
                 or effects.handDiscard or effects.destroyCount>0
                 or effects.stagedDiscardCount>0 or effects.unitCommitPending
             combatPanelSetAttribute("CombatApplyWounds","interactable",
-                (pending or changed) and not combatConfig.woundApplying and "true" or "false")
+                not effects.defenseInvalid and (trap and trapReady or not trap and (pending or changed))
+                    and not combatConfig.woundApplying and not combatConfig.woundTransactionPending and "true" or "false")
             combatPanelSetAttribute("CombatApplyWounds","color",
-                pending and "rgb(0.48,0.36,0.20)" or changed and "rgb(0.49,0.30,0.22)"
+                effects.defenseInvalid and "rgb(0.58,0.20,0.18)"
+                or pending and "rgb(0.48,0.36,0.20)" or changed and "rgb(0.49,0.30,0.22)"
                 or "rgb(0.23,0.37,0.24)")
             -- The commit confirmation already explains the consequences.
             -- Clear any tooltip cached from an earlier calculator refresh.
-            combatPanelSetAttribute("CombatApplyWounds","tooltip","")
+            -- A locked encounter explains its eligibility restriction.
+            combatPanelSetAttribute("CombatApplyWounds","tooltip",
+                effects.defenseCommitted and not effects.defenseFlexible
+                    and ("Defense locked: "..tostring(effects.defenseReason or "existing strict commitment")) or "")
             combatPanelSetAttribute("CombatKnockoutWarning","active",knockout and "true" or "false")
             if knockout then
                 combatPanelSetAttribute("CombatKnockoutWarning","text",
@@ -62578,7 +63397,40 @@ return function(skillRuleOf)
         end
     end
 
-    return {build=build,mitigationFor=mitigationFor,restoreMitigations=restoreMitigations}
+    -- The incoming damage boundary is independent of the cards used to Block.
+    -- Capture only rule-relevant inputs, not source GUIDs or display strings.
+    -- Keep the order: Unit reservations and one-use Hero mitigation may depend on it.
+    local function defenseOutcome(items)
+        local outcome={}
+        for i,item in ipairs(items or {}) do
+            outcome[i]={key=item.key,owner=item.owner,type=item.type,damage=item.damage,
+                poison=item.poison==true,paralyse=item.paralyse==true,
+                assassination=item.assassination==true,firstDamageUnit=item.firstDamageUnit}
+        end
+        return outcome
+    end
+
+    -- Conservative boundary for the first Flexible Defense implementation:
+    -- even an equal wound total is insufficient if a different attack reaches
+    -- Damage or changes its effective damage/traits. Frozen Damage results and
+    -- assignments can only be reused when these inputs are identical.
+    -- A missing snapshot (older saves) never authorizes a relaxed lock.
+    local function defenseOutcomeMatches(committed,items)
+        if type(committed)~="table" then return false end
+        local live=defenseOutcome(items)
+        if #committed~=#live then return false end
+        for i,expected in ipairs(committed) do
+            local actual=live[i]
+            for _,field in ipairs({"key","owner","type","damage","poison","paralyse",
+                "assassination","firstDamageUnit"}) do
+                if expected[field]~=actual[field] then return false end
+            end
+        end
+        return true
+    end
+
+    return {build=build,mitigationFor=mitigationFor,restoreMitigations=restoreMitigations,
+        defenseOutcome=defenseOutcome,defenseOutcomeMatches=defenseOutcomeMatches}
 end
 end)()
 
@@ -62846,6 +63698,32 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
         return rowBlock
     end
 
+    -- Keep physical ownership as well as source keys: a split source can
+    -- belong to a card or Unit whose other effect was already spent in Range.
+    -- Recovering that object would undo the ranged result.
+    local function partitionSpentSources(preview)
+        local rangeObjects,rangeKeys,defenseObjects,defenseKeys={},{},{},{}
+        for _,source in ipairs(preview.sources or {}) do
+            if source.guid~=nil and (preview.spentRange or {})[source.key]==true then
+                rangeObjects[source.guid]=true
+            end
+        end
+        for _,source in ipairs(preview.sources or {}) do
+            if (preview.sourceKeys or {})[source.key]==true and source.guid~=nil then
+                if rangeObjects[source.guid] then
+                    rangeKeys[source.key]=true
+                else
+                    defenseKeys[source.key]=true
+                    defenseObjects[source.guid]=true
+                end
+            end
+        end
+        preview.rangeSourceKeys=rangeKeys
+        preview.rangeObjectKeys=rangeObjects
+        preview.defenseSourceKeys=defenseKeys
+        preview.defenseObjectKeys=defenseObjects
+    end
+
     local function snapshot(entries,groups,groupOf,rowBlock,earlyLock,preview)
         -- Snapshot resolved Ranged/Siege and Block before the Damage phase.
         -- Results, not just UI labels, are retained for later recalculations.
@@ -62907,6 +63785,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                     for key in pairs(block.spentMoveKeys or {}) do commitEarlySource(key) end
                 end
             end
+            partitionSpentSources(preview)
         end
         return rowBlock
     end
@@ -63207,7 +64086,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             attackAssignmentsClearForObject(source.key)
             targetGUID,targetIndex=nil,nil
         end
-        if source.forkedLightning and targetIndex~=nil
+        if (source.forkedLightning or source.flexibleDefense) and targetIndex~=nil
             and not resourceCardsCombatTargetAcceptsSource(source.key,targetGUID,source) then
             combatAssignmentState.targets[source.key]=nil
             combatAssignmentState.explicit[source.key]=nil
@@ -63236,8 +64115,15 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
         local autoCombatMove=moveOnly and source.move>0 and combatCumbersomeActive
             and not attackAssignmentsIsTargeting(source.key)
         if targetIndex==nil and (autoCombatMove or (not moveOnly and not influenceOnly)) then
+            local eligible=autoCombatMove and cumbersome or nil
+            if source.flexibleDefense then
+                eligible=function(guid)
+                    return (not autoCombatMove or cumbersome(guid))
+                        and resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
+                end
+            end
             targetGUID=combatNearestEnemyGUID(source,entries,
-                autoCombatMove and cumbersome or nil,observation~=nil and observation.positions or nil)
+                eligible,observation~=nil and observation.positions or nil)
             combatAssignmentState.targets[source.key]=targetGUID
             combatAssignmentState.explicit[source.key]=autoCombatMove and targetGUID~=nil or nil
             targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
@@ -65071,7 +65957,8 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
             local sourceKey=reduction.id or tostring(reduction.source)
             local choice=chosenAttacks~=nil and chosenAttacks[sourceKey] or nil
             local target=choice~=nil and attacks[choice] or nil
-            if target~=nil and ((target.pending and not reduction.cancelAttack)
+            if target~=nil and ((target.trap and reduction.cancelAttack)
+                or (target.pending and not reduction.cancelAttack)
                 or (target.summoned and reduction.cancelAttack) or target.cancelled
                 or (ownerGUID~=nil and target.owner~=ownerGUID)
                 or not stripEligible(target,reduction)) then
@@ -65081,6 +65968,7 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
             if target==nil then
                 for _,attack in ipairs(attacks) do
                     if (not attack.pending or reduction.cancelAttack)
+                        and not (attack.trap and reduction.cancelAttack)
                         and not (attack.summoned and reduction.cancelAttack) and not attack.cancelled
                         and (ownerGUID==nil or attack.owner==ownerGUID)
                         and stripEligible(attack,reduction)
@@ -65125,6 +66013,7 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
     local function combatEnemyAttacks(entry,includeCancelled,chosenAttacks)
         if entry.noAttack or entry.destroyed then return {} end
         local attacks=combatEnemyPrintedAttacks(entry.data,entry.perks,entry.removeAbilities,entry.guid)
+        if entry.data.trap then for _,attack in ipairs(attacks) do attack.trap=true end end
         if entry.data.monsters~=nil then
             for _,summoned in ipairs(entry.summoned or {}) do
                 if not combatSummonedAttackPrevented(summoned)
@@ -67471,6 +68360,7 @@ function M.publish(context)
     local fameRepBase={fame=fameTotal,rep=repTotal}
     trackerPrivate.bySeat[seatPos]=current
     resourceCardScanBySeat[seatPos]={cards=records,totals=totals,
+        defenseManaPayments=context.defenseManaPayments,
         moveSplit=moveSplit,enemyPresent=combatEnemyInPlay,
         attackTransforms=attackTransforms,phaseAttackPreview=phaseAttackPreview,
         terrainModifiers=terrainModifiers,movementEffects=movementEffects,
@@ -73101,9 +73991,13 @@ local function playerBoardCrookedUnderOverlaps(a,b)
     return overlapX>math.min(ax,bx)*0.35 and overlapZ>math.min(az,bz)*0.35
 end
 
+local function playerBoardUnderCleanupActive()
+    return playAreaCleanup.active()
+end
+
 function playerBoardSendCardUnder(card,top,finished,isCurrent)
-    -- Cleanup owns physical card movement from this boundary onwards.
-    if gStates~=nil and gStates.preEndTurn==true then
+    -- Both the real End Turn and intermediate site cleanup own card movement.
+    if playerBoardUnderCleanupActive() then
         if finished~=nil then finished() end
         return
     end
@@ -73148,7 +74042,7 @@ function playerBoardSendCardUnder(card,top,finished,isCurrent)
 end
 
 local function playerBoardScheduleCrookedUnder(obj)
-    if gStates==nil or gStates.firstStarted~=true or gStates.preEndTurn==true or obj==nil
+    if gStates==nil or gStates.firstStarted~=true or playerBoardUnderCleanupActive() or obj==nil
         or obj.type~="Card" or gameCards[obj.guid]==nil
         or not playerBoardCrookedUnderRotation(obj) then return end
     local guid=obj.guid
@@ -73171,7 +74065,7 @@ local function playerBoardScheduleCrookedUnder(obj)
     end
     local function sample()
         if playerBoardCrookedUnderPending[guid]~=state then return end
-        if gStates==nil or gStates.preEndTurn==true then finish() return end
+        if gStates==nil or playerBoardUnderCleanupActive() then finish() return end
         state.tries=state.tries+1
         local card=getObjectFromGUID(guid)
         local seat=card~=nil and playerBoardPlayMatSeat(card) or nil
@@ -76260,12 +77154,12 @@ end
 
 --End-turn card cleanup belongs with deed/card flow rather than Combat. Return the current
 --discard destination because the first loose card becomes the physical discard pile.
-function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination)
-	if card==nil or card.type~="Card" or turnOrder[playerIndex]==nil then return cardDestination end
+function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermediate)
+	if card==nil or card.type~="Card" or turnOrder[playerIndex]==nil then return cardDestination,"retained","invalid" end
 	-- Offer previews/loans remain owned by their browser, not the player's
 	-- deed deck. The browser returns them during turn cleanup.
 	if (trainingOfferReservedCard~=nil and trainingOfferReservedCard(card.guid))
-		or (magicTalentReservedCard~=nil and magicTalentReservedCard(card.guid)) then return cardDestination end
+		or (magicTalentReservedCard~=nil and magicTalentReservedCard(card.guid)) then return cardDestination,"retained","offerReserved" end
 	local keepInPlay=false
 	-- The decision belongs to the card state/link resolver, not its red X.
 	-- Keep a fallback for independently loaded older Global scripts.
@@ -76296,7 +77190,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination)
 		and isSteadyTempoGUID(card.guid)==true and cardEffectIsVertical(card)==true then
 		keepInPlay=true
 		gStates.turnForfeited=false
-		if card.is_face_down==false then steadyTempoPrepare(card, playerIndex) end
+		if card.is_face_down==false and not intermediate then steadyTempoPrepare(card, playerIndex) end
 	end
 
 	--Mysterious Box and Crystal Joy both have an unresolved end-turn choice while upright and
@@ -76312,7 +77206,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination)
 	end
 
 	if isQuestCardObject(card) then keepInPlay=true gStates.turnForfeited=false end
-	if keepInPlay==true and not linkedThrown then return cardDestination end
+	if keepInPlay==true and not linkedThrown then return cardDestination,"retained","deferredEffect" end
 
 	gStates.turnForfeited=false
 	local trash=getObjectFromGUID(trashCan)
@@ -76321,7 +77215,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination)
 	-- destination is missing. Leave the card available for manual recovery.
 	if throwReason~=nil and not thrownWound and trash==nil then
 		log("Unable to throw away card "..card.guid..": Trash chest missing.")
-		return cardDestination
+		return cardDestination,"retained","missingTrash"
 	end
 	local data=gameCards[card.guid]
 	local playableArtifact=data~=nil and data.cardType=="Artifact" and data.full==nil
@@ -76350,11 +77244,15 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination)
 			trash.putObject(card)
 			deedInventoryForgetCard(guid)
 		end
-		return cardDestination
+		return cardDestination,"removed","throwAway"
 	end
 
 	for _, ownedGUID in ipairs(turnOrder[playerIndex].deadDeckInventory or {}) do
 		if card.guid==ownedGUID then
+			-- Time Bending returns cards only at the genuine turn boundary.
+			if intermediate and gStates.timeBending=="Started" and playerIndex==gStates.realTurn then
+				return cardDestination,"retained","timeBending"
+			end
 			-- Cards may be temporarily shrunk on the play mat. Remove that scale
 			-- record before setting the fixed discard/hand size so a delayed zone
 			-- exit cannot apply the old multiplier in reverse.
@@ -76378,12 +77276,12 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination)
 				cardDestination.setScale({1.5,1,1.5})
 				local cardPos=card.getPosition()
 				card.setPosition({cardPos[1],1.9,cardPos[3]})
-				cardDestination=cardDestination.putObject(card)
+				cardDestination=playAreaCleanup.merge(cardDestination,card,turnOrder[playerIndex].seatPos)
 			end
-			break
+			return cardDestination,"removed","discard"
 		end
 	end
-	return cardDestination
+	return cardDestination,"retained","notInDeedInventory"
 end
 
 local MEDITATION_BUTTON_SUFFIXES={"meditationTop","meditationBot","tranceTop","tranceBot"}
@@ -79841,6 +80739,167 @@ function safeWaitCondition(scope, callback, condition, timeout, timeoutCallback)
 	if timeout==nil then return Wait.condition(safeCallbackRun,condition) end
 	if safeTimeout==nil then return Wait.condition(safeCallbackRun,condition,timeout) end
 	return Wait.condition(safeCallbackRun,condition,timeout,safeTimeout)
+end
+
+-- Shared play-area cleanup primitives. Callers own game-rule policy and
+-- completion (turn rewards, encounter advancement), not the transfers.
+playAreaCleanup={}
+
+function playAreaCleanup.begin(seat,mode)
+	local current=gStates.playAreaCleanup
+	if current~=nil then
+		if current.seat~=seat or current.mode~=mode then error("Another play-area cleanup is active") end
+		return current
+	end
+	current={seat=seat,mode=mode}
+	gStates.playAreaCleanup=current
+	return current
+end
+
+function playAreaCleanup.finish(scope)
+	if gStates~=nil and gStates.playAreaCleanup==scope then gStates.playAreaCleanup=nil end
+end
+
+function playAreaCleanup.active()
+	if gStates==nil then return false end
+	-- Keep existing locks on legacy transition saves and reward boundaries.
+	local site=gStates.zigguratPyramidEncounter
+	return gStates.playAreaCleanup~=nil or gStates.preEndTurn==true
+		or (site~=nil and site.phase=="transition")
+end
+
+function playAreaCleanup.mergePermitted(destination,source)
+	local permit=playAreaCleanup.mergePermit
+	return permit~=nil and gStates~=nil and gStates.playAreaCleanup==permit.scope
+		and ((permit.destination==destination and permit.source==source)
+			or (permit.destination==source and permit.source==destination))
+end
+
+function playAreaCleanup.merge(destination,source,seat)
+	local scope=gStates~=nil and gStates.playAreaCleanup or nil
+	if scope==nil or scope.seat~=seat or gStates.preEndTurn==true or destination.type~="Card" then
+		return destination.putObject(source)
+	end
+	-- Only this exact scripted transfer may bypass the stacking guard.
+	-- Never persist the temporary permit in saved game state.
+	local previous=playAreaCleanup.mergePermit
+	playAreaCleanup.mergePermit={scope=scope,destination=destination.guid,source=source.guid}
+	local ok,merged=pcall(destination.putObject,source)
+	playAreaCleanup.mergePermit=previous
+	if not ok then error(merged) end
+	return merged
+end
+
+function playAreaCleanup.prepareCards(seat,alreadyPrepared)
+	if not alreadyPrepared then resourceCardsMaximalEffectBeforeEndTurn(seat) end
+end
+
+function playAreaCleanup.findDiscard(seat,unfiltered)
+	local zone=getObjectFromGUID(deedDeckDiscardZones[seat])
+	if zone==nil then error("Cleanup discard destination missing") end
+	local pile,seen=nil,{}
+	local objects=unfiltered and zone.getObjects(true) or zone.getObjects()
+	for _,obj in pairs(objects) do
+		if obj.guid~=nil then seen[obj.guid]=true end
+		if pile==nil and (obj.type=="Card" or obj.type=="Deck") then pile=obj end
+	end
+	return pile,seen
+end
+
+function playAreaCleanup.card(obj,playerIndex,destination,intermediate)
+	return cleanupPlayedCardAtEndTurn(obj,playerIndex,destination,intermediate)
+end
+
+function playAreaCleanup.skill(obj,playerIndex)
+	return cleanupPlayedSkillAtEndTurn(obj,playerIndex)
+end
+
+function playAreaCleanup.consumable(obj,wholeTurn)
+	if wholeTurn then
+		local notes=obj.getGMNotes()
+		if notes=="Unit Wound" or notes=="Volkare Reminder Token" or notes=="Trap Reminder Token" or notes=="Oasis Reminder Token" then return true end
+	end
+	local id=scriptObjectId(obj)
+	if id=="Green Shard" or id=="Red Shard" or id=="Blue Shard" or id=="White Shard" then return true end
+	if id=="Green Potion" or id=="Red Potion" or id=="Blue Potion" or id=="White Potion" then
+		if wholeTurn then return obj.is_face_down==false end
+		return not obj.is_face_down
+	end
+	return wholeTurn and obj.getName()=="" and obj.type=="Tile" and monsterPugs[obj.guid]==nil
+end
+
+function playAreaCleanup.discardConsumable(obj)
+	getObjectFromGUID(trashCan).putObject(obj)
+end
+
+function playAreaCleanup.discardReward(obj,bagGUID,strict)
+	if bagGUID==nil then return false end
+	local bag=getObjectFromGUID(bagGUID)
+	if strict and bag==nil then error("Faction reward discard missing") end
+	obj.setRotation({0,180,180})
+	if bag~=nil then bag.putObject(obj) return true end
+	return false
+end
+
+function playAreaCleanup.consumeMana(guids,spent,pending)
+	for guid in pairs(guids or {}) do
+		spent[guid]=true
+		local mana=getObjectFromGUID(guid)
+		if mana~=nil and isManaTokenFigurine(mana) then
+			pending[guid]=true
+			mana.destruct()
+		end
+	end
+end
+
+-- Preserve the normal absolute three-frame schedule. Callers requiring a
+-- completion boundary can stop remaining callbacks after an error.
+function playAreaCleanup.schedule(queue,process,onComplete,isCurrent)
+	local stopped=false
+	local function complete(ok,problem)
+		if stopped then return end
+		stopped=true
+		if onComplete~=nil then onComplete(ok,problem) end
+	end
+	for index,guid in ipairs(queue) do
+		local currentGUID=guid
+		safeWaitFrames("Combat",function()
+			if stopped then return end
+			if isCurrent~=nil and not isCurrent() then complete(false,"Cleanup state changed") return end
+			if onComplete==nil then process(currentGUID) return end
+			local ok,problem=pcall(process,currentGUID)
+			if not ok then complete(false,problem) end
+		end,index*3)
+	end
+	local frames=#queue*3
+	if onComplete~=nil then
+		safeWaitFrames("Combat",function()
+			if isCurrent~=nil and not isCurrent() then complete(false,"Cleanup state changed") return end
+			complete(true)
+		end,frames+3)
+	end
+	return frames
+end
+
+function playAreaCleanup.settled(seat,pending,expected)
+	local present={}
+	for _,obj in ipairs(playerCombatObjects(seat)) do present[obj.guid]=true end
+	for guid in pairs(pending or {}) do
+		local obj=getObjectFromGUID(guid)
+		if obj~=nil and (present[guid] or obj.isSmoothMoving()) then return false end
+	end
+	if next(expected or {})==nil then return true end
+	local zone=getObjectFromGUID(deedDeckDiscardZones[seat])
+	if zone==nil then return false end
+	local found={}
+	for _,obj in ipairs(zone.getObjects(true)) do
+		if obj.type=="Card" then found[obj.guid]=true
+		elseif obj.type=="Deck" then
+			for _,entry in ipairs(obj.getObjects()) do found[entry.guid]=true end
+		end
+	end
+	for guid in pairs(expected) do if not found[guid] then return false end end
+	return true
 end
 
 --Shared physical dice roller, extracted from the working Quest crystal-reward roll.
