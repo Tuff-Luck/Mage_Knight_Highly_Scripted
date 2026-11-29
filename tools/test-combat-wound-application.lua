@@ -1419,6 +1419,39 @@ end)()
     lock.rangeObjectKeys.battle=nil
     records.special={complete=true,resources={block=2},links={}}
     eq(#lockSources(lock,{numeric("special","block",2)}),0,"Special linked card remains strict")
+    -- Improvisation is a single discard-cost exception, not a general
+    -- permission for linked effects or post-Damage payment cards.
+    gameCards.special.resourceKey="improvisation"
+    cardResourceDefinitions.improvisation={
+        normalChoices={{block=3},{attack=3}},
+        poweredChoices={{block=5},{attack=5}},
+        requiredLink={mode="discard"}}
+    deed("cost",45)
+    gameCards.cost={cardType="Starting"}
+    available.cost=true
+    records.special={complete=true,resources={block=3},links={"cost"}}
+    records.cost={complete=true,links={"special"}}
+    local improv=numeric("special","block",3)
+    eq(lockSources(lock,{improv})[1].block,3,"Valid Improvisation replacement Block")
+    available.cost=nil
+    eq(#lockSources(lock,{improv}),0,"Later-acquired discard rejected")
+    available.cost=true
+    records.cost.links={}
+    eq(#lockSources(lock,{improv}),0,"Unlinked discard rejected")
+    records.cost.links={"special"}
+    objects.cost.getRotation=function() return {0,90,0} end
+    eq(#lockSources(lock,{improv}),0,"Sideways resource cannot also pay discard")
+    objects.cost.getRotation=function() return {0,45,0} end
+    lock.rangeObjectKeys.cost=true
+    eq(#lockSources(lock,{improv}),0,"Spent ranged card cannot pay discard")
+    lock.rangeObjectKeys.cost=nil
+    gameCards.cost.cardType="Wound"
+    eq(#lockSources(lock,{improv}),0,"Wound cannot pay Improvisation")
+    gameCards.cost.cardType="Starting"
+    records.cost.resources={block=1}
+    eq(#lockSources(lock,{improv}),0,"Payment cannot also contribute Block")
+    records.cost.resources=nil
+    eq(lockSources(lock,{improv})[1].block,3,"Valid payment restores Block")
     records.march={complete=true,resources={move=2},links={}}
     local move=numeric("march","move",2)
     eq(lockSources(lock,{move})[1].move,2,"Direct Combat Move substitution permitted")
@@ -1445,4 +1478,20 @@ end)()
     combatConfig.captureDefenseMana=oldCapture
     gStates,trackerPrivate,resourceCardsPanelOpen,turnOrder=oldState,oldTracker,oldPanel,oldTurnOrder
     print("Flexible Defense live card substitution regressions passed")
+end)()
+
+
+;(function()
+    isolated(recognition,"combatConfig.flexibleDefenseTargetAllowed=function",
+        "function resourceCardsCombatTargetAcceptsSource")
+    local lock={earlyEntries={{guid="fire"},{guid="diggers"},{guid="mixed"},{guid="ranged"}},
+        earlyGroups={{members={1}},{members={2}},{members={3}},{members={4},rangeDefeated=true}},
+        rowBlock={{lines={"Not blocked, 6 Damage"}},{lines={"3/3 Blocked"}},
+            {lines={"2/2 Blocked","Not blocked, 3 Damage"}},{lines={"1/1 Blocked"}}}}
+    eq(combatConfig.flexibleDefenseTargetAllowed(lock,"fire"),false,"Unblocked Fire Mages excluded")
+    eq(combatConfig.flexibleDefenseTargetAllowed(lock,"diggers"),true,"Blocked Diggers eligible")
+    eq(combatConfig.flexibleDefenseTargetAllowed(lock,"mixed"),true,"Partially blocked enemy eligible")
+    eq(combatConfig.flexibleDefenseTargetAllowed(lock,"ranged"),false,"Ranged defeat excluded")
+    eq(combatConfig.flexibleDefenseTargetAllowed(lock,"unknown"),false,"New enemy excluded")
+    print("Flexible Defense committed target restrictions passed")
 end)()
