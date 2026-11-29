@@ -1232,3 +1232,45 @@ end
 print("Glade extraction and shared Wound removal regressions passed")
 
 end)()
+
+
+-- Flexible Defense boundary: substitutions must leave incoming damage
+-- unchanged, independently of how the Block resources were produced.
+;(function()
+    local prep=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.DamageCalculation").preparation(function() return nil end)
+    local attacks={
+        {key="familiars:2",owner="familiars",type="P",damage=6},
+        {key="poison:1",owner="poison",type="F",damage=3,poison=true,firstDamageUnit="unitA"}
+    }
+    local committed=prep.defenseOutcome(attacks)
+    eq(prep.defenseOutcomeMatches(committed,attacks),true,"Unchanged incoming damage")
+    attacks[1].sourceKey="replacementBlock"
+    eq(prep.defenseOutcomeMatches(committed,attacks),true,"Block source identity is irrelevant")
+    attacks[1].damage=5
+    eq(prep.defenseOutcomeMatches(committed,attacks),false,"Changed effective damage rejected")
+    eq(committed[1].damage,6,"Snapshot does not alias the live attack")
+    attacks[1].damage=6
+    for _,field in ipairs({"poison","paralyse","assassination"}) do
+        local old=attacks[2][field]
+        attacks[2][field]=not old
+        eq(prep.defenseOutcomeMatches(committed,attacks),false,"Changed "..field.." rejected")
+        attacks[2][field]=old
+    end
+    attacks[2].firstDamageUnit="unitB"
+    eq(prep.defenseOutcomeMatches(committed,attacks),false,"Changed forced Unit rejected")
+    attacks[2].firstDamageUnit="unitA"
+    eq(prep.defenseOutcomeMatches(committed,{attacks[2],attacks[1]}),false,"Changed damage order rejected")
+    eq(prep.defenseOutcomeMatches(committed,{attacks[2]}),false,"Newly blocked attack rejected")
+    attacks[1].key="familiars:1"
+    eq(prep.defenseOutcomeMatches(committed,attacks),false,"Different unblocked attack rejected")
+    attacks[1].key="familiars:2"
+    eq(prep.defenseOutcomeMatches(committed,attacks),true,"Original outcome restored")
+    eq(prep.defenseOutcomeMatches(nil,attacks),false,"Older saves remain strict")
+    eq(prep.defenseOutcomeMatches({},{}),true,"No incoming damage is a valid snapshot")
+    eq(prep.defenseOutcomeMatches({},{attacks[1]}),false,"Unexpected damage rejected")
+    assert(recognition:find("phasePreview.defenseOutcome=trackerPrivate.damagePreparation.defenseOutcome(damageItems)",1,true),
+        "Damage preview must capture the incoming outcome")
+    assert(recognition:find("defenseOutcome=phase.defenseOutcome",1,true),
+        "Damage confirmation must fingerprint the incoming outcome")
+    print("Flexible Defense incoming outcome regressions passed")
+end)()
