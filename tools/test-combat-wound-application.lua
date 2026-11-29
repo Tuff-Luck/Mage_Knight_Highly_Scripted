@@ -1374,6 +1374,42 @@ end)()
         defenseOutcome={{key="enemy:2",owner="enemy",type="P",damage=6}},
         entries={{guid="enemy",data={}}},damageResults={["enemy:2"]={heroWounds=3}},
         enemyEffects={}}
+    -- Tempered Steel has a separate committed Block key and late Attack key.
+    -- It must not disable independent ordinary Block substitutions.
+    local mixed=combatFrozenCopy(lock)
+    deed("tempered",0)
+    gameCards.tempered={cardType="Starting",resourceKey="tempered"}
+    mixed.defenseAvailableCards.tempered=true
+    local temperedBlock=numeric("tempered","block",2)
+    temperedBlock.key="tempered#block"
+    local temperedAttack=numeric("tempered","attack",1)
+    temperedAttack.key="tempered#attack"
+    mixed.sources[#mixed.sources+1]=temperedBlock
+    mixed.sources[#mixed.sources+1]=temperedAttack
+    mixed.sourceKeys[temperedBlock.key]=true
+    mixed.objectKeys.tempered=true
+    mixed.defenseSourceKeys[temperedBlock.key]=true
+    mixed.defenseObjectKeys={tempered=true}
+    records.tempered={complete=true,resources={block=2,attack=1},links={}}
+    scan.unitState={units={}}
+    local mixedPlan=combatConfig.buildFlexibleDefensePlan(mixed,{})
+    assert(mixedPlan~=nil,"Mixed source and empty Unit state cannot disable ordinary defense")
+    eq(mixedPlan.keys.a,true,"Independent sideways card can be released")
+    eq(mixedPlan.keys[temperedBlock.key],nil,"Tempered Steel Block remains committed")
+    eq(combatConfig.enableFlexibleDefense(mixed,mixedPlan),true,"Partial flexible defense enabled")
+    eq(mixed.sourceKeys[temperedBlock.key],true,"Mixed source remains frozen")
+    eq(mixed.objectKeys.tempered,true,"Mixed physical card remains protected")
+    eq(mixed.sourceKeys.a,nil,"Ordinary Block unlocked alongside mixed source")
+    local mixedLive=lockSources(mixed,{temperedBlock,temperedAttack,sources[1]})
+    local blockTotal,attackTotal=0,0
+    for _,source in ipairs(mixedLive) do
+        blockTotal=blockTotal+source.block
+        attackTotal=attackTotal+source.attack
+    end
+    eq(blockTotal,3,"Frozen mixed Block plus adjustable Block counted once")
+    eq(attackTotal,1,"Tempered Steel later Attack remains available")
+    scan.unitState=nil
+    records.tempered=nil
     local plan=combatConfig.buildFlexibleDefensePlan(lock,{})
     assert(plan~=nil,"Plain sideways defense should be eligible")
     eq(combatConfig.enableFlexibleDefense(lock,plan),true,"Enable only after successful commitment")
