@@ -1317,3 +1317,125 @@ end)()
     getObjectFromGUID,handZones,playerPlayAreas,Player=oldLookup,oldHand,oldPlay,oldPlayer
     print("Flexible Defense pre-Damage card eligibility regressions passed")
 end)()
+
+
+-- First playable Flexible Defense: three previously committed sideways cards
+-- can be replaced by a pre-Damage hand card, including its genuine mana payment.
+;(function()
+    isolated(recognition,"combatConfig.directDefenseSource=function",
+        "local function combatPhaseLockSources")
+    local lockSources=isolated(recognition,"local function combatPhaseLockSources(lock,live)",
+        "combatConfig.phaseKeyLocked=function","return combatPhaseLockSources")
+    local oldLookup,oldCards,oldRules,oldScan,oldToken,oldMana=
+        getObjectFromGUID,gameCards,cardResourceDefinitions,resourceCardScanBySeat,isManaTokenFigurine,manaTokenColor
+    local oldCapture=combatConfig.captureDefenseMana
+    local oldState,oldTracker,oldPanel=gStates,trackerPrivate,resourceCardsPanelOpen
+    local objects={}
+    local function deed(guid,angle)
+        objects[guid]={guid=guid,type="Card",getRotation=function() return {0,angle,0} end}
+    end
+    local function numeric(guid,field,amount,kind)
+        local family=field=="move" and "move" or field=="influence" and "influence"
+            or field:sub(1,5)=="block" and "block" or "attack"
+        return {guid=guid,key=guid,name=guid,kind=kind or "card",
+            ranged=0,siege=0,block=family=="block" and amount or 0,
+            move=family=="move" and amount or 0,attack=family=="attack" and amount or 0,
+            psychicInfluence=family=="influence" and amount or 0,
+            resources={[field]=amount},details={{family=family,key=field,amount=amount}}}
+    end
+    local sources,records,available,keys,positions={},{},{},{},{}
+    gameCards={}
+    cardResourceDefinitions={
+        battle={normalChoices={{attack=2},{block=2}},
+            poweredChoices={{attack=4},{block=4},{key="fireBlock",blockFire=3}}},
+        march={normal={move=2},powered={move=4}},
+        special={normal={block=2},requiredLink={mode="discard"}}}
+    for _,guid in ipairs({"a","b","c","battle","march","late","special"}) do
+        deed(guid,(guid=="a" or guid=="b" or guid=="c") and 90 or 0)
+        gameCards[guid]={cardType="Starting",resourceKey=guid}
+        if guid~="late" then available[guid]=true end
+    end
+    for _,guid in ipairs({"a","b","c"}) do
+        sources[#sources+1]=numeric(guid,"block",1)
+        records[guid]={complete=true,resources={block=1},links={}}
+        keys[guid]=true positions[guid]={0,1,0}
+    end
+    objects.die={guid="die",type="Dice",isSmoothMoving=function() return false end,
+        getRotationValue=function() return "Red Mana" end}
+    getObjectFromGUID=function(guid) return objects[guid] end
+    isManaTokenFigurine=function() return false end
+    manaTokenColor=function() return nil end
+    local scan={cards=records,defenseManaPayments={},attackTransforms={}}
+    resourceCardScanBySeat={[1]=scan}
+    combatConfig.captureDefenseMana=function() return {die="Red"} end
+    local lock={seat=1,turn=1,sources=sources,sourceKeys=combatFrozenCopy(keys),
+        objectKeys=combatFrozenCopy(keys),positions=positions,
+        defenseSourceKeys=keys,rangeSourceKeys={},defenseAvailableCards=available,
+        defenseOutcome={{key="enemy:2",owner="enemy",type="P",damage=6}},
+        entries={{guid="enemy",data={}}},damageResults={["enemy:2"]={heroWounds=3}},
+        enemyEffects={}}
+    local plan=combatConfig.buildFlexibleDefensePlan(lock,{})
+    assert(plan~=nil,"Plain sideways defense should be eligible")
+    eq(combatConfig.enableFlexibleDefense(lock,plan),true,"Enable only after successful commitment")
+    eq(lock.sourceKeys.a,nil,"Original Block can be recovered")
+    eq(lock.objectKeys.a,nil,"Original card controls unlocked")
+    eq(lock.positions.a,nil,"Old arrow no longer restored at historical position")
+    eq(lock.defenseSourceKeys.a,true,"Original defense metadata retained")
+    records.battle={complete=true,powered=false,resources={block=2},links={}}
+    local basic=numeric("battle","block",2)
+    local live=lockSources(lock,{basic,sources[3]})
+    eq(#live,2,"Two sideways cards replaced by one Block 2")
+    eq(live[1].block+live[2].block,3,"Replacement defense counted once")
+    records.battle={complete=true,powered=true,resources={block=4},links={}}
+    scan.defenseManaPayments={die="battle"}
+    local powered=numeric("battle","block",4)
+    live=lockSources(lock,{powered})
+    eq(#live,1,"All three original cards released")
+    eq(live[1].block,4,"Powered Block 4 available before Damage")
+    eq(live[1].flexibleDefense,true,"Replacement identified as live defense")
+    local wound=numeric("wound","attack",2,"wound")
+    wound.damagePhaseWound=true
+    live=lockSources(lock,{powered,wound})
+    eq(#live,2,"Received Wound still contributes in Attack")
+    eq(live[2].attack,2,"Wound-powered Attack survives replacement")
+    local late=numeric("late","block",4)
+    records.late={complete=true,resources={block=4},links={}}
+    gameCards.late.resourceKey="battle"
+    eq(#lockSources(lock,{late}),0,"Newly drawn card cannot Block retroactively")
+    objects.die.getRotationValue=function() return "Blue Mana" end
+    eq(#lockSources(lock,{powered}),0,"Changed mana face cannot fund earlier Block")
+    objects.die.getRotationValue=function() return "Red Mana" end
+    scan.defenseManaPayments={}
+    eq(#lockSources(lock,{powered}),0,"Unpaid powered effect rejected")
+    scan.defenseManaPayments={die="battle"}
+    records.battle.links={"newWound"}
+    eq(#lockSources(lock,{powered}),0,"Damage-phase link cannot boost an earlier defense")
+    records.battle.links={}
+    records.special={complete=true,resources={block=2},links={}}
+    eq(#lockSources(lock,{numeric("special","block",2)}),0,"Special linked card remains strict")
+    records.march={complete=true,resources={move=2},links={}}
+    local move=numeric("march","move",2)
+    eq(lockSources(lock,{move})[1].move,2,"Direct Combat Move substitution permitted")
+    eq(combatConfig.buildFlexibleDefensePlan(lock,{previewKnockout=true}),nil,"Knockout remains strict")
+    eq(combatConfig.buildFlexibleDefensePlan(lock,{previewUnitAssignments=1}),nil,"Unit damage remains strict")
+    local ledger={seat=1,phaseLock=lock,applied={},preview={},hasPreview=false}
+    gStates={turnNumber=1,combatWoundApplication=ledger}
+    trackerPrivate={pendingSeatRender={},pendingSeatSettles={}}
+    resourceCardsPanelOpen=function() return true end
+    combatConfig.flexibleDefenseCheckedLock=nil
+    eq(combatWoundsEndTurnReminder("Red"),true,"Missing or invalid validation blocks End Turn")
+    eq(combatWoundsEndTurnReminder("Red"),true,"Cannot bypass by clicking twice")
+    combatConfig.flexibleDefenseCheckedLock=lock
+    eq(combatWoundsEndTurnReminder("Red"),false,"Verified unchanged defense permits End Turn")
+    trackerPrivate.pendingSeatRender[1]=0
+    eq(combatWoundsEndTurnReminder("Red"),true,"Pending render must settle before End Turn")
+    trackerPrivate.pendingSeatRender={}
+    resourceCardsPanelOpen=function() return false end
+    eq(combatWoundsEndTurnReminder("Red"),true,"Closed calculator cannot bypass validation")
+    combatConfig.flexibleDefenseCheckedLock=nil
+    getObjectFromGUID,gameCards,cardResourceDefinitions,resourceCardScanBySeat,isManaTokenFigurine,manaTokenColor=
+        oldLookup,oldCards,oldRules,oldScan,oldToken,oldMana
+    combatConfig.captureDefenseMana=oldCapture
+    gStates,trackerPrivate,resourceCardsPanelOpen=oldState,oldTracker,oldPanel
+    print("Flexible Defense live card substitution regressions passed")
+end)()
