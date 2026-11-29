@@ -3626,7 +3626,7 @@ end
 
 -- Do not return Source dice early or circulate other players' skills early.
 -- Round/Turn skills are cleaned once; Coop/Comp remain for actual turn cleanup.
-function zigguratPyramidCleanup(site)
+function zigguratPyramidCleanup(site,onComplete)
 	local playerIndex=gStates.turnNumber
 	local discardZone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
 	if discardZone==nil or getObjectFromGUID(trashCan)==nil then error("Site cleanup destination missing") end
@@ -3645,12 +3645,11 @@ function zigguratPyramidCleanup(site)
 	for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
 	for guid in pairs(site.traps) do guids[guid]=true end
 	site.cleanupDiagnostics={}
-	local function cardDiagnostic(guid,obj,disposition,reason)
-		local data={guid=guid,disposition=disposition,reason=reason,
+	local function cardDiagnostic(guid,name,disposition,reason)
+		local data={guid=guid,name=name,disposition=disposition,reason=reason,
 			inZoneAtCommit=(site.committedZoneObjects or {})[guid]==true,
 			inZoneAtCleanup=zoneObjects[guid]==true,
 			inCommittedScan=(site.committedObjects or {})[guid]==true}
-		if obj~=nil and obj.getName~=nil then data.name=obj.getName() end
 		site.cleanupDiagnostics[#site.cleanupDiagnostics+1]=data
 		if type(log)=="function" then
 			log("Site cleanup floor "..tostring(site.floor)..": "..guid
@@ -3664,7 +3663,12 @@ function zigguratPyramidCleanup(site)
 	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
 	local forfeited=gStates.turnForfeited
 	site.cleanupPending={}
-	for guid in pairs(guids) do
+	site.cleanupExpectedDiscards={}
+	local queue={}
+	for guid in pairs(guids) do queue[#queue+1]=guid end
+	-- As with ordinary End Turn, re-acquire each object by GUID and allow
+	-- TTS three frames between transfers (including loose Card -> Deck).
+	local function process(guid)
 		local obj=getObjectFromGUID(guid)
 		if obj~=nil then
 			local notes=obj.getGMNotes()
@@ -3697,18 +3701,18 @@ function zigguratPyramidCleanup(site)
 			elseif obj.type=="Card" then
 				local data=gameCards[guid]
 				if alreadyDiscarded[guid] then
-					cardDiagnostic(guid,obj,"skipped","alreadyDiscarded")
+					cardDiagnostic(guid,obj.getName~=nil and obj.getName() or nil,"skipped","alreadyDiscarded")
 				elseif zigguratPyramidSourceSpent(guid) then
-					cardDiagnostic(guid,obj,"skipped","alreadySpent")
+					cardDiagnostic(guid,obj.getName~=nil and obj.getName() or nil,"skipped","alreadySpent")
 				elseif data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
 					local disposition,reason
 					local cardName=obj.getName~=nil and obj.getName() or nil
 					cardDestination,disposition,reason=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination,true)
 					-- The Card reference may already have merged into a Deck.
-					cardDiagnostic(guid,nil,disposition,reason)
-					site.cleanupDiagnostics[#site.cleanupDiagnostics].name=cardName
+					cardDiagnostic(guid,cardName,disposition,reason)
 					if disposition=="removed" then
 						site.cleanupPending[guid]=true
+						if reason=="discard" then site.cleanupExpectedDiscards[guid]=true end
 					else
 						-- No stale scripting-zone result may mark a discarded
 						-- deed permanently spent if legitimately recovered later.
@@ -3725,6 +3729,7 @@ function zigguratPyramidCleanup(site)
 			end
 		end
 	end
+	local function finish()
 	for guid in pairs(site.committedMana or {}) do
 		site.spent[guid]=true
 		local mana=getObjectFromGUID(guid)
@@ -3738,6 +3743,24 @@ function zigguratPyramidCleanup(site)
 	resourceCardsResetZigguratEncounter(site.seat)
 	gStates.monsterOffsetX=0
 	gStates.monsterOffsetZ=0
+	end
+	local index=0
+	local function step()
+		if zigguratPyramidState()~=site or site.phase~="transition" then
+			onComplete(false,"Site state changed during cleanup")
+			return
+		end
+		index=index+1
+		if index>#queue then
+			local ok,problem=pcall(finish)
+			onComplete(ok,problem)
+			return
+		end
+		local ok,problem=pcall(process,queue[index])
+		if not ok then onComplete(false,problem) return end
+		safeWaitFrames("Combat",step,3)
+	end
+	safeWaitFrames("Combat",step,3)
 end
 
 function zigguratPyramidInteract(player,mouseButton,id)
@@ -3769,7 +3792,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		end
 		site.phase="transition"
 		zigguratPyramidRefresh()
-		local ok,problem=pcall(zigguratPyramidCleanup,site)
+		local function afterCleanup(ok,problem)
 		if not ok then
 			rewindTransactionFinish(owner)
 			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
@@ -3787,6 +3810,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		local function deploy()
 			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
 			site.cleanupPending=nil
+			site.cleanupExpectedDiscards=nil
 			site.deploying=true
 			site.deployed={}
 			if climb then
@@ -3834,12 +3858,35 @@ function zigguratPyramidInteract(player,mouseButton,id)
 					local obj=getObjectFromGUID(guid)
 					if obj~=nil and (present[guid] or obj.isSmoothMoving()) then return false end
 				end
+				-- Leaving the play zone is not proof of a successful discard.
+				-- Verify the GUID actually arrived in a loose card or deck.
+				local expected=site.cleanupExpectedDiscards or {}
+				if next(expected)~=nil then
+					local zone=getObjectFromGUID(deedDeckDiscardZones[site.seat])
+					if zone==nil then return false end
+					local found={}
+					for _,obj in ipairs(zone.getObjects()) do
+						if obj.type=="Card" then found[obj.guid]=true
+						elseif obj.type=="Deck" then
+							for _,entry in ipairs(obj.getObjects()) do found[entry.guid]=true end
+						end
+					end
+					for guid in pairs(expected) do if not found[guid] then return false end end
+				end
 				return true
 			end,8,function()
 				rewindTransactionFinish(owner)
-				safeBroadcastToColor("Site cleanup did not settle. Use TTS Rewind to recover.",player.color,warningColor)
+				safeBroadcastToColor("Site cleanup did not settle or a card failed to reach discard. Use TTS Rewind to recover.",player.color,warningColor)
+				if type(log)=="function" then
+					for guid in pairs(site.cleanupExpectedDiscards or {}) do
+						log("Site cleanup verification: expected discard GUID "..guid)
+					end
+				end
 			end)
 		end,2)
+		end
+		local ok,problem=pcall(zigguratPyramidCleanup,site,afterCleanup)
+		if not ok then afterCleanup(false,problem) end
 	end,owner)
 end
 

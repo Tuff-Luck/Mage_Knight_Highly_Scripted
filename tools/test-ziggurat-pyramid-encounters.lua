@@ -83,11 +83,12 @@ eq(env.zigguratPyramidSourceSpent("skill"),true,"Replacement skill GUID cannot b
 -- The transition coordinator must reset the board before each draw. The
 -- cleanup's actual object disposal is covered below separately.
 local realCleanup=env.zigguratPyramidCleanup
-env.zigguratPyramidCleanup=function(s)
+env.zigguratPyramidCleanup=function(s,onComplete)
     cleanupCalls=cleanupCalls+1
     eq(s.phase,"transition","Cleanup is guarded against re-entry")
     objects={}
     env.gStates.monsterOffsetX=0 env.gStates.monsterOffsetZ=0
+    onComplete(true)
 end
 env.drawMonster=function(pile,player,id,faction)
     eq(player,hero,"Deployment remains on the current Hero mat")
@@ -188,7 +189,27 @@ env.cleanupPlayedCardAtEndTurn=function(obj,_,destination,intermediate)
     return destination,"removed"
 end
 env.resourceCardsResetZigguratEncounter=function() reset=reset+1 end
-realCleanup(site)
+-- Simulate an asynchronous TTS transfer: each card disposal must have
+-- its own frame window, rather than repeatedly merging into the same
+-- newly created deck in a single engine frame.
+local frame,previousTransfer=0,-3
+local callbacks={}
+env.safeWaitFrames=function(_,fn,count) callbacks[#callbacks+1]={fn=fn,count=count} end
+local originalDiscard=env.cleanupPlayedCardAtEndTurn
+env.cleanupPlayedCardAtEndTurn=function(...)
+    assert(frame-previousTransfer>=3,"Consecutive card transfers require at least three frames")
+    previousTransfer=frame
+    return originalDiscard(...)
+end
+local completed=false
+realCleanup(site,function(ok,problem) assert(ok,tostring(problem));completed=true end)
+eq(completed,false,"Cleanup completion must wait for asynchronous transfers")
+while #callbacks>0 do
+    local nextCallback=table.remove(callbacks,1)
+    frame=frame+nextCallback.count
+    nextCallback.fn()
+end
+eq(completed,true,"Cleanup completes after the last transfer")
 eq(removed.trap,true,"Trap removed")
 eq(env.gStates.monsterPerks.trap,nil,"Trap perk cleared")
 eq(removed.ordinary,true,"Normal card discarded")
