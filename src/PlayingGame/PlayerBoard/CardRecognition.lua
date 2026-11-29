@@ -1134,10 +1134,10 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
     local side=record.powered and rule.powered or not record.powered and rule.normal
     local choices=record.powered and rule.poweredChoices or not record.powered and rule.normalChoices
     if choices then
-        for _,choice in ipairs(choices) do if sameResources(choice) then return true end end
+        for _,choice in ipairs(choices) do if sameResources(choice) then return true,discardGUID end end
         return false
     end
-    return sameResources(side)
+    return sameResources(side),discardGUID
 end
 
 local function combatPhaseLockSources(lock,live)
@@ -2684,23 +2684,23 @@ combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
         or scan.preventUnitDamage or scan.heroPsychicBlock
         or scan.ignoreSiteFortifications or next(scan.attackTransforms or {})~=nil then return nil end
     local mana=combatConfig.captureDefenseMana(lock.seat)
-    local keys,objects={},{}
+    local keys,objects,discardOwners={},{},{}
     for _,source in ipairs(lock.sources or {}) do
         if source.conditionalFireAttack~=nil or source.conditionalCounterattack~=nil
             or source.excessBlockArmour or source.flameWave or source.explosiveBolt
             or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil end
         if lock.defenseSourceKeys[source.key] then
-            if not combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock) then
-                return nil
-            end
+            local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock)
+            if not eligible then return nil end
+            if discardGUID~=nil then discardOwners[discardGUID]=source.guid end
             keys[source.key]=true
             objects[source.guid]=true
         end
     end
     if next(keys)==nil then return nil end
-    for _,record in pairs(scan.cards or {}) do
+    for owner,record in pairs(scan.cards or {}) do
         for _,guid in pairs(record.links or {}) do
-            if objects[guid] then return nil end
+            if objects[guid] and discardOwners[owner]~=guid then return nil end
         end
     end
     for guid,owner in pairs(scan.defenseManaPayments or {}) do
