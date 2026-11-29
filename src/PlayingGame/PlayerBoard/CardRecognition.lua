@@ -1607,7 +1607,8 @@ function resourceCardsCombatTargetAcceptsSource(sourceKey,targetGUID,knownSource
         and not (lock.sourceKeys or {})[sourceKey] then
         local candidates=knownSource~=nil and {knownSource} or combatAssignmentSources(seat)
         for _,source in ipairs(candidates) do
-            if source.key==sourceKey and (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)>0 then
+            if source.key==sourceKey and (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)>0
+                and (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)==0 then
                 local scan=resourceCardScanBySeat[seat]
                 if not source.flexibleDefense and (not combatConfig.directDefenseSource(source,scan,
                     lock.defenseAvailableCards,lock.flexibleDefense.mana,lock)
