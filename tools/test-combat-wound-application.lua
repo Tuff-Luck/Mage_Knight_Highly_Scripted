@@ -772,7 +772,7 @@ eq(attrs["CombatDamageConfirm:height"],"280","normal damage dialog fits the chec
 eq(attrs["CombatDamageConfirmDontShowAgain:isOn"],"false","checkbox starts unchecked")
 eq(attrs["CombatDamageConfirmSummary:preferredHeight"],"154","compact summary height")
 local damageText=attrs["CombatDamageConfirmSummary:text"]
-assert(damageText:find("Calculator will be locked in to attack adjustments only. Use TTS Rewind to undo.",1,true)
+assert(damageText:find("Damage and Ranged/Siege are locked. Eligible defense can be adjusted. Use TTS Rewind to undo.",1,true)
     and damageText:find("Confirm your Ranged/Siege and Block decisions",1,true)
     and damageText:find("Hero Wounds to hand: 2",1,true)
     and damageText:find("Poison Wounds to discard: 0",1,true),
@@ -1329,7 +1329,7 @@ end)()
     local oldLookup,oldCards,oldRules,oldScan,oldToken,oldMana=
         getObjectFromGUID,gameCards,cardResourceDefinitions,resourceCardScanBySeat,isManaTokenFigurine,manaTokenColor
     local oldCapture=combatConfig.captureDefenseMana
-    local oldState,oldTracker,oldPanel=gStates,trackerPrivate,resourceCardsPanelOpen
+    local oldState,oldTracker,oldPanel,oldTurnOrder=gStates,trackerPrivate,resourceCardsPanelOpen,turnOrder
     local objects={}
     local function deed(guid,angle)
         objects[guid]={guid=guid,type="Card",getRotation=function() return {0,angle,0} end}
@@ -1398,8 +1398,8 @@ end)()
     live=lockSources(lock,{powered,wound})
     eq(#live,2,"Received Wound still contributes in Attack")
     eq(live[2].attack,2,"Wound-powered Attack survives replacement")
-    local late=numeric("late","block",4)
-    records.late={complete=true,resources={block=4},links={}}
+    local late=numeric("late","block",2)
+    records.late={complete=true,resources={block=2},links={}}
     gameCards.late.resourceKey="battle"
     eq(#lockSources(lock,{late}),0,"Newly drawn card cannot Block retroactively")
     objects.die.getRotationValue=function() return "Blue Mana" end
@@ -1411,6 +1411,12 @@ end)()
     records.battle.links={"newWound"}
     eq(#lockSources(lock,{powered}),0,"Damage-phase link cannot boost an earlier defense")
     records.battle.links={}
+    records.other={links={"battle"}}
+    eq(#lockSources(lock,{powered}),0,"Defense card cannot be consumed by another linked effect")
+    records.other=nil
+    lock.rangeObjectKeys.battle=true
+    eq(#lockSources(lock,{powered}),0,"Physical card already spent in Range cannot also Block")
+    lock.rangeObjectKeys.battle=nil
     records.special={complete=true,resources={block=2},links={}}
     eq(#lockSources(lock,{numeric("special","block",2)}),0,"Special linked card remains strict")
     records.march={complete=true,resources={move=2},links={}}
@@ -1420,6 +1426,7 @@ end)()
     eq(combatConfig.buildFlexibleDefensePlan(lock,{previewUnitAssignments=1}),nil,"Unit damage remains strict")
     local ledger={seat=1,phaseLock=lock,applied={},preview={},hasPreview=false}
     gStates={turnNumber=1,combatWoundApplication=ledger}
+    turnOrder={[1]={seatPos=1}}
     trackerPrivate={pendingSeatRender={},pendingSeatSettles={}}
     resourceCardsPanelOpen=function() return true end
     combatConfig.flexibleDefenseCheckedLock=nil
@@ -1436,6 +1443,6 @@ end)()
     getObjectFromGUID,gameCards,cardResourceDefinitions,resourceCardScanBySeat,isManaTokenFigurine,manaTokenColor=
         oldLookup,oldCards,oldRules,oldScan,oldToken,oldMana
     combatConfig.captureDefenseMana=oldCapture
-    gStates,trackerPrivate,resourceCardsPanelOpen=oldState,oldTracker,oldPanel
+    gStates,trackerPrivate,resourceCardsPanelOpen,turnOrder=oldState,oldTracker,oldPanel,oldTurnOrder
     print("Flexible Defense live card substitution regressions passed")
 end)()
