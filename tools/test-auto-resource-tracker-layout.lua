@@ -360,6 +360,40 @@ influence=0
 callback.render()
 size(93,58,"Clearing Influence removes its modifiers")
 
+-- The same full-row target increments on left click and decrements on right.
+local originalEffectiveValue=env.resourceCardsEffectiveValue
+local originalEffectiveMove=env.resourceCardsEffectiveMove
+local sourceChanges=0
+env.resourceCardsSourceChanged=function() sourceChanges=sourceChanges+1 end
+env.resourceCardsEffectiveValue=function(category,field)
+    return 4+env.gStates.resourceTracker[category][field]
+end
+env.resourceCardsEffectiveMove=function() return 4+env.gStates.resourceTracker.move.move end
+local refreshCount=#mapRefreshes
+for _,spec in ipairs({{"Movem","move","move"},{"Influ","influence","generated"},{"Heali","healing","healing"}}) do
+    local id=spec[1].."AmountPlainAdjust"
+    local pool=env.gStates.resourceTracker[spec[2]]
+    local field=spec[3]
+    callback.click({color="Blue"},"-1",id)
+    eq(pool[field],1,id.." left click increases")
+    callback.click({color="Blue"},"-2",id)
+    eq(pool[field],0,id.." right click decreases")
+    callback.click({color="Blue"},"-3",id)
+    eq(pool[field],0,id.." ignores middle click")
+    UI.setAttribute("ResourceTrackerDetail","active","false")
+    callback.click({color="Blue"},"-2",id)
+    eq(pool[field],0,id.." ignores clicks when closed")
+    UI.setAttribute("ResourceTrackerDetail","active","true")
+end
+eq(#mapRefreshes,refreshCount+2,"Both Move clicks update the map")
+eq(sourceChanges,2,"Both Influence clicks reprice reservations")
+-- Right click on a separate button must not become an increment.
+callback.click({color="Blue"},"-2","MovemAmountPlainAdd")
+eq(env.gStates.resourceTracker.move.move,0,"Add remains left-click only")
+env.resourceCardsEffectiveValue=originalEffectiveValue
+env.resourceCardsEffectiveMove=originalEffectiveMove
+callback.render()
+
 local trackerWidth=tonumber(xml:match('id="ResourceTracker"[^>]-width="(%d+)"'))
 local trackerX=tonumber(xml:match('id="ResourceTracker"[^>]-offsetXY="(%d+)'))
 local combatX=tonumber(combatXml:match('id="CombatEnemyPanel"[^>]-offsetXY="(%d+)'))
@@ -371,15 +405,13 @@ assert(cardSource:find('function resourceCardsPanelReady()',1,true)
     and cardSource:find('UI.getAttribute("ResourceTrackerDetail","active")=="true"',1,true),
     "Tracker scanning readiness must still follow the expanded state")
 for _,prefix in ipairs({"MovemAmountPlain","InfluAmountPlain","HealiAmountPlain"}) do
-    assert(xml:find('id="'..prefix..'Down" rectAlignment="MiddleLeft" width="112"',1,true),
-        prefix.." must have a broad left-side reduce target")
-    assert(xml:find('id="'..prefix..'Up" rectAlignment="MiddleRight" width="113"',1,true),
-        prefix.." must have a broad right-side increase target")
+    assert(xml:find('id="'..prefix..'Adjust" rectAlignment="MiddleCenter" width="225" height="34" onClick="resourceTracker"',1,true),
+        prefix.." must have one full-row adjustment target")
     assert(xml:find('id="'..prefix..'Add" active="false"',1,true),
         prefix.." must be restorable when its zero row disappears")
     for _,direction in ipairs({"Down","Up"}) do
-        assert(xml:find('id="'..prefix..direction..'"',1,true),
-            prefix.." must retain "..direction.." click area")
+        assert(not xml:find('id="'..prefix..direction..'"',1,true),
+            prefix.." must not retain a split "..direction.." click area")
     end
 end
 for _,prefix in ipairs({"Movem","Siege","Range","Block","Attac","Influ","Heali"}) do
@@ -387,10 +419,8 @@ for _,prefix in ipairs({"Movem","Siege","Range","Block","Attac","Influ","Heali"}
         prefix.." headline must be 18pt with normal weight")
 end
 for _,prefix in ipairs({"MovemAmountPlain","InfluAmountPlain","HealiAmountPlain"}) do
-    for _,direction in ipairs({"Down","Up"}) do
-        assert(xml:find('id="'..prefix..direction..'"[^>]*colors="#FFFFFF00|#FFFFFF00|#FFFFFF00|#FFFFFF00"'),
-            prefix.." "..direction.." must stay transparent on hover")
-    end
+    assert(xml:find('id="'..prefix..'Adjust"[^>]*colors="#FFFFFF00|#FFFFFF00|#FFFFFF00|#FFFFFF00"'),
+        prefix.." adjustment must stay transparent on hover")
 end
 assert(not xml:find('tooltip="[Ii]ncrease [MHI]',1,false)
     and not xml:find('tooltip="Decrease ',1,true),

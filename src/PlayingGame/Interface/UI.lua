@@ -2306,6 +2306,12 @@ local MOVE_COST_FIELDS={	["Plain"]={"plains", "{en}Plains : {it}Pianure : {ru}Р
 
 function resourceTracker(player, mouseButton, id)
     if not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
+    -- Full-row adjustment targets share the existing +/- paths and their guards.
+    if id=="MovemAmountPlainAdjust" or id=="InfluAmountPlainAdjust" or id=="HealiAmountPlainAdjust" then
+        if mouseButton~="-1" and mouseButton~="-2" then return end
+        id=id:sub(1,16)..(mouseButton=="-2" and "Down" or "Up")
+        mouseButton="-1"
+    end
     local cycleRow=type(id)=="string" and id:match("^CombatEnemyAttackCycle(%d+)$") or nil
     if cycleRow~=nil and (mouseButton=="-1" or mouseButton=="-2") then
         resourceCardsCombatCycleAttack(tonumber(cycleRow),mouseButton=="-2")
