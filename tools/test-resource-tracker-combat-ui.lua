@@ -144,6 +144,16 @@ run("resource-tracker-combat-presentation",function()
     eq(panel.woundSummary(2,0,true,0,0,false,effects),40,"Knockout increases summary height")
     eq(ui.CombatKnockoutWarning.active,"true","Knockout warning visible")
     eq(ui.CombatApplyWounds.interactable,"false","Applied wounds cannot be reapplied")
+
+    effects.defenseInvalid=true
+    eq(panel.woundSummary(2,0,false,0,0,false,effects),22,"Invalid defense remains visible")
+    eq(ui.CombatTotalDamage.text,"Restore committed defense","Invalid defense warns clearly")
+    eq(ui.CombatApplyWounds.interactable,"false","Invalid defense cannot apply more Wounds")
+    eq(ui.CombatApplyWounds.color,"rgb(0.58,0.20,0.18)","Invalid defense shown in red")
+    effects.defenseInvalid=false
+    panel.woundSummary(2,0,false,0,0,false,effects)
+    eq(ui.CombatTotalDamage.text,"Draw: 2 Wounds","Valid defense clears warning")
+
     effects.destroyCount=1
     eq(panel.woundSummary(0,0,false,0,0,false,effects),22,"Unit destruction displayed without Hero wounds")
     eq(ui.CombatTotalDamage.text,"Apply: Destroy 1 Unit","Singular Unit destruction")
