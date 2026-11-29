@@ -228,7 +228,7 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
         local trapReady=trap and site.phase=="trap" and zigguratPyramidTrapReady()~=nil
         local showTotal=totalHeroWounds>0 or knockout or effects.destroyCount>0 or trap
             or effects.handDiscard or effects.stagedDiscardCount>0
-            or (effects.unitAssignments or 0)>0
+            or (effects.unitAssignments or 0)>0 or effects.defenseInvalid
         combatConfig.combatPanelShowsWounds=showTotal
         combatPanelSetAttribute("CombatTotalRow","active",showTotal and "true" or "false")
         if showTotal then
@@ -248,16 +248,18 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                 elseif not trapReady then text="Leave one Trap face up"
                 elseif totalHeroWounds+totalDiscardWounds==0 then text="Confirm Block / Resolve Trap" end
             end
+            if effects.defenseInvalid then text="Restore committed defense" end
             combatPanelSetAttribute("CombatTotalDamage","text",text)
             combatPanelSetAttribute("CombatTotalDamage","font","Fonts/MKCardText")
             local pending=pendingHand+pendingDiscard>0
                 or effects.handDiscard or effects.destroyCount>0
                 or effects.stagedDiscardCount>0 or effects.unitCommitPending
             combatPanelSetAttribute("CombatApplyWounds","interactable",
-                (trap and trapReady or not trap and (pending or changed))
+                not effects.defenseInvalid and (trap and trapReady or not trap and (pending or changed))
                     and not combatConfig.woundApplying and not combatConfig.woundTransactionPending and "true" or "false")
             combatPanelSetAttribute("CombatApplyWounds","color",
-                pending and "rgb(0.48,0.36,0.20)" or changed and "rgb(0.49,0.30,0.22)"
+                effects.defenseInvalid and "rgb(0.58,0.20,0.18)"
+                or pending and "rgb(0.48,0.36,0.20)" or changed and "rgb(0.49,0.30,0.22)"
                 or "rgb(0.23,0.37,0.24)")
             -- The commit confirmation already explains the consequences.
             -- Clear any tooltip cached from an earlier calculator refresh.
