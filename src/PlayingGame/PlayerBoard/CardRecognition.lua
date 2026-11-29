@@ -1026,6 +1026,83 @@ local function combatPhaseLock(seat)
     return nil
 end
 
+-- First Flexible Defense scope: ordinary, direct Deed resources only.
+-- A printed Block/Move/Influence choice has no hidden earlier-phase side
+-- effects. Linked, converted, repeated and conditional effects stay strict.
+combatConfig.directDefenseSource=function(source,scan,availableCards,availableMana)
+    if source==nil or source.kind~="card" or source.key~=source.guid
+        or not (availableCards or {})[source.guid] or source.damagePhaseWound
+        or (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)>0
+        or (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)<=0
+        or source.convertedResource~=nil or source.retiredUnit
+        or source.excessBlockArmour or source.conditionalFireAttack~=nil
+        or source.conditionalCounterattack~=nil or source.shieldWallBonus~=nil
+        or source.swiftDouble or source.repeatBlocks~=nil then return false end
+    local record=scan~=nil and scan.cards~=nil and scan.cards[source.guid] or nil
+    local data=gameCards~=nil and gameCards[source.guid] or nil
+    if record==nil or record.complete~=true or data==nil
+        or data.cardType=="Artifact" or data.cardType=="Spell"
+        or record.compositeAction or record.linkedSkill~=nil
+        or record.repeatLink~=nil or record.combatConversion~=nil
+        or record.shapeshiftField~=nil or record.copiedBasicField~=nil
+        or record.enemyGUID~=nil or next(record.enemyEffectTargetKeys or {})~=nil
+        or record.fameRep~=nil or record.defeatFameRep~=nil then return false end
+    local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
+    local object=getObjectFromGUID(source.guid)
+    if object==nil or object.is_face_down or object.getRotation==nil then return false end
+    local payments=scan.defenseManaPayments or {}
+    local paid=false
+    for manaGUID,owner in pairs(payments) do
+        if owner==source.guid then
+            local mana=getObjectFromGUID(manaGUID)
+            local color=mana~=nil and physical.manaColor(mana) or nil
+            if color==nil or (availableMana or {})[manaGUID]~=color then return false end
+            paid=true
+        end
+    end
+    for _,guid in pairs(record.links or {}) do
+        if payments[guid]~=source.guid then return false end
+    end
+    local function sameResources(printed)
+        if type(printed)~="table" then return false end
+        local count=0
+        for field,value in pairs(record.resources or {}) do
+            if type(value)=="number" and value~=0 then
+                if type(field)~="string" or (field~="move" and field~="influence"
+                    and field:sub(1,5)~="block") or printed[field]~=value
+                    or (source.resources or {})[field]~=value then return false end
+                count=count+1
+            end
+        end
+        for field,value in pairs(printed) do
+            if type(value)=="number" and value~=0 and (record.resources or {})[field]~=value then
+                return false
+            end
+            if type(value)~="number" and field~="key" and field~="icon" then return false end
+        end
+        return count>0
+    end
+    if physical.cardPosture(object)=="sideways" then
+        if record.powered or paid then return false end
+        return sameResources({block=1}) or sameResources({move=1})
+            or sameResources({influence=1})
+    end
+    if physical.cardPosture(object)~="upright" or (record.powered==true)~=paid then return false end
+    local rule=cardResourceDefinitions~=nil and cardResourceDefinitions[data.resourceKey] or nil
+    if rule==nil then return false end
+    -- Unknown rule attributes may represent costs or irreversible effects.
+    local plain={normal=true,powered=true,normalChoices=true,poweredChoices=true,
+        normalPartial=true,poweredPartial=true,partial=true}
+    for field in pairs(rule) do if not plain[field] then return false end end
+    local side=record.powered and rule.powered or not record.powered and rule.normal
+    local choices=record.powered and rule.poweredChoices or not record.powered and rule.normalChoices
+    if choices then
+        for _,choice in ipairs(choices) do if sameResources(choice) then return true end end
+        return false
+    end
+    return sameResources(side)
+end
+
 local function combatPhaseLockSources(lock,live)
     if lock==nil then return live end
     local results,byKey={},{}
@@ -1095,6 +1172,14 @@ local function combatPhaseLockSources(lock,live)
     end
     for _,source in ipairs(live) do
         if not frozenKeys[source.key] then
+            local flexible=lock.flexibleDefense
+            local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
+            if flexible~=nil and combatConfig.directDefenseSource(source,scan,
+                lock.defenseAvailableCards,flexible.mana) then
+                local current=combatFrozenCopy(source)
+                current.flexibleDefense=true
+                results[#results+1]=current
+            else
             local late=combatFrozenCopy(source) or {}
             -- Only new Attack-phase actions may be introduced after Damage.
             -- Ranged/Siege can fall back as Attack; Block and Move cannot.
@@ -1115,6 +1200,7 @@ local function combatPhaseLockSources(lock,live)
             end
             if late.attack+late.ranged+late.siege>0 then
                 results[#results+1]=late
+            end
             end
         end
     end
@@ -2289,6 +2375,7 @@ function resourceCardsRequestCombatWounds(player)
         if trapGUID==nil or not ledger.hasPreview or preview==nil or #(preview.entries or {})~=1
             or preview.entries[1].guid~=trapGUID then return end
     end
+    if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return end
     local _,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if trapGUID==nil and hand+discard+effects.destroyCount+effects.stagedDiscardCount==0
         and not effects.handDiscard and not effects.unitCommitPending then
@@ -2474,6 +2561,86 @@ combatConfig.captureDefenseAvailability=function(seat,color)
     return available
 end
 
+-- Snapshot the mana that really existed before Damage. A die must retain
+-- its colour, and payments already consumed by nonrecoverable plays cannot
+-- be used to replace Block. No repeated global object scans are needed.
+combatConfig.captureDefenseMana=function(seat)
+    local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
+    local mana={}
+    for _,guid in pairs({play=playerPlayAreas~=nil and playerPlayAreas[seat],
+        crystal=playerCrystalAreas~=nil and playerCrystalAreas[seat],
+        unit=playerUnitAreas~=nil and playerUnitAreas[seat],
+        source=GUID~=nil and GUID.zone~=nil and GUID.zone.mana}) do
+        if type(guid)=="string" then
+            local zone=getObjectFromGUID(guid)
+            if zone~=nil and zone.getObjects~=nil then
+                for _,obj in ipairs(zone.getObjects() or {}) do
+                    local color=physical.manaColor(obj)
+                    if color~=nil then mana[obj.guid]=color end
+                end
+            end
+        end
+    end
+    return mana
+end
+
+combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
+    if type(lock.defenseAvailableCards)~="table" or type(lock.defenseOutcome)~="table"
+        or type(lock.defenseSourceKeys)~="table" or type(lock.rangeSourceKeys)~="table"
+        or ledger.previewKnockout or ledger.handDiscardApplied
+        or (ledger.previewUnitAssignments or 0)>0
+        or #(lock.attackDiscards or {})>0 or next(lock.enemyEffects or {})~=nil then return nil end
+    for _,result in pairs(lock.damageResults or {}) do
+        if result.paralyse or #(result.units or {})>0 then return nil end
+    end
+    for _,entry in ipairs(lock.entries or {}) do
+        if entry.preview or entry.attackOnly or entry.bossType~=nil
+            or entry.data==nil or entry.data.monsters~=nil then return nil end
+    end
+    local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
+    if scan==nil or scan.unitState~=nil or scan.heroFirstWoundIgnored
+        or scan.preventUnitDamage or scan.heroPsychicBlock
+        or scan.ignoreSiteFortifications or next(scan.attackTransforms or {})~=nil then return nil end
+    local mana=combatConfig.captureDefenseMana(lock.seat)
+    local keys,objects={},{}
+    for _,source in ipairs(lock.sources or {}) do
+        if source.conditionalFireAttack~=nil or source.conditionalCounterattack~=nil
+            or source.excessBlockArmour or source.flameWave or source.explosiveBolt
+            or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil end
+        if lock.defenseSourceKeys[source.key] then
+            if not combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana) then
+                return nil
+            end
+            keys[source.key]=true
+            objects[source.guid]=true
+        end
+    end
+    if next(keys)==nil then return nil end
+    for _,record in pairs(scan.cards or {}) do
+        for _,guid in pairs(record.links or {}) do
+            if objects[guid] then return nil end
+        end
+    end
+    for guid,owner in pairs(scan.defenseManaPayments or {}) do
+        if not objects[owner] then mana[guid]=nil end
+    end
+    return {keys=keys,objects=objects,mana=mana}
+end
+
+combatConfig.enableFlexibleDefense=function(lock,plan)
+    if lock==nil or plan==nil or lock.flexibleDefense~=nil then return false end
+    -- Keep the original outcome, spent-range sets and full source snapshot.
+    -- Existing arrow/choice guards read sourceKeys/objectKeys directly.
+    for key in pairs(plan.keys) do
+        lock.sourceKeys[key]=nil
+        if lock.positions~=nil then lock.positions[key]=nil end
+    end
+    for guid in pairs(plan.objects) do lock.objectKeys[guid]=nil end
+    lock.flexibleDefense=plan
+    combatConfig.flexibleDefenseCheckedLock=nil
+    return true
+end
+
 -- Only a confirmed and successfully snapshotted action reaches the physical
 -- wound routine. No custom Undo: Rewind Time restores the entire pre-commit
 -- table, including the attack ledger and Units.
@@ -2532,6 +2699,7 @@ combatConfig.woundConfirmChoice=function(player,id)
         end
         combatConfig.woundTransactionPending=false
         local existingLock=confirmation.ledger.phaseLock
+        local flexiblePlan
         if existingLock==nil then
             local preview=combatConfig.phasePreview
             if preview==nil or preview.seat~=confirmation.seat
@@ -2543,12 +2711,20 @@ combatConfig.woundConfirmChoice=function(player,id)
             local captured,available=pcall(combatConfig.captureDefenseAvailability,
                 confirmation.seat,confirmation.color)
             if captured then confirmation.ledger.phaseLock.defenseAvailableCards=available end
+            if confirmation.trapGUID==nil then
+                local planned,plan=pcall(combatConfig.buildFlexibleDefensePlan,
+                    confirmation.ledger.phaseLock,confirmation.ledger)
+                if planned then flexiblePlan=plan end
+            end
         end
         if confirmation.trapGUID~=nil then zigguratPyramidCaptureCommit() end
         local ok,startedOrError=pcall(resourceCardsApplyCombatWounds,player,
             function(success,_,physicallyTouched)
                 if success and confirmation.trapGUID~=nil then
                     zigguratPyramidTrapResolved(confirmation.trapGUID)
+                end
+                if success and combatConfig.enableFlexibleDefense(confirmation.ledger.phaseLock,flexiblePlan) then
+                    resourceCardsSourceChanged()
                 end
                 if success and confirmation.skipNext then
                     gStates.combatDamageSkipConfirmationByColor=
@@ -2601,6 +2777,7 @@ function resourceCardsApplyCombatWounds(player,onComplete)
     local ledger=current~=nil and combatConfig.woundLedger(current.seatPos) or nil
     local allocations,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if current==nil or ledger==nil then return false end
+    if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return false end
     if hand+discard==0 and not effects.handDiscard
         and effects.destroyCount+effects.stagedDiscardCount==0
         and not effects.unitCommitPending then
@@ -2845,6 +3022,16 @@ function combatWoundsEndTurnReminder(color)
         safeBroadcastToColor("Combat consequences are still being applied. Finish before ending combat.",
             color,warningColor)
         return true
+    end
+    if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then
+        local seat=current.seatPos
+        local pending=trackerPrivate.pendingSeatRender~=nil and trackerPrivate.pendingSeatRender[seat]~=nil
+        local settling=trackerPrivate.pendingSeatSettles~=nil and trackerPrivate.pendingSeatSettles[seat] or nil
+        if not resourceCardsPanelOpen() or pending or next(settling or {})~=nil
+            or combatConfig.flexibleDefenseCheckedLock~=ledger.phaseLock then
+            safeBroadcastToColor("Restore the committed defense and allow the Combat Calculator to update before ending the turn.",color,warningColor)
+            return true
+        end
     end
     local _,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if effects.unitCommitPending then
@@ -3217,8 +3404,20 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local rowBlock=trackerPrivate.earlyCombatPhase.resolve(entries,groups,allocated,emptyTarget,rangedBeforeBlock,trackerPrivate)
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.resolve",earlyProfile) end
     local earlyLock=combatPhaseLock(combatAssignmentActiveSeat())
+    local liveDefense=earlyLock~=nil and earlyLock.flexibleDefense~=nil and rowBlock or nil
     rowBlock=trackerPrivate.earlyCombatPhase.snapshot(
         entries,groups,groupOf,rowBlock,earlyLock,combatConfig.phasePreview)
+    if liveDefense~=nil then
+        local _,candidate=trackerPrivate.damagePreparation.build(entries,groups,liveDefense,{}, {})
+        local valid=trackerPrivate.damagePreparation.defenseOutcomeMatches(earlyLock.defenseOutcome,candidate)
+        -- Identical unblocked inputs alone do not distinguish an attackless
+        -- enemy from a completely blocked one. Retain the exact block status.
+        for index,original in ipairs(rowBlock) do
+            if liveDefense[index]==nil or liveDefense[index].allBlocked~=original.allBlocked then valid=false end
+        end
+        combatConfig.flexibleDefenseCheckedLock=valid and earlyLock or nil
+        if valid then rowBlock=liveDefense end
+    end
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.snapshot",earlyProfile) end
     local blockedEnemies=trackerPrivate.earlyCombatPhase.countBlockedEnemies(entries,groups,rowBlock)
     local blockSeat=combatAssignmentActiveSeat()
@@ -3296,6 +3495,9 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local knockout=totalHeroWounds+otherCombatWounds>=handLimit
     if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
         and zigguratPyramidState().phase~="fight" then knockout=false end
+    if earlyLock~=nil and earlyLock.flexibleDefense~=nil and knockout then
+        combatConfig.flexibleDefenseCheckedLock=nil
+    end
     local paralysisAttackCards=combatConfig.paralysisAttackCards(sources,damageResults,earlyLock,knockout)
     local stagedAttackCards={}
     if earlyLock~=nil and earlyLock.attackDiscards~=nil then
@@ -3518,6 +3720,8 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         knockout,otherCombatWounds,stagedAttackCards)
     local ledger=combatConfig.woundLedger(damageSeat)
     local _,pendingHand,pendingDiscard,changed,effects=combatConfig.woundPending(ledger)
+    effects.defenseInvalid=earlyLock~=nil and earlyLock.flexibleDefense~=nil
+        and combatConfig.flexibleDefenseCheckedLock~=earlyLock
     totalRowHeight=totalRowHeight+trackerPrivate.combatPanelRenderer.woundSummary(
         totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
 
@@ -3530,6 +3734,7 @@ end
 local function combatCalcShutdown()
     combatConfig.scanAwaitingRescan=false
     combatConfig.shutdownClean=true
+    combatConfig.flexibleDefenseCheckedLock=nil
     combatConfig.lastSimpleScanKey=nil
     combatConfig.resultRowCache={}
     combatConfig.slotSelection={}
@@ -6156,6 +6361,7 @@ local function renderSeat(seatPos)
     end
     trackerPrivate.scanPublication.publish({
         seatPos=seatPos, records=records, resourceCardsMoveRole=resourceCardsMoveRole,
+        defenseManaPayments=usedMana,
         combatForgetPhysicalSourceTargets=combatForgetPhysicalSourceTargets,
         showChoiceButtons=showChoiceButtons,objects=objects,
         trackerPrivate=trackerPrivate, combatEnemyInPlay=combatEnemyInPlay, terrainModifiers=terrainModifiers,
