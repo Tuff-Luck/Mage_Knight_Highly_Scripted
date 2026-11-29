@@ -112,6 +112,7 @@ function M.publish(context)
     local fameRepBase={fame=fameTotal,rep=repTotal}
     trackerPrivate.bySeat[seatPos]=current
     resourceCardScanBySeat[seatPos]={cards=records,totals=totals,
+        defenseManaPayments=context.defenseManaPayments,
         moveSplit=moveSplit,enemyPresent=combatEnemyInPlay,
         attackTransforms=attackTransforms,phaseAttackPreview=phaseAttackPreview,
         terrainModifiers=terrainModifiers,movementEffects=movementEffects,
