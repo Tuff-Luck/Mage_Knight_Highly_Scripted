@@ -1124,11 +1124,11 @@ end
 --End-turn card cleanup belongs with deed/card flow rather than Combat. Return the current
 --discard destination because the first loose card becomes the physical discard pile.
 function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermediate)
-	if card==nil or card.type~="Card" or turnOrder[playerIndex]==nil then return cardDestination,"retained" end
+	if card==nil or card.type~="Card" or turnOrder[playerIndex]==nil then return cardDestination,"retained","invalid" end
 	-- Offer previews/loans remain owned by their browser, not the player's
 	-- deed deck. The browser returns them during turn cleanup.
 	if (trainingOfferReservedCard~=nil and trainingOfferReservedCard(card.guid))
-		or (magicTalentReservedCard~=nil and magicTalentReservedCard(card.guid)) then return cardDestination,"retained" end
+		or (magicTalentReservedCard~=nil and magicTalentReservedCard(card.guid)) then return cardDestination,"retained","offerReserved" end
 	local keepInPlay=false
 	-- The decision belongs to the card state/link resolver, not its red X.
 	-- Keep a fallback for independently loaded older Global scripts.
@@ -1175,7 +1175,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 	end
 
 	if isQuestCardObject(card) then keepInPlay=true gStates.turnForfeited=false end
-	if keepInPlay==true and not linkedThrown then return cardDestination,"retained" end
+	if keepInPlay==true and not linkedThrown then return cardDestination,"retained","deferredEffect" end
 
 	gStates.turnForfeited=false
 	local trash=getObjectFromGUID(trashCan)
@@ -1184,7 +1184,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 	-- destination is missing. Leave the card available for manual recovery.
 	if throwReason~=nil and not thrownWound and trash==nil then
 		log("Unable to throw away card "..card.guid..": Trash chest missing.")
-		return cardDestination,"retained"
+		return cardDestination,"retained","missingTrash"
 	end
 	local data=gameCards[card.guid]
 	local playableArtifact=data~=nil and data.cardType=="Artifact" and data.full==nil
@@ -1213,14 +1213,14 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 			trash.putObject(card)
 			deedInventoryForgetCard(guid)
 		end
-		return cardDestination,"removed"
+		return cardDestination,"removed","throwAway"
 	end
 
 	for _, ownedGUID in ipairs(turnOrder[playerIndex].deadDeckInventory or {}) do
 		if card.guid==ownedGUID then
 			-- Time Bending returns cards only at the genuine turn boundary.
 			if intermediate and gStates.timeBending=="Started" and playerIndex==gStates.realTurn then
-				return cardDestination,"retained"
+				return cardDestination,"retained","timeBending"
 			end
 			-- Cards may be temporarily shrunk on the play mat. Remove that scale
 			-- record before setting the fixed discard/hand size so a delayed zone
@@ -1247,10 +1247,10 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 				card.setPosition({cardPos[1],1.9,cardPos[3]})
 				cardDestination=cardDestination.putObject(card)
 			end
-			return cardDestination,"removed"
+			return cardDestination,"removed","discard"
 		end
 	end
-	return cardDestination,"retained"
+	return cardDestination,"retained","notInDeedInventory"
 end
 
 local MEDITATION_BUTTON_SUFFIXES={"meditationTop","meditationBot","tranceTop","tranceBot"}

@@ -194,6 +194,11 @@ eq(env.gStates.monsterPerks.trap,nil,"Trap perk cleared")
 eq(removed.ordinary,true,"Normal card discarded")
 eq(removed.improvisation,true,"Improvisation discarded")
 eq(removed.rage,true,"Tucked Rage discarded despite missing zone membership")
+local diagnostics={}
+for _,entry in ipairs(site.cleanupDiagnostics) do diagnostics[entry.guid]=entry end
+eq(diagnostics.rage.inZoneAtCleanup,false,"Diagnostics distinguish scan-only payment")
+eq(diagnostics.rage.inCommittedScan,true,"Scan-only payment was committed")
+eq(diagnostics.improvisation.inZoneAtCleanup,true,"Diagnostics identify in-zone parent")
 eq(removed.unplayedHandCard,nil,"Unplayed hand card remains untouched")
 eq(site.spent.rage,nil,"Discarded payment is not permanently marked spent")
 eq(site.spent.ordinary,nil,"A legitimately recovered discarded card is not blocked")

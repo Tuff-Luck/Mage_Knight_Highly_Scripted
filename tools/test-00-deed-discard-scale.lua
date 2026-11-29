@@ -69,6 +69,13 @@ pile=env.cleanupPlayedCardAtEndTurn(thirdCard,1,pile)
 assert(pile.scale[1]==1.5 and pile.scale[3]==1.5,"Existing undersized pile restored")
 assert(scaledRecords.third==nil,"New card loses the play-area scale record")
 
+local unowned=card("unowned",0.75)
+local before=pile
+local disposition,reason
+pile,disposition,reason=env.cleanupPlayedCardAtEndTurn(unowned,1,pile,true)
+assert(pile==before and disposition=="retained" and reason=="notInDeedInventory",
+    "Intermediate cleanup must distinguish an unowned card from a deferred effect")
+assert(unowned.position==nil,"Ownership failure must not silently move the card")
 assert(source:find("drawn.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize taken cards")
 assert(source:find("deedDeck.setScale({1.5,1,1.5})",1,true),"Scripted draw must normalize the source deck")
 assert(read("src/PlayingGame/GameFlow/Turn.lua"):find(

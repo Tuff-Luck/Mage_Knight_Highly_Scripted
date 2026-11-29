@@ -168,4 +168,22 @@ assert(linked.pos.y==1.20 and base.pos.y>linked.pos.y
     and linked.rotation.y==0 and linked.pos.x==0.1
     and choices==2 and updates==2,
     "Straight thrown-away cards use the discard restack without changing posture")
+base=makeCard("base",0,1.20,0,0)
+crooked=makeCard("crooked",0,1.27,0,20)
+setup(base,crooked)
+run(crooked)
+env.gStates.zigguratPyramidEncounter={phase="transition"}
+drain()
+assert(base.moves==0 and crooked.moves==0,
+    "An already queued crooked-card watcher stops at the site cleanup boundary")
+run(crooked)
+drain()
+env.playerBoardSendCardUnder(crooked,base)
+assert(base.moves==0 and crooked.moves==0,
+    "Neither new crooked nor linked Under operations start during intermediate cleanup")
+env.gStates.zigguratPyramidEncounter.phase="trap"
+run(crooked)
+drain()
+assert(base.moves==1 and crooked.moves==1,
+    "Restacking resumes normally in the next trap encounter")
 print("Play Area crooked and linked Auto-Under regressions passed")

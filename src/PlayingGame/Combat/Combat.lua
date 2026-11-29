@@ -3602,7 +3602,11 @@ function zigguratPyramidCaptureCommit()
 	local site=zigguratPyramidState()
 	if site==nil or site.phase~="trap" then return end
 	site.committedObjects=site.committedObjects or {}
-	for _,obj in ipairs(playerCombatObjects(site.seat)) do site.committedObjects[obj.guid]=true end
+	site.committedZoneObjects=site.committedZoneObjects or {}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do
+		site.committedObjects[obj.guid]=true
+		site.committedZoneObjects[obj.guid]=true
+	end
 	-- The authoritative calculator scan also includes tucked discard payments
 	-- outside the shallow scripting zone. Freeze those GUIDs before cleanup
 	-- moves their parent card and destroys the physical payment link.
@@ -3634,10 +3638,28 @@ function zigguratPyramidCleanup(site)
 	end
 	resourceCardsMaximalEffectBeforeEndTurn(site.seat)
 	manaClaimRegisterForTurn(playerIndex)
-	local guids={}
-	for _,obj in ipairs(playerCombatObjects(site.seat)) do guids[obj.guid]=true end
+	local guids,zoneObjects={},{}
+	for _,obj in ipairs(playerCombatObjects(site.seat)) do
+		guids[obj.guid]=true zoneObjects[obj.guid]=true
+	end
 	for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
 	for guid in pairs(site.traps) do guids[guid]=true end
+	site.cleanupDiagnostics={}
+	local function cardDiagnostic(guid,obj,disposition,reason)
+		local data={guid=guid,disposition=disposition,reason=reason,
+			inZoneAtCommit=(site.committedZoneObjects or {})[guid]==true,
+			inZoneAtCleanup=zoneObjects[guid]==true,
+			inCommittedScan=(site.committedObjects or {})[guid]==true}
+		if obj~=nil and obj.getName~=nil then data.name=obj.getName() end
+		site.cleanupDiagnostics[#site.cleanupDiagnostics+1]=data
+		if type(log)=="function" then
+			log("Site cleanup floor "..tostring(site.floor)..": "..guid
+				.." "..tostring(data.name or "").." "..tostring(disposition).." ("..tostring(reason)..")"
+				.." zoneAtCommit="..tostring(data.inZoneAtCommit)
+				.." zoneAtCleanup="..tostring(data.inZoneAtCleanup)
+				.." committed="..tostring(data.inCommittedScan))
+		end
+	end
 	site.committedMana=site.committedMana or {}
 	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
 	local forfeited=gStates.turnForfeited
@@ -3672,11 +3694,19 @@ function zigguratPyramidCleanup(site)
 				obj.setRotation({0,180,180})
 				site.cleanupPending[guid]=true
 				bag.putObject(obj)
-			elseif obj.type=="Card" and not alreadyDiscarded[guid] and not zigguratPyramidSourceSpent(guid) then
+			elseif obj.type=="Card" then
 				local data=gameCards[guid]
-				if data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
-					local disposition
-					cardDestination,disposition=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination,true)
+				if alreadyDiscarded[guid] then
+					cardDiagnostic(guid,obj,"skipped","alreadyDiscarded")
+				elseif zigguratPyramidSourceSpent(guid) then
+					cardDiagnostic(guid,obj,"skipped","alreadySpent")
+				elseif data==nil or (data.cardType~="Regular Unit" and data.cardType~="Elite Unit") then
+					local disposition,reason
+					local cardName=obj.getName~=nil and obj.getName() or nil
+					cardDestination,disposition,reason=cleanupPlayedCardAtEndTurn(obj,playerIndex,cardDestination,true)
+					-- The Card reference may already have merged into a Deck.
+					cardDiagnostic(guid,nil,disposition,reason)
+					site.cleanupDiagnostics[#site.cleanupDiagnostics].name=cardName
 					if disposition=="removed" then
 						site.cleanupPending[guid]=true
 					else
@@ -3745,9 +3775,10 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
 			return
 		end
-		site.history[tostring(floor)]={trap=site.selected,resolved=true}
+		site.history[tostring(floor)]={trap=site.selected,resolved=true,cleanup=site.cleanupDiagnostics}
 		site.traps={} site.selected=nil site.previewMana={} site.previewObjects={}
-		site.committedMana={} site.committedObjects={}
+		site.committedMana={} site.committedObjects={} site.committedZoneObjects={}
+		site.cleanupDiagnostics=nil
 		local hero=turnOrder[gStates.turnNumber]
 		local ziggurat=hero.avatarLocation=="ziggurat"
 		local trapBag=ziggurat and monsterPiles.zigguratTrap or monsterPiles.pyramidTrap
