@@ -113,6 +113,32 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
         return rowBlock
     end
 
+    -- Keep physical ownership as well as source keys: a split source can
+    -- belong to a card or Unit whose other effect was already spent in Range.
+    -- Recovering that object would undo the ranged result.
+    local function partitionSpentSources(preview)
+        local rangeObjects,rangeKeys,defenseObjects,defenseKeys={},{},{},{}
+        for _,source in ipairs(preview.sources or {}) do
+            if source.guid~=nil and (preview.spentRange or {})[source.key]==true then
+                rangeObjects[source.guid]=true
+            end
+        end
+        for _,source in ipairs(preview.sources or {}) do
+            if (preview.sourceKeys or {})[source.key]==true and source.guid~=nil then
+                if rangeObjects[source.guid] then
+                    rangeKeys[source.key]=true
+                else
+                    defenseKeys[source.key]=true
+                    defenseObjects[source.guid]=true
+                end
+            end
+        end
+        preview.rangeSourceKeys=rangeKeys
+        preview.rangeObjectKeys=rangeObjects
+        preview.defenseSourceKeys=defenseKeys
+        preview.defenseObjectKeys=defenseObjects
+    end
+
     local function snapshot(entries,groups,groupOf,rowBlock,earlyLock,preview)
         -- Snapshot resolved Ranged/Siege and Block before the Damage phase.
         -- Results, not just UI labels, are retained for later recalculations.
@@ -174,6 +200,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                     for key in pairs(block.spentMoveKeys or {}) do commitEarlySource(key) end
                 end
             end
+            partitionSpentSources(preview)
         end
         return rowBlock
     end
