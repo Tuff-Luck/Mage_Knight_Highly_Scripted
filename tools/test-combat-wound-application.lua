@@ -1370,7 +1370,8 @@ end)()
     combatConfig.captureDefenseMana=function() return {die="Red"} end
     local lock={seat=1,turn=1,sources=sources,sourceKeys=combatFrozenCopy(keys),
         objectKeys=combatFrozenCopy(keys),positions=positions,
-        defenseSourceKeys=keys,rangeSourceKeys={},defenseAvailableCards=available,
+        defenseSourceKeys=keys,defenseObjectKeys=combatFrozenCopy(keys),
+        rangeSourceKeys={},rangeObjectKeys={},defenseAvailableCards=available,
         defenseOutcome={{key="enemy:2",owner="enemy",type="P",damage=6}},
         entries={{guid="enemy",data={}}},damageResults={["enemy:2"]={heroWounds=3}},
         enemyEffects={}}
