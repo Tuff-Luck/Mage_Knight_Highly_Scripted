@@ -1411,6 +1411,23 @@ end)()
     eq(attackTotal,1,"Tempered Steel later Attack remains available")
     scan.unitState=nil
     records.tempered=nil
+    local summonLock=combatFrozenCopy(lock)
+    summonLock.earlyEntries={{guid="guard",data={}},{guid="illusionist",data={monsters={"tan"}},
+        summonDone=true,summoned={{guid="summonedToken"}}}}
+    local summonPlan=combatConfig.buildFlexibleDefensePlan(summonLock,{})
+    assert(summonPlan~=nil,"Resolved Illusionist summon must not disable independent Block")
+    summonLock.earlyEntries[2].summonPending=1
+    local pendingPlan,pendingReason=combatConfig.buildFlexibleDefensePlan(summonLock,{})
+    eq(pendingPlan,nil,"Pending summons remain strictly locked")
+    eq(pendingReason,"unresolved summon","Explain summon restriction")
+    summonLock.earlyEntries[2].summonPending=0
+    summonLock.earlyEntries[2].summonDone=false
+    eq(combatConfig.buildFlexibleDefensePlan(summonLock,{}),nil,"Undrawn summon remains strict")
+    local missing=combatFrozenCopy(lock)
+    missing.defenseAvailableCards=nil
+    local missingPlan,missingReason=combatConfig.buildFlexibleDefensePlan(missing,{})
+    eq(missingPlan,nil,"Missing card provenance remains strict")
+    eq(missingReason,"pre-Damage hand/play snapshot unavailable","Explain snapshot restriction")
     local plan=combatConfig.buildFlexibleDefensePlan(lock,{})
     assert(plan~=nil,"Plain sideways defense should be eligible")
     eq(combatConfig.enableFlexibleDefense(lock,plan),true,"Enable only after successful commitment")
