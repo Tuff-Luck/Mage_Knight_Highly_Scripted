@@ -416,28 +416,6 @@ function safeDirectCallback(functionName, callback, first, second)
 	return result
 end
 
--- Temporary test hook: type !testerror in chat as an admin.
--- Reports the captured traceback, then rethrows the same error so TTS also shows the player-facing error.
-function testAutomaticLuaError()
-	local rawError=nil
-	local ok, err=xpcall(function()
-		error("Intentional automatic Lua error reporting test", 0)
-	end, function(e)
-		rawError=tostring(e)
-		if debug and debug.traceback then return debug.traceback(rawError, 2) end
-		return rawError
-	end)
-	if ok==true then return end
-	automaticLuaErrorSignatures={}
-	reportAutomaticLuaError("TEST - automatic Lua error reporting", err, "Intentional test error triggered with !testerror")
-	error(rawError or "Intentional automatic Lua error reporting test", 0)
-end
-
-function testAutomaticLuaAsyncError()
-	automaticLuaErrorSignatures={}
-	safeWaitFrames("TEST async",function() error("Intentional asynchronous automatic Lua error reporting test",0) end,1)
-end
-
 automaticLuaZoneContext=function(zone, obj)
 	-- GUID and type property reads can themselves throw for expired TTS userdata.
 	-- Capture each field independently so even a half-destroyed object is reportable.

@@ -3627,6 +3627,22 @@ function zigguratPyramidTrapResolved(guid)
 	zigguratPyramidRefresh()
 end
 
+-- Keep the current transfer evidence until discard settlement succeeds. Only
+-- emit it on a failed transition; normal cleanup should not spam player chat.
+local function zigguratPyramidLogCleanupFailure(site)
+	if type(print)~="function" then return end
+	for _,data in ipairs(site.cleanupDiagnostics or {}) do
+		print("Site cleanup floor "..tostring(site.floor)..": "..tostring(data.guid)
+			.." "..tostring(data.name or "").." "..tostring(data.disposition).." ("..tostring(data.reason)..")"
+			.." zoneAtCommit="..tostring(data.inZoneAtCommit)
+			.." zoneAtCleanup="..tostring(data.inZoneAtCleanup)
+			.." committed="..tostring(data.inCommittedScan))
+	end
+	for guid in pairs(site.cleanupExpectedDiscards or {}) do
+		print("Site cleanup verification: expected discard GUID "..guid)
+	end
+end
+
 -- Do not return Source dice early or circulate other players' skills early.
 -- Round/Turn skills are cleaned once; Coop/Comp remain for actual turn cleanup.
 function zigguratPyramidCleanup(site,onComplete)
@@ -3648,13 +3664,6 @@ function zigguratPyramidCleanup(site,onComplete)
 			inZoneAtCleanup=zoneObjects[guid]==true,
 			inCommittedScan=(site.committedObjects or {})[guid]==true}
 		site.cleanupDiagnostics[#site.cleanupDiagnostics+1]=data
-		if type(print)=="function" then
-			print("Site cleanup floor "..tostring(site.floor)..": "..guid
-				.." "..tostring(data.name or "").." "..tostring(disposition).." ("..tostring(reason)..")"
-				.." zoneAtCommit="..tostring(data.inZoneAtCommit)
-				.." zoneAtCleanup="..tostring(data.inZoneAtCleanup)
-				.." committed="..tostring(data.inCommittedScan))
-		end
 	end
 	site.committedMana=site.committedMana or {}
 	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
@@ -3771,12 +3780,12 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			zigguratPyramidRefresh()
 			rewindTransactionFinish(owner)
 			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
+			zigguratPyramidLogCleanupFailure(site)
 			return
 		end
-		site.history[tostring(floor)]={trap=site.selected,resolved=true,cleanup=site.cleanupDiagnostics}
+		site.history[tostring(floor)]={trap=site.selected,resolved=true}
 		site.traps={} site.selected=nil site.previewMana={} site.previewObjects={}
 		site.committedMana={} site.committedObjects={} site.committedZoneObjects={}
-		site.cleanupDiagnostics=nil
 		local hero=turnOrder[gStates.turnNumber]
 		local ziggurat=hero.avatarLocation=="ziggurat"
 		local trapBag=ziggurat and monsterPiles.zigguratTrap or monsterPiles.pyramidTrap
@@ -3787,6 +3796,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
 			site.cleanupPending=nil
 			site.cleanupExpectedDiscards=nil
+			site.cleanupDiagnostics=nil
 			site.deploying=true
 			site.deployed={}
 			if climb then
@@ -3835,11 +3845,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 				site.cleanupFailed=true
 				zigguratPyramidRefresh()
 				safeBroadcastToColor("Site cleanup did not settle or a card failed to reach discard. Use TTS Rewind to recover.",player.color,warningColor)
-				if type(print)=="function" then
-					for guid in pairs(site.cleanupExpectedDiscards or {}) do
-						print("Site cleanup verification: expected discard GUID "..guid)
-					end
-				end
+				zigguratPyramidLogCleanupFailure(site)
 			end)
 		end,2)
 		end

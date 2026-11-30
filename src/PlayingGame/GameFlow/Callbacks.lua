@@ -264,7 +264,5 @@ function onChat(message, player)
             if traceAction=="" then traceAction="status" end
             if resourceCardsTraceCommand(traceAction,player.color) then return false end
         end
-		if message=="!testerror" then testAutomaticLuaError() return false end
-		if message=="!testasyncerror" then testAutomaticLuaAsyncError() return false end
 	end
 end

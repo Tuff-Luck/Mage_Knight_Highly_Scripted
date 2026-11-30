@@ -18,9 +18,11 @@ local combat=read("src/PlayingGame/Combat/Combat.lua")
 local recognition=read("src/PlayingGame/PlayerBoard/CardRecognition.lua")
 local objects,attributes,draws={},{},{}
 local cleanupCalls,rewindStarts,rewindFinishes=0,0,0
+local diagnosticMessages={}
 local hero={seatPos=1,avatarLocation="ziggurat"}
 local site={seat=1,turn=1,floor=1,phase="trap",claimed={},traps={},spent={},cleanedSkills={},history={}}
 local env={
+    print=function(message) diagnosticMessages[#diagnosticMessages+1]=message end,
     gStates={turnNumber=1,zigguratPyramidEncounter=site,monsterPerks={},monsterOffsetX=5,monsterOffsetZ=5},
     turnOrder={hero},
     getObjectFromGUID=function(guid) return objects[guid] end,
@@ -89,6 +91,7 @@ env.zigguratPyramidCleanup=function(s,onComplete)
     eq(s.phase,"transition","Cleanup is guarded against re-entry")
     objects={}
     env.gStates.monsterOffsetX=0 env.gStates.monsterOffsetZ=0
+    s.cleanupDiagnostics={{guid="successful",disposition="removed",reason="discard"}}
     onComplete(true)
 end
 env.drawMonster=function(pile,player,id,faction)
@@ -105,6 +108,8 @@ eq(cleanupCalls,1,"First intermediate cleanup")
 eq(site.floor,2,"Ascend to floor two")
 eq(#draws,2,"Two floor-two traps")
 eq(site.history["1"].trap,"a","Previous trap archived")
+eq(site.history["1"].cleanup,nil,"Completed transfer diagnostics are not saved in floor history")
+eq(site.cleanupDiagnostics,nil,"Settled cleanup releases temporary diagnostics")
 eq(next(site.previewObjects),nil,"No previous-floor scan candidates leak into next encounter")
 local selected=nil
 for guid,obj in pairs(objects) do
@@ -222,6 +227,7 @@ for _,entry in ipairs(site.cleanupDiagnostics) do diagnostics[entry.guid]=entry 
 eq(diagnostics.rage.inZoneAtCleanup,false,"Diagnostics distinguish scan-only payment")
 eq(diagnostics.rage.inCommittedScan,true,"Scan-only payment was committed")
 eq(diagnostics.improvisation.inZoneAtCleanup,true,"Diagnostics identify in-zone parent")
+eq(#diagnosticMessages,0,"Successful cleanup emits no per-card diagnostic messages")
 eq(removed.unplayedHandCard,nil,"Unplayed hand card remains untouched")
 eq(site.spent.rage,nil,"Discarded payment is not permanently marked spent")
 eq(site.spent.ordinary,nil,"A legitimately recovered discarded card is not blocked")
@@ -328,4 +334,30 @@ eq(snapshot.previewObjects.rage,true,"Actual scan exports tilted payment")
 eq(snapshot.previewObjects.improvisation,true,"Actual scan exports played parent")
 eq(snapshot.previewObjects.inventory,nil,"Unplayed inventory excluded")
 eq(snapshot.previewMana.redDie,true,"Spent die remains recorded")
+-- A settlement timeout must retain and emit the evidence, without archiving
+-- the diagnostic payload on every successful floor.
+site.phase="resolved" site.floor=1 site.selected="timeoutTrap"
+site.committedObjects={} site.traps={} site.claimed={} site.cleanupFailed=nil
+objects={}
+local notices={}
+env.safeBroadcastToColor=function(message,color,tint) notices[#notices+1]=message end
+env.safeWaitFrames=function(scope,fn,frames) fn() end
+env.safeWaitCondition=function(scope,fn,predicate,timeout,onTimeout)
+    assert(not predicate(),"Mock discard settlement should remain incomplete")
+    onTimeout()
+end
+env.playAreaCleanup.settled=function(seat,pending,expected) return false end
+env.zigguratPyramidCleanup=function(s,onComplete)
+    s.cleanupDiagnostics={{guid="stuckCard",name="Rage",disposition="removed",reason="discard",
+        inZoneAtCommit=true,inZoneAtCleanup=true,inCommittedScan=true}}
+    s.cleanupExpectedDiscards={stuckCard=true}
+    onComplete(true)
+end
+env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractClimb1")
+eq(site.cleanupFailed,true,"Timeout remains a recoverable failure")
+eq(#notices,1,"Timeout still warns the player")
+eq(site.cleanupDiagnostics[1].guid,"stuckCard","Failed transition retains evidence")
+eq(#diagnosticMessages,2,"Timeout emits card details and expected discard GUID")
+assert(diagnosticMessages[1]:find("stuckCard Rage removed (discard)",1,true))
+assert(diagnosticMessages[2]:find("expected discard GUID stuckCard",1,true))
 print("Ziggurat/Pyramid sequential encounter regressions passed")

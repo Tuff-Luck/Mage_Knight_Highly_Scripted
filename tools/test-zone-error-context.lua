@@ -70,4 +70,21 @@ assert(safeZoneCallback("onObjectLeaveZone",function()
     error("Original callback error",0)
 end,disposed,disposed)==false,"Failed native report escaped the zone callback")
 
-print("Expired-zone diagnostics regression passed")
+-- Exercise deliberate failures entirely in regression tests, never via live chat.
+local safeCode=codeBetween("function safeCallback(functionName, callback, contextCallback)",
+    "--Lighter boundary for high-frequency zone events")
+assert(load(safeCode,"Safe callback test","t",env))()
+local asyncCode=codeBetween("local function automaticLuaUnpackArgs(args,index)",
+    "--Build a protected public UI boundary")
+assert(load(asyncCode,"Safe asynchronous callback test","t",env))()
+env.reportAutomaticLuaError=function(name,err,details)
+    errors[#errors+1]={name=name,error=err,context=details}
+end
+local before=#errors
+assert(env.safeCallback("Regression sync",function() error("test sync failure",0) end)==false)
+assert(errors[before+1].name=="Regression sync")
+local async=env.safeAsyncCallback("Regression async",function() error("test async failure",0) end)
+assert(async()==false)
+assert(errors[before+2].name=="Regression async")
+assert(env.automaticLuaProtectedCallbackDepth==0,"Protected callback depth restored after failures")
+print("Expired-zone and protected callback diagnostics regressions passed")
