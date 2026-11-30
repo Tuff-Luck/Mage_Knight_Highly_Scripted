@@ -4,6 +4,7 @@ local panels=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SeatP
 local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.BasicRead")
 local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
 local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
+local shared=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SharedEffects")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
@@ -31,6 +32,10 @@ local function readBasic(context)
             end
             planning={day=day,choices=policy.newChoices(context.selections,physical.cardPosture),powered=policy.powered,
                 choiceControls=context.choiceControls}
+            if context.sharedRead then
+                planning.ruleAllowed=shared.ruleAllowed
+                planning.sharedEffects=shared.new(planning.choices,physical,day)
+            end
         end
         local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
             readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
@@ -54,6 +59,7 @@ local function readBasic(context)
             table.sort(fields)
             details[#details+1]=entry.guid.." "..entry.rule.." "..tostring(entry.posture or "unsupported")
                 ..(entry.powered and " powered" or "").." "..table.concat(fields," ")..(entry.skipped and " skipped" or "")
+                ..(entry.uncast and " uncast" or "")..(entry.partial and " partial" or "")
         end
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
             recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
@@ -140,6 +146,7 @@ function resourceTrackerExperimentStart(options)
     for seat,context in pairs(newContexts) do
         context.basicRead=options.basicRead==true or options.poweredRead==true
         context.poweredRead=options.poweredRead==true
+        context.sharedRead=context.poweredRead and options.sharedRead==true
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
         context.selections={}
