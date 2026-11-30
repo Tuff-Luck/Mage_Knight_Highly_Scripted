@@ -126,6 +126,10 @@ Play basic unpowered Actions separately on each mat, click their Move refresh ro
 
 Screenshot: seat 1 reports zero recognised/skipped; seat 2 reports one card and Move 2; the original active tracker reports Block 2. The probe reads `playerPlayAreas[seat]` directly, independent of the primary tracker. Explicit seat numbers may not correspond to occupied mats (colour and turn order are not physical seat indices), or the first probe may not have refreshed. The exact cause is unconfirmed. The follow-up uses turnOrder-derived occupied seats by default, labels each probe with the hero, warns about explicit unused seats, and logs zone GUID/card GUIDs and names on every manual scan. Black-only fallback is permitted for occupied seats without resolved colours. Omit seatColors in the next test and use the console refresh to rule out click routing.
 
+## Second live basic-reading result
+
+User confirms occupied physical mats are 2 and 3. The automatic discovery correctly finds Tovak (seat 2, Move 2) and Krang (seat 3), but erroneously includes dummy Goldyx in physical seat 4. Krang's refresh raises TTS userdata arithmetic in BasicRead.scan (bundled Global line 51993, columns 58–108). Follow-up excludes the dummy by `gStates.positionMageKnight[5]` identity (matching the turn controller), filters explicit basic-read selections to real heroes, and replaces the compact resource accumulation expression with separate numeric operands and known keys. Each basic refresh catches errors independently and reports a failure instead of aborting other seats. The precise userdata origin is not confirmed; retest Rage and multiple basic cards. Explicit mock capacity tests can still request unused mats.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
