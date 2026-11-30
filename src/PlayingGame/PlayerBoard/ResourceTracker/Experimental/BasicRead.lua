@@ -47,9 +47,13 @@ local function printedAmounts(effect)
     end
     return found,out
 end
-function M.scan(objects,catalog,rules,physical)
+function M.scan(objects,catalog,rules,physical,planning)
     local result={totals={},cards={},observed={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
     local ordered,seen={},{}
+    if planning~=nil then
+        result.manaEvaluated=true
+        result.powered,result.manaAssigned,result.manaDeferred=planning.powered(objects,catalog,rules,physical,planning.day,simpleRule)
+    end
     for _,obj in ipairs(objects or {}) do
         if obj.guid~=nil and not seen[obj.guid] then
             seen[obj.guid]=true
@@ -75,13 +79,20 @@ function M.scan(objects,catalog,rules,physical)
                     if posture=="sideways" then
                         -- The ordinary tracker defaults to a resource based on
                         -- context; the probe intentionally uses Move 1 only.
-                        if data.resourceTracked~=false then accepted=true amount={move=1} end
+                        if data.resourceTracked~=false then
+                            if planning~=nil then accepted,amount=printedAmounts(planning.choices.effect(obj.guid,nil,false,true))
+                            else accepted=true amount={move=1} end
+                        end
                     elseif posture=="upright" then
                         local rule=rules[data.resourceKey]
                         if simpleRule(rule) and data.resourceTracked~=false
                             and data.resourceAlwaysNeutral~=true then
                             local effect=rule.normal
                             if type(rule.normalChoices)=="table" then effect=rule.normalChoices[1] end
+                            if planning~=nil then
+                                observation.powered=result.powered[obj.guid]==true
+                                effect=planning.choices.effect(obj.guid,rule,observation.powered,false)
+                            end
                             accepted,amount=printedAmounts(effect)
                         end
                     end
@@ -124,7 +135,11 @@ function M.summary(result)
     local counts={}
     for _,family in ipairs(families) do counts[family]=M.familyTotal(result,family) end
     local status=tostring(result.recognized).." read / "..result.unsupported.." skipped"
-    if result.hasMana then status=status.." / mana ignored" end
+    if result.hasMana then
+        if not result.manaEvaluated then status=status.." / mana ignored"
+        elseif result.manaDeferred then status=status.." / mana deferred"
+        else status=status.." / mana read" end
+    end
     if result.unsettled then status=status.." / moving" end
     return "A "..counts.attack.."  B "..counts.block.."  R "..counts.ranged.."  S "..counts.siege
         .."\nI "..counts.influence.."  H "..counts.healing.."  | "..status
