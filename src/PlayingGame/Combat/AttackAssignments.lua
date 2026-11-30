@@ -60,6 +60,7 @@ assignmentSeatRuntime.newDraft=function()
         damagePending=nil,
         damageSpec={attacks={},units={},byOwner={},byKey={},reserved={}},
         damageSignature="",
+        visualLines=nil,
     }
 end
 assignmentSeatRuntime.capture=function()
@@ -362,8 +363,33 @@ local function activeVisualLines()
 	return lines
 end
 
+-- Only one owner publishes its newly calculated geometry. A Global redraw
+-- must contain every published seat, plus any non-combat vector lines.
+-- The solo path returns the original list without copying or concatenating.
+local function composeSeatVisualLines(runtime,activeLines)
+    if runtime==nil or runtime.active==nil then return activeLines end
+    runtime.active.visualLines=activeLines
+    local combined
+    for seat=1,4 do
+        local draft=runtime.bySeat[seat]
+        if draft~=nil and draft~=runtime.active and draft.visualLines~=nil
+            and #draft.visualLines>0 then
+            if combined==nil then
+                combined={}
+                for _,line in ipairs(activeLines) do combined[#combined+1]=line end
+            end
+            for _,line in ipairs(draft.visualLines) do combined[#combined+1]=line end
+        end
+    end
+    return combined or activeLines
+end
+
+local function composedVisualLines()
+    return composeSeatVisualLines(assignmentSeatRuntime,activeVisualLines())
+end
+
 function attackAssignmentsAppendVectorLines(lines,prepared)
-	local assignmentLinesNow=prepared or activeVisualLines()
+	local assignmentLinesNow=prepared or composedVisualLines()
 	local result=attackAssignmentsWithoutVectorLines(lines)
 	for _,line in ipairs(assignmentLinesNow) do result[#result+1]=line end
 	renderedAssignmentLineKeys=assignmentLineKeys(assignmentLinesNow)
@@ -558,7 +584,7 @@ local function assignmentLinesIntact(desired,current)
 end
 
 local function refreshRenderedLines(force,verify)
-	local lines=activeVisualLines()
+	local lines=(composedVisualLines or activeVisualLines)()
 	local signature=vectorLineSignature(lines)
     local current
     if not force and signature==renderedSignature then
@@ -1154,20 +1180,30 @@ local function previewSweepOrphans()
     -- The production API always supplies getObjects; pure Lua targeting tests may not.
     if previewOrphansScanned or getObjects==nil then return end
     previewOrphansScanned=true
+    -- A startup/rewind sweep is global, but never remove a tracked live ghost
+    -- or marker if another seat has already established its preview.
+    local liveTokens={}
+    for _,entry in pairs(previewWoundsByUnit) do
+        for _,guid in pairs(entry.guids or {}) do liveTokens[guid]=true end
+    end
     for _,obj in ipairs(getObjects()) do
         if obj.hasTag(PREVIEW_WOUND_TAG) or obj.getGMNotes()=="Combat Preview Wound" then
-            obj.destruct()
-        elseif obj.type=="Card" and unitLayoutIsUnit~=nil and unitLayoutIsUnit(obj) then
+            if not liveTokens[obj.guid] then obj.destruct() end
+        elseif obj.type=="Card" and unitLayoutIsUnit~=nil and unitLayoutIsUnit(obj)
+            and previewWoundsByUnit[obj.guid]==nil then
             -- A saved Paralysis X can outlive the unsaved runtime registry.
             previewUnitMarker(obj,false)
         end
     end
 end
 
-function attackAssignmentsUnitPreviewClear()
+function attackAssignmentsUnitPreviewClear(seat)
+    -- nil is reserved for whole-table cleanup, not an individual turn.
     for guid,entry in pairs(previewWoundsByUnit) do
-        if not entry.committed then previewDiscardWounds(entry) end
-        previewWoundsByUnit[guid]=nil
+        if seat==nil or entry.seat==seat then
+            if not entry.committed then previewDiscardWounds(entry) end
+            previewWoundsByUnit[guid]=nil
+        end
     end
     previewSweepOrphans()
 end
@@ -1245,7 +1281,7 @@ function attackAssignmentsUnitPreviewSync(seat,results,selfWounds)
     end
     for guid,entry in pairs(previewWoundsByUnit) do
         local desired=wanted[guid]
-        if desired==nil or desired.kind~=entry.kind or desired.seat~=entry.seat then
+        if entry.seat==seat and (desired==nil or desired.kind~=entry.kind) then
             previewDiscardWounds(entry)
             previewWoundsByUnit[guid]=nil
         end
@@ -1254,12 +1290,14 @@ function attackAssignmentsUnitPreviewSync(seat,results,selfWounds)
         local unit=getObjectFromGUID(guid)
         if unit~=nil then
             local entry=previewWoundsByUnit[guid]
+            -- Another seat may own an existing preview for this GUID during
+            -- a relocation. Never overwrite it or move its physical tokens.
             if entry==nil then
                 entry={unitGUID=guid,seat=seat,kind=desired.kind,guids={},pending={}}
                 previewWoundsByUnit[guid]=entry
                 if desired.kind=="destroyed" then previewUnitMarker(unit,true) end
             end
-            if desired.kind~="destroyed" then
+            if entry.seat==seat and desired.kind~="destroyed" then
                 local slots=desired.kind=="poison" and {1,3} or {2}
                 for _,slot in ipairs(slots) do
                     local position=previewWoundPosition(unit,seat,slot)
@@ -1337,9 +1375,10 @@ function attackAssignmentsUnitPreviewCommit(seat)
 end
 
 function attackAssignmentsDamageClear()
-	attackAssignmentsUnitPreviewClear()
-    attackAssignmentsPreviewSnapInvalidate(nil)
-    if resourceCardsCombatClearOneUnit~=nil then resourceCardsCombatClearOneUnit() end
+    local seat=assignmentSeatRuntime~=nil and assignmentSeatRuntime.seat or nil
+	attackAssignmentsUnitPreviewClear(seat)
+    attackAssignmentsPreviewSnapInvalidate(seat)
+    if resourceCardsCombatClearOneUnit~=nil then resourceCardsCombatClearOneUnit(seat) end
 	damageTargets={}
 	damagePending=nil
 	damageSpec={attacks={},units={},byOwner={},byKey={},reserved={}}
