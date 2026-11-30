@@ -2297,6 +2297,7 @@ local MOVE_COST_FIELDS={	["Plain"]={"plains", "{en}Plains : {it}Pianure : {ru}Р
 				["Mount"]={"mountain", "{en}Mountains : {it}Montagne : {ru}Горы: {zh-tw}山脈：{zh-cn}山脉：{ko}산 : {es}Montañas : {fr}Montagnes : {pt-br}Montanhas : {de}Berge : "}}
 
 function resourceTracker(player, mouseButton, id)
+    if resourceTrackerToggleObserver~=nil and resourceTrackerToggleObserver(player,mouseButton,id) then return end
     if not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
     -- Full-row adjustment targets share the existing +/- paths and their guards.
     if id=="MovemAmountPlainAdjust" or id=="InfluAmountPlainAdjust" or id=="HealiAmountPlainAdjust" then
