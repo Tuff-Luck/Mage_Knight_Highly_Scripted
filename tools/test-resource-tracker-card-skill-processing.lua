@@ -85,4 +85,38 @@ eq(ctx.totals.attackFire,5,"Converted Attack is counted once")
 eq(ctx.records.unit.status,"green","Activated Unit remains green")
 eq(ctx.records.skill.status,"purple","Linked Skill is purple")
 eq(ctx.records.skill.links[1],"unit","Skill links to actual Unit")
+-- Snapshot behavior is independent of the selected powered side and scan count.
+local state={}
+eq(played.woundCountForPlay(state,"inNeed",4,false),nil,"Sideways play does not capture")
+eq(played.woundCountForPlay(state,"inNeed",4,true),4,"First upright play captures Wounds")
+eq(played.woundCountForPlay(state,"inNeed",1,true),4,"Healing does not reduce stored Wounds")
+eq(played.woundCountForPlay(state,"inNeed",6,true),4,"New Wounds do not increase stored Wounds")
+eq(played.woundCountForPlay(state,"inNeed",nil,true),4,"Unavailable observation retains count")
+eq(played.woundCountForPlay(state,"second",2,true),2,"Separate card has independent count")
+state.resourceCardWoundSnapshots.inNeed.recount=true
+eq(played.woundCountForPlay(state,"inNeed",nil,true),4,"Pending Recount waits for observation")
+eq(played.woundCountForPlay(state,"inNeed",0,true),0,"Recount accepts zero Wounds")
+eq(played.woundCountForPlay(state,"inNeed",3,true),0,"Zero snapshot survives subsequent scan")
+eq(state.resourceCardWoundSnapshots.inNeed.recount,nil,"Recount is consumed once")
+state.resourceCardWoundSnapshots.inNeed=nil
+eq(played.woundCountForPlay(state,"inNeed",3,true),3,"Replay captures new count")
+-- Exercise the actual played-card scan argument rather than only the helper.
+env.cardResourceDefinitions.action={woundBonus={normal=1,powered=2}}
+ctx.cards={action}
+ctx.calculateCard=function(obj,powered,boost,linked,discarded,hasDiscard,skillLink,choices,repeated,discardBonus,count)
+    return {guid=obj.guid,complete=true,powered=powered,resources={influence=(powered and 5 or 2)
+        +count*(powered and 2 or 1)},links={},status="green"}
+end
+local function scanWounds(count,powered)
+    ctx.woundCount=count
+    ctx.powered.action=powered
+    ctx.current,ctx.records,ctx.totals={},{},{}
+    played.process(ctx)
+    return ctx.totals.influence
+end
+eq(scanWounds(4,false),6,"Normal effect uses initial Wounds")
+eq(scanWounds(1,true),13,"Powered effect uses stored Wounds")
+eq(scanWounds(0,true),13,"Healing does not reduce generated Influence")
+env.gStates.resourceCardWoundSnapshots.action.recount=true
+eq(scanWounds(0,true),5,"Explicit Recount updates generated Influence")
 print("Played card and linked Skill scan passes passed")

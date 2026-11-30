@@ -4,6 +4,20 @@ local terrainPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.Terra
 local highlightPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
 local effectRecords=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyEffectRecords")
 
+-- Capture observed state once per genuine play. An explicit Recount is
+-- consumed only when a fresh observation is available (zero is valid).
+function M.woundCountForPlay(state,guid,observed,eligible)
+    local snapshots=state.resourceCardWoundSnapshots
+    local snapshot=snapshots~=nil and snapshots[guid] or nil
+    if eligible and observed~=nil and (snapshot==nil or snapshot.recount==true) then
+        snapshots=snapshots or {}
+        state.resourceCardWoundSnapshots=snapshots
+        snapshot={count=observed}
+        snapshots[guid]=snapshot
+    end
+    return snapshot~=nil and snapshot.count or nil
+end
+
 function M.process(context)
     local seatPos, cards, powered = context.seatPos, context.cards, context.powered
     local boostBy, repeatByTarget, linkedCardBySource = context.boostBy, context.repeatByTarget, context.linkedCardBySource
@@ -116,10 +130,17 @@ function M.process(context)
             guessInitialCardChoice(card,choices,seatPos,rule,cardPosture(card)=="sideways",
                 cards,footprints,records)
         end
+        local cardWoundCount=woundCount
+        if rule~=nil and rule.woundBonus~=nil then
+            cardWoundCount=M.woundCountForPlay(gStates,card.guid,woundCount,
+                cardPosture(card)=="upright"
+                and (card.is_face_down~=true or repeatByTarget[card.guid]~=nil)
+                and (discarded[card.guid]==nil or repeatByTarget[card.guid]~=nil))
+        end
         local result=calculateCard(card,powered[card.guid]==true or artifactBreak,boostBy[card.guid],
             links[card.guid],discarded[card.guid]~=nil,hasDiscard[card.guid]==true,
             skillLinksByTarget[card.guid],linkedChoices,repeatByTarget[card.guid],
-            discardBoostBySource[card.guid],woundCount,enemyBonus,
+            discardBoostBySource[card.guid],cardWoundCount,enemyBonus,
             spellCastingPaid[card.guid]==true)
         -- A separate Action (Peaceful Moment) spends generated Influence, not
         -- the interaction modifiers. A sideways or unpaid card cannot authorise it.

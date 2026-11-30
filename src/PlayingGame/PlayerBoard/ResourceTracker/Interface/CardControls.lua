@@ -101,7 +101,12 @@ return function(deps)
             choiceButtonShown[card.guid]="artifact-break-only:"..tostring(resourceCardsArtifactBroken(card.guid,card))
             return
         end
-        if choices==nil or #choices==0
+        local recountWounds=cardData~=nil and rule~=nil and rule.woundBonus~=nil
+            and posture=="upright" and card.is_face_down~=true
+            and gStates~=nil and gStates.resourceCardWoundSnapshots~=nil
+            and gStates.resourceCardWoundSnapshots[card.guid]~=nil
+            and resources~=nil
+        if ((choices==nil or #choices==0) and not recountWounds)
             or (card.is_face_down==true and not isSkill and not isArtifact and repeatLink==nil)
             or (not isSkill and posture=="discard")
             or (not isSkill and posture=="sideways" and not (cardCanPlaySideways(card)
@@ -114,9 +119,15 @@ return function(deps)
             return
         end
 
-        local rows,signatureParts,visibleAssets=trackerPrivate.cardControlOptions.buildRows(
-            card,cardData,rule,choices,powered,inventorySpec,inventorySets,repeatLink,
-            posture,isSkill,choiceExpandedByGUID[card.guid],shapeshiftField)
+        local rows,signatureParts,visibleAssets
+        if recountWounds and (choices==nil or #choices==0) then
+            -- Fixed Influence has no choice grid, only the explicit side action.
+            rows,signatureParts,visibleAssets={},{},{}
+        else
+            rows,signatureParts,visibleAssets=trackerPrivate.cardControlOptions.buildRows(
+                card,cardData,rule,choices,powered,inventorySpec,inventorySets,repeatLink,
+                posture,isSkill,choiceExpandedByGUID[card.guid],shapeshiftField)
+        end
         if rows==nil then
             if choiceButtonShown[card.guid]~="hidden" then
                 removeChoiceButtons(card)
@@ -214,6 +225,7 @@ return function(deps)
                 and gStates.artifactGrailHealingUsed[card.guid] or 0)
             ..":TARGETS:"..tostring(trackerPrivate.singleAutoEnemyGUID)
             ..":TRANQUILITY_DRAW:"..tostring(tranquilityDraw)
+            ..":RECOUNT_WOUNDS:"..tostring(recountWounds)
         if choiceButtonShown[card.guid]==signature
             and combatConfig.cardChoicesPresent(card) then return end
         local xml=resourceObjectUiXmlTable(card.UI)
@@ -606,6 +618,11 @@ return function(deps)
         -- Lift only the artwork controls, before appending the fixed side slots.
         if isArtifact and posture=="upright" then
             trackerPrivate.raiseArtifactChoiceControls(xml,otherControlCount+1,card.guid)
+        end
+        if recountWounds then
+            xml[#xml+1]=createOutsideCardButton("ResourceCardChoice_"..card.guid.."_recountWounds",
+                "global/resourceCardsRecountWoundsClicked","Recount",
+                sideActionButtonPosition(1,buttonDepth),uiRotation)
         end
         if tranquilityDraw>0 then
             xml[#xml+1]=createOutsideCardButton("ResourceCardChoice_"..card.guid.."_tranquilityDraw",
