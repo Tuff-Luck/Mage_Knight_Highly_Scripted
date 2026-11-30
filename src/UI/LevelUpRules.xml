@@ -6,7 +6,6 @@
 				<Image image="Sliced Button/Title Border Tan" type="Sliced" width="480" height="30" rectAlignment="MiddleCenter"/>
 				<Text id="StartingAtAHigherLevelTitle" alignment="MiddleCenter" offsetXY="0 -1" class="Title18">{en}Starting at a Higher Level{it}Iniziare a un Livello Superiore{ru}Старт с высоким уровнем{zh-tw}從較高等級開始遊戲{zh-cn}从较高等级开始游戏{ko}높은 레벨로 시작{es}Empezar en Nivel Más Alto{fr}Commencer à un Niveau Supérieur{pt-br}Iniciar em um Nível mais Alto{de}Start auf höherem Level</Text>
 			</Row>
-			<!-- <Row preferredHeight="25"><Text id="StartingAtAHigherLevelTitle" alignment="UpperCenter" class="Title22">{en}Starting at a Higher Level{it}Iniziare a un Livello Superiore{ru}Старт с высоким уровнем{zh-cn}从更高的等级开始{ko}높은 레벨로 시작{es}Empezar en Nivel Más Alto{fr}Commencer à un Niveau Supérieur{pt-br}Iniciar em um Nível mais Alto{de}Start auf höherem Niveau</Text></Row> -->
 			<Row><Text id="StartingAtAHigherLevelRules1" class="Text14" alignment="MiddleLeft">{en}1) Select the desired Starting level in your Mage Knight's panel.
 2) Optionaly, adjust the Influence per Level value. Increasing makes things easier.
 3) Click the 'Create Card Pool' button to fill your hand with Cards you can choose from.

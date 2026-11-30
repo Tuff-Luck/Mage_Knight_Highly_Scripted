@@ -39,6 +39,24 @@ try {
         }
     }
 
+    Write-Host "Checking Global XML IDs across included fragments..."
+    $globalXmlIds = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    function Visit-GlobalXml([string]$path) {
+        $xmlContent = Get-Content -Raw -LiteralPath $path
+        $fragment = [xml]("<TTSRoot>`n" + $xmlContent + "`n</TTSRoot>")
+        foreach ($node in $fragment.SelectNodes("//*[@id]")) {
+            $id = $node.GetAttribute("id")
+            if ($globalXmlIds.ContainsKey($id)) {
+                throw "Duplicate Global XML ID '$id' in $path (first found in $($globalXmlIds[$id]))"
+            }
+            $globalXmlIds.Add($id, $path)
+        }
+        foreach ($include in $fragment.SelectNodes("//Include[@src]")) {
+            Visit-GlobalXml (Join-Path "src" $include.GetAttribute("src"))
+        }
+    }
+    Visit-GlobalXml ".tts/objects/Global.xml"
+
     Write-Host "Checking source module dependencies and reachability..."
     $sourceLuaFiles = @(Get-ChildItem -Path "src" -Recurse -File -Filter *.lua)
     $modules = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)

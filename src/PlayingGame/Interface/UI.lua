@@ -2333,14 +2333,6 @@ function resourceTracker(player, mouseButton, id)
                 -- The OFF latch clears only when the expanded panel is actually ready.
                 resourceCardsOnLoad()
             end
-            -- Combat resources are read from the play area; only Move, Influence and Heal stay adjustable.
-            for _,family in ipairs({"Siege","Range","Block","Attac"}) do
-                for _,element in ipairs({"Plain","Physi","Firex","Icexx","ColdF","Psych"}) do
-                    for _,direction in ipairs({"Up","Down"}) do
-                        UI.setAttribute(family.."Amount"..element..direction,"interactable","false")
-                    end
-                end
-            end
             return
 		end
         -- Confirmation belongs to the currently authorised player. Cancel

@@ -98,7 +98,9 @@ eq(UI.getAttribute("ResourceTrackerDetail","active"),"false","Tracker details cl
 eq(UI.getAttribute("MoveCosts","active"),"false","Terrain closes with tracker")
 eq(enabled,false,"Tracker disabled")
 eq(closedRequests,1,"Panel OFF cleanup")
+local reopenFirstWrite=#writes+1
 click("DisplayResourceTrackerDetails")
+local reopenLastWrite=#writes
 size(175,140,"Reopened")
 eq(enabled,true,"Tracker enabled")
 eq(openRequests,1,"Tracker startup requested")
@@ -161,6 +163,14 @@ assert(rootSize~=nil and detailSize~=nil and shown~=nil
     "Rewind must size both panels before showing the resource details")
 local xml=read("src/UI/ResourceTracker.xml")
 local combatXml=read("src/UI/CombatEnemyPanel.xml")
+-- Real XML, not just the permissive mocked UI, defines the available targets.
+local liveIds={}
+for _,fragment in ipairs({xml,combatXml,read("src/UI/CombatCalculatorHelp.xml")}) do
+    for id in fragment:gsub("<!%-%-.-%-%->",""):gmatch('id="([^"]+)"') do liveIds[id]=true end
+end
+for i=reopenFirstWrite,reopenLastWrite do
+    assert(liveIds[writes[i].id],"Opening tracker writes an absent XML ID: "..writes[i].id)
+end
 local terrainHeader=assert(xml:match('<Panel id="MoveCostHeader".-</Panel>'),"Missing Terrain Costs header")
 local addRow=assert(xml:match('<Panel id="ResourceTrackerAddRow".-</Panel>'),"Missing resource add row")
 assert(addRow:find('preferredHeight="28"',1,true),"Add row reserves 2px above its buttons")
