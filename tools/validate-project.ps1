@@ -92,13 +92,14 @@ try {
             $name = $match.Groups[2].Value
             $relative = $file.FullName.Substring($root.Length + 1)
             if (-not $functionOwners.ContainsKey($name)) { $functionOwners[$name] = @() }
-            if ($functionOwners[$name] -notcontains $relative) { $functionOwners[$name] += $relative }
+            $line = 1 + [regex]::Matches($scanContent.Substring(0, $match.Index), "`n").Count
+            $functionOwners[$name] += "${relative}:$line"
         }
     }
     $duplicateGlobals = @($functionOwners.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | Sort-Object Name)
     if ($duplicateGlobals.Count -gt 0) {
         $details = ($duplicateGlobals | ForEach-Object { "$($_.Key): $($_.Value -join ', ')" }) -join "`n"
-        throw "Duplicate global function definitions found across source modules:`n$details"
+        throw "Duplicate global function definitions found within or across source modules:`n$details"
     }
 
     Write-Host "Checking repeated module forward declarations..."

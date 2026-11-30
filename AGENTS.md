@@ -215,9 +215,11 @@ The validator currently checks:
 - JSON parsing for repository JSON files, excluding generated `.tts/bundled/` output.
 - TTS XML fragment parsing for object XML and `src/UI/` XML, including resolution of XML `<Include>` targets.
 - Every statically named `require()` reachable from `.tts/objects/Global.lua` resolves to a source module under `src/`; the dependency graph has no cycles or unreachable modules.
-- Duplicate global function definitions across `src/` modules.
+- Duplicate global function definitions within and across `src/` modules.
+- Repeated module-level forward declarations.
+- Common TTS regression-test mock signatures.
 - Risky local `state`/`context` table shadowing patterns.
-- Lua 5.2 syntax for Lua files under `src/` and `.tts/objects/`.
+- Lua 5.2 syntax for Lua files under `src/` and `.tts/objects/`, the generated Global bundle, and source modules wrapped with bundler parameters to check local-variable limits.
 - Unstaged and staged Git whitespace errors via `git diff --check` and `git diff --cached --check`.
 
 A local run without `luac5.2` or `luac52` warns and skips Lua parsing unless invoked with `-RequireLua52`. That warning is **not** a successful Lua syntax check. Install/use a Lua 5.2 compiler or rely on the required CI check, and clearly report when local Lua parsing was skipped.
