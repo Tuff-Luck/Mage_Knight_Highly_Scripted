@@ -996,6 +996,46 @@ eq(settle.ready(),true,"automatic confirm Wound settles")
 settle.done()
 eq(combatConfig.woundTransactionPending,false,"automatic commit completes normally")
 
+-- Trap continuation skips the modal without changing the combat preference.
+-- The callback owns the original rewind checkpoint after damage settles.
+do
+    local oldSite,oldReady,oldCapture,oldResolved=zigguratPyramidState,zigguratPyramidTrapReady,
+        zigguratPyramidCaptureCommit,zigguratPyramidTrapResolved
+    local site={seat=1,turn=1,phase="trap"}
+    zigguratPyramidState=function() return site end
+    zigguratPyramidTrapReady=function() return "trap1" end
+    zigguratPyramidCaptureCommit=function() end
+    zigguratPyramidTrapResolved=function(guid)
+        eq(guid,"trap1","Only selected trap resolves")
+        site.phase="resolved"
+    end
+    gStates.combatDamageSkipConfirmationByColor.Red=nil
+    gStates.combatWoundApplication=nil
+    combatConfig.phasePreview.entries={{guid="trap1"}}
+    combatConfig.woundRecordPreview(1,{{key="trap:1"}},{["trap:1"]={heroWounds=1,discard=0}})
+    local continued=false
+    local beforeTrap=#dealt
+    resourceCardsRequestCombatWounds(player,function(owner)
+        eq(site.phase,"resolved","Damage must resolve before continuing")
+        eq(owner,"Combat damage 1","Continuation inherits the damage rewind point")
+        continued=true
+        rewindTransactionFinish(owner)
+    end)
+    eq(attrs["CombatDamageConfirm:active"],"false","Trap continuation never opens modal")
+    eq(#dealt,beforeTrap,"Trap damage waits for checkpoint")
+    eq(continued,false,"No continuation before checkpoint")
+    capturedSnapshot.callback()
+    eq(continued,false,"No continuation before physical damage settles")
+    eq(settle.ready(),true,"Trap Wound settles")
+    settle.done()
+    eq(continued,true,"Successful trap damage automatically continues")
+    eq(gStates.combatDamageSkipConfirmationByColor.Red,nil,"Trap leaves confirmation preference unchanged")
+    gStates.combatDamageSkipConfirmationByColor.Red=true
+    zigguratPyramidState,zigguratPyramidTrapReady,zigguratPyramidCaptureCommit,zigguratPyramidTrapResolved=
+        oldSite,oldReady,oldCapture,oldResolved
+    combatConfig.phasePreview.entries={}
+end
+
 -- Regression: an earlier Block remains fixed when its card leaves play;
 -- playing the same GUID again cannot produce a second Block or more Attack.
 local phaseSources=isolated(recognition,

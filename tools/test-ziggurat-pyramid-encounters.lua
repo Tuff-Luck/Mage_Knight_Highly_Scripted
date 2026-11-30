@@ -115,14 +115,46 @@ local selected=nil
 for guid,obj in pairs(objects) do
     if selected==nil then selected=guid else obj.is_face_down=true end
 end
-env.zigguratPyramidTrapResolved(selected)
+-- A current preview enables direct continuation, but the transition
+-- cannot start until the protected wound routine reports success.
+local commitReady=false
+local finishTrap
+env.resourceCardsTrapCommitReady=function()
+    return commitReady and env.zigguratPyramidTrapReady() or nil
+end
+env.resourceCardsRequestCombatWounds=function(_,onComplete)
+    eq(cleanupCalls,1,"No cleanup before trap damage is committed")
+    finishTrap=onComplete
+end
+env.zigguratPyramidRefresh()
+eq(attributes["zigguratPyramidInteractClimb2:interactable"],"false","Stale preview cannot advance")
+commitReady=true
+env.zigguratPyramidRefresh()
+eq(attributes["zigguratPyramidInteractClimb2:interactable"],"true","Current trap preview enables Ascend")
 env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractClimb2")
+eq(site.floor,2,"Awaiting damage leaves floor unchanged")
+eq(cleanupCalls,1,"Awaiting damage does not clean up")
+assert(finishTrap,"Climb delegates to wound commitment")
+env.rewindTransactionStart(function()
+    env.zigguratPyramidTrapResolved(selected)
+    finishTrap("Combat damage 1")
+end,"Combat damage 1")
 eq(site.floor,3,"Ascend to floor three")
 eq(#draws,3,"Floor three deploys ONLY the final trap")
 eq(draws[3].pile,"zTrap","No enemy deployed yet")
-eq(attributes["zigguratPyramidInteractFight3:interactable"],"false","Third Fight button waits")
-env.zigguratPyramidTrapResolved("draw3")
-eq(attributes["zigguratPyramidInteractFight3:interactable"],"true","Third Fight button restored")
+commitReady=false
+env.zigguratPyramidRefresh()
+eq(attributes["zigguratPyramidInteractFight3:interactable"],"false","Third Fight button waits for preview")
+commitReady=true
+env.zigguratPyramidRefresh()
+eq(attributes["zigguratPyramidInteractFight3:interactable"],"true","Third Fight button enabled for current trap")
+env.resourceCardsRequestCombatWounds=function(_,onComplete)
+    eq(cleanupCalls,2,"Final trap damage precedes fight cleanup")
+    env.rewindTransactionStart(function()
+        env.zigguratPyramidTrapResolved("draw3")
+        onComplete("Combat damage 1")
+    end,"Combat damage 1")
+end
 env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractFight3")
 eq(site.phase,"fight","Final fight is a separate encounter")
 eq(#draws,5,"Possessed pair deployed together")

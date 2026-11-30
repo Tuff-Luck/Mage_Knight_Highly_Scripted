@@ -3569,6 +3569,8 @@ function zigguratPyramidRefresh()
 	local site=zigguratPyramidState()
 	if site==nil then return end
 	local floorText=joinLang({"{en}Floor {it}Piano {ru}Этаж {zh-tw}樓層 {zh-cn}楼层 {ko}층 {es}Piso {fr}Étage {pt-br}Andar {de}Etage ",site.floor,"\n"})
+	local ready=site.phase=="trap" and resourceCardsTrapCommitReady~=nil and resourceCardsTrapCommitReady()~=nil
+	local canContinue=site.phase=="resolved" or ready
 	local status
 	if site.phase=="resolved" then
 		status="{en}Trap resolved. Choose your next encounter.{it}Trappola risolta. Scegli il prossimo incontro.{ru}Ловушка пройдена. Выберите следующую встречу.{zh-tw}陷阱已處理。選擇下一場遭遇。{zh-cn}陷阱已处理。选择下一场遭遇。{ko}함정 해결. 다음 조우를 선택하세요.{es}Trampa resuelta. Elige el siguiente encuentro.{fr}Piège résolu. Choisissez la prochaine rencontre.{pt-br}Armadilha resolvida. Escolha o próximo encontro.{de}Falle abgehandelt. Wähle die nächste Begegnung."
@@ -3578,14 +3580,16 @@ function zigguratPyramidRefresh()
 		status="{en}Cleanup failed. Use TTS Rewind.{it}Pulizia fallita. Usa il riavvolgimento TTS.{ru}Ошибка очистки. Используйте перемотку TTS.{zh-tw}清理失敗。請使用 TTS 時間回溯。{zh-cn}清理失败。请使用 TTS 时间回溯。{ko}정리 실패. TTS 되감기를 사용하세요.{es}Error de limpieza. Usa el rebobinado de TTS.{fr}Échec du nettoyage. Utilisez le retour arrière TTS.{pt-br}Falha na limpeza. Use o retrocesso TTS.{de}Aufräumen fehlgeschlagen. Nutze TTS-Zeit zurückspulen."
 	elseif site.phase=="transition" or site.deploying then
 		status="{en}Preparing next encounter…{it}Preparazione del prossimo incontro…{ru}Подготовка следующей встречи…{zh-tw}準備下一場遭遇…{zh-cn}准备下一场遭遇…{ko}다음 조우 준비 중…{es}Preparando el siguiente encuentro…{fr}Préparation de la prochaine rencontre…{pt-br}Preparando o próximo encontro…{de}Nächste Begegnung wird vorbereitet…"
+	elseif ready then
+		status="{en}Set your Block and damage, then choose your next encounter.{it}Imposta Blocco e danni, poi scegli il prossimo incontro.{ru}Настройте блок и урон, затем выберите следующую встречу.{zh-tw}設定格擋與傷害，然後選擇下一場遭遇。{zh-cn}设置格挡与伤害，然后选择下一场遭遇。{ko}방어와 피해를 설정한 후 다음 조우를 선택하세요.{es}Ajusta el bloqueo y el daño, luego elige el siguiente encuentro.{fr}Réglez le blocage et les dégâts, puis choisissez la prochaine rencontre.{pt-br}Ajuste o bloqueio e o dano, depois escolha o próximo encontro.{de}Lege Block und Schaden fest und wähle die nächste Begegnung."
 	else
-		status="{en}Leave one trap face up. Resolve it in the calculator.{it}Lascia una trappola scoperta. Risolvila nel calcolatore.{ru}Оставьте одну ловушку лицом вверх. Разрешите её в калькуляторе.{zh-tw}保留一個正面朝上的陷阱。使用計算器處理。{zh-cn}保留一个正面朝上的陷阱。使用计算器处理。{ko}함정 하나를 앞면으로 남기고 계산기에서 해결하세요.{es}Deja una trampa boca arriba. Resuélvela en la calculadora.{fr}Laissez un piège visible. Résolvez-le dans le calculateur.{pt-br}Deixe uma armadilha virada para cima. Resolva-a na calculadora.{de}Lass eine Falle offen. Handle sie im Rechner ab."
+		status="{en}Leave one trap face up. Review it in the calculator.{it}Lascia una trappola scoperta. Risolvila nel calcolatore.{ru}Оставьте одну ловушку лицом вверх. Разрешите её в калькуляторе.{zh-tw}保留一個正面朝上的陷阱。使用計算器處理。{zh-cn}保留一个正面朝上的陷阱。使用计算器处理。{ko}함정 하나를 앞면으로 남기고 계산기에서 해결하세요.{es}Deja una trampa boca arriba. Resuélvela en la calculadora.{fr}Laissez un piège visible. Résolvez-le dans le calculateur.{pt-br}Deixe uma armadilha virada para cima. Resolva-a na calculadora.{de}Lass eine Falle offen. Handle sie im Rechner ab."
 	end
 	UI.setAttribute("zigguratPyramidInteractText2","text",joinLang({floorText,status}))
 	for floor=1,3 do
 		local claimed=site.claimed[tostring(floor)]==true
 		local fight="zigguratPyramidInteractFight"..floor
-		local enabled=site.phase=="resolved" and site.floor==floor and not claimed
+		local enabled=canContinue and site.floor==floor and not claimed
 		UI.setAttribute(fight,"interactable",enabled and "true" or "false")
 		UI.setAttribute(fight.."Image","color",claimed and "Red"
 			or (site.phase=="fight" and site.floor==floor and "Yellow")
@@ -3594,7 +3598,7 @@ function zigguratPyramidRefresh()
 			local higher=false
 			for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
 			local climb="zigguratPyramidInteractClimb"..floor
-			local canClimb=site.phase=="resolved" and site.floor==floor and higher
+			local canClimb=canContinue and site.floor==floor and higher
 			UI.setAttribute(climb,"interactable",canClimb and "true" or "false")
 			UI.setAttribute(climb.."Image","color",not higher and "Red" or canClimb and "White" or "Gray")
 		end
@@ -3745,7 +3749,7 @@ end
 
 function zigguratPyramidInteract(player,mouseButton,id)
 	local site=zigguratPyramidState()
-	if mouseButton~="-1" or site==nil or site.phase~="resolved"
+	if mouseButton~="-1" or site==nil or (site.phase~="resolved" and site.phase~="trap")
 		or player==nil or not resourceCardsPlayerCanEdit(player.color) then return end
 	local floor=site.floor
 	local climb=id=="zigguratPyramidInteractClimb"..floor and floor<3
@@ -3755,10 +3759,10 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
 		if not higher then return end
 	elseif not fight then return end
-	if not rewindTransactionCanStartFresh() then return end
-	local owner="Ziggurat/Pyramid encounter"
-	rewindTransactionStart(function()
-		if zigguratPyramidState()~=site or site.phase~="resolved" then rewindTransactionFinish(owner) return end
+	-- A trap-only floor commits damage and continues within the same rewind
+	-- transaction. A previously resolved floor can still be continued safely.
+	local function advance(owner)
+		if zigguratPyramidState()~=site or site.phase~="resolved" or site.floor~=floor then rewindTransactionFinish(owner) return end
 		local guids={}
 		for _,obj in ipairs(playerCombatObjects(site.seat)) do guids[obj.guid]=true end
 		for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
@@ -3851,7 +3855,16 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		end
 		local ok,problem=pcall(zigguratPyramidCleanup,site,afterCleanup)
 		if not ok then afterCleanup(false,problem) end
-	end,owner)
+	end
+	if site.phase=="trap" then
+		if resourceCardsTrapCommitReady~=nil and resourceCardsTrapCommitReady()~=nil then
+			resourceCardsRequestCombatWounds(player,advance)
+		end
+		return
+	end
+	if not rewindTransactionCanStartFresh() then return end
+	local owner="Ziggurat/Pyramid encounter"
+	rewindTransactionStart(function() advance(owner) end,owner)
 end
 
 -- Public Fame/Reputation-integrated entry points. The cross-cutting accounting service is loaded

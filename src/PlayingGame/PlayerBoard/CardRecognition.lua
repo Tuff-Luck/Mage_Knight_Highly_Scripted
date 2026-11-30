@@ -2454,8 +2454,26 @@ function resourceCardsCombatWoundsSkipChanged(player,value,id)
     confirmation.skipNext=value=="True" or value==true
 end
 
--- The original wound button stays unchanged; it only opens the dialog.
-function resourceCardsRequestCombatWounds(player)
+-- A trap must have a current, single-enemy calculator preview before
+-- the site buttons can commit it. Keep this cheap for UI refreshes.
+function resourceCardsTrapCommitReady()
+    if not resourceCardsPanelOpen() or combatConfig.scanAwaitingRescan
+        or combatConfig.woundApplying or combatConfig.woundTransactionPending then return nil end
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site==nil or site.phase~="trap" or site.deploying then return nil end
+    local guid=zigguratPyramidTrapReady()
+    local ledger=gStates.combatWoundApplication
+    local preview=ledger~=nil and (ledger.phaseLock or combatConfig.phasePreview) or nil
+    if guid==nil or ledger==nil or ledger.seat~=site.seat or not ledger.hasPreview
+        or preview==nil or preview.seat~=site.seat or preview.turn~=site.turn
+        or preview.damageResults==nil or #(preview.entries or {})~=1
+        or preview.entries[1].guid~=guid then return nil end
+    return guid
+end
+
+-- Ordinary combat opens the confirmation dialog. Trap continuation is
+-- already an explicit commitment and uses the same protected damage path.
+function resourceCardsRequestCombatWounds(player,onTrapResolved)
     local color=player~=nil and player.color or nil
     if not resourceCardsPanelOpen() or not resourceCardsPlayerCanEdit(color)
         or combatConfig.scanAwaitingRescan
@@ -2470,11 +2488,9 @@ function resourceCardsRequestCombatWounds(player)
     local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
     if site~=nil and site.deploying then return end
     if site~=nil and site.phase~="fight" then
-        trapGUID=zigguratPyramidTrapReady()
-        local preview=ledger.phaseLock or combatConfig.phasePreview
-        if trapGUID==nil or not ledger.hasPreview or preview==nil or #(preview.entries or {})~=1
-            or preview.entries[1].guid~=trapGUID then return end
-    end
+        trapGUID=resourceCardsTrapCommitReady()
+        if trapGUID==nil then return end
+    elseif onTrapResolved~=nil then return end
     if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return end
     local _,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if trapGUID==nil and hand+discard+effects.destroyCount+effects.stagedDiscardCount==0
@@ -2489,11 +2505,11 @@ function resourceCardsRequestCombatWounds(player)
     if signature==nil then return end
     combatConfig.woundConfirmation={
         seat=active.seatPos,turn=gStates.turnNumber,color=color,
-        ledger=ledger,signature=signature,skipNext=false,trapGUID=trapGUID}
-    -- This option is saved per player colour with the game. Skipping the
-    -- prompt still uses the exact validation and protected rewind transaction.
-    if gStates.combatDamageSkipConfirmationByColor~=nil
-        and gStates.combatDamageSkipConfirmationByColor[color]==true then
+        ledger=ledger,signature=signature,skipNext=false,trapGUID=trapGUID,onTrapResolved=onTrapResolved}
+    -- Trap continuation is the confirmation. Do not change the saved
+    -- ordinary-combat preference when skipping the trap dialog.
+    if trapGUID~=nil or (gStates.combatDamageSkipConfirmationByColor~=nil
+        and gStates.combatDamageSkipConfirmationByColor[color]==true) then
         combatConfig.woundConfirmChoice(player,"CombatDamageConfirmApply")
         return
     end
@@ -2530,26 +2546,6 @@ function resourceCardsRequestCombatWounds(player)
         "{en}Poison Wounds to discard: {it}Ferite da Veleno negli scarti: {ru}Ядовитые раны в сброс: {zh-tw}棄牌區的毒傷：{zh-cn}弃牌区的毒伤：{ko}버림더미 독 상처: {es}Heridas de Veneno al descarte: {fr}Blessures de poison en défausse : {pt-br}Ferimentos de Veneno no descarte: {de}Giftwunden in den Ablagestapel: ",
         discard
     }
-    if trapGUID~=nil then
-        summaryParts[1]="{en}Resolve this trap. Use TTS Rewind to undo."
-            .."{it}Risolvi questa trappola. Usa il riavvolgimento TTS per annullare."
-            .."{ru}Разрешите эту ловушку. Для отмены используйте перемотку TTS."
-            .."{zh-tw}處理此陷阱。使用 TTS 時間回溯復原。{zh-cn}处理此陷阱。使用 TTS 时间回溯复原。"
-            .."{ko}이 함정을 해결합니다. 취소하려면 TTS 되감기를 사용하세요."
-            .."{es}Resuelve esta trampa. Usa el rebobinado de TTS para deshacer."
-            .."{fr}Résolvez ce piège. Utilisez le retour arrière TTS pour annuler."
-            .."{pt-br}Resolva esta armadilha. Use o retrocesso TTS para desfazer."
-            .."{de}Handle diese Falle ab. Nutze TTS-Zeit zurückspulen zum Rückgängigmachen."
-        summaryParts[3]="{en}Confirm Block and damage before choosing the next encounter."
-            .."{it}Conferma Blocco e danni prima del prossimo incontro."
-            .."{ru}Подтвердите блок и урон перед следующей встречей."
-            .."{zh-tw}選擇下一場遭遇前確認格擋與傷害。{zh-cn}选择下一场遭遇前确认格挡与伤害。"
-            .."{ko}다음 조우 전에 방어와 피해를 확정하세요."
-            .."{es}Confirma bloqueo y daño antes del siguiente encuentro."
-            .."{fr}Confirmez le blocage et les dégâts avant la prochaine rencontre."
-            .."{pt-br}Confirme o bloqueio e os danos antes do próximo encontro."
-            .."{de}Bestätige Block und Schaden vor der nächsten Begegnung."
-    end
     local summaryHeight=154
     if effects.unitCommitPending then
         summaryParts[#summaryParts+1]="\n"
@@ -2824,6 +2820,15 @@ combatConfig.woundConfirmChoice=function(player,id)
                 if not success and not physicallyTouched and existingLock==nil then
                     confirmation.ledger.phaseLock=nil
                     resourceCardsSourceChanged()
+                end
+                -- On success, transfer the existing rewind owner to the
+                -- site continuation; it finishes after cleanup and deployment.
+                -- Never advance after a failed damage transfer.
+                if success and confirmation.onTrapResolved~=nil
+                    and (rewindTransactionOwnerActive==nil or rewindTransactionOwnerActive(owner)) then
+                    local continued,problem=pcall(confirmation.onTrapResolved,owner)
+                    if continued then return end
+                    safeBroadcastToColor("Could not continue site encounter: "..tostring(problem),color,warningColor)
                 end
                 rewindTransactionFinish(owner)
                 if enabled then resourceCardsSourceChanged()
@@ -4188,6 +4193,9 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         local settledKey=combatConfig.simpleScanKey(currentSeat,preview.entries,preview.sources,
             seatScan,otherWounds,observedDamageUnits,observedCommandCount)
         if settledKey==scanKey then combatConfig.lastSimpleScanKey=scanKey end
+    end
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil and zigguratPyramidRefresh~=nil then
+        zigguratPyramidRefresh()
     end
     if profile~=nil then trackerPrivate.profileFinish("combat.refresh",profile) end
 end

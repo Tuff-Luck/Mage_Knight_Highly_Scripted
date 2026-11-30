@@ -235,6 +235,7 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
         if effects.defenseCommitted then
             prompt=effects.defenseFlexible and "Defense adjustable →" or "Defense locked →"
         end
+        if trap then prompt="Trap damage on continuing →" end
         combatPanelSetAttribute("CombatDamagePhasePrompt","text",prompt)
         combatPanelSetAttribute("CombatDamagePhasePrompt","color",
             effects.defenseFlexible and "rgb(0.65,0.90,0.65)" or "White")
@@ -256,7 +257,9 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
             if trap then
                 if site.phase=="resolved" then text="Trap resolved"
                 elseif not trapReady then text="Leave one Trap face up"
-                elseif totalHeroWounds+totalDiscardWounds==0 then text="Confirm Block / Resolve Trap" end
+                elseif totalHeroWounds+totalDiscardWounds==0 and not effects.unitCommitPending
+                    and not effects.handDiscard and effects.destroyCount==0 and effects.stagedDiscardCount==0
+                    then text="Draw: 0 Wounds" end
             end
             if effects.defenseInvalid then text="Restore committed defense" end
             combatPanelSetAttribute("CombatTotalDamage","text",text)
@@ -265,7 +268,7 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                 or effects.handDiscard or effects.destroyCount>0
                 or effects.stagedDiscardCount>0 or effects.unitCommitPending
             combatPanelSetAttribute("CombatApplyWounds","interactable",
-                not effects.defenseInvalid and (trap and trapReady or not trap and (pending or changed))
+                not trap and not effects.defenseInvalid and (pending or changed)
                     and not combatConfig.woundApplying and not combatConfig.woundTransactionPending and "true" or "false")
             combatPanelSetAttribute("CombatApplyWounds","color",
                 effects.defenseInvalid and "rgb(0.58,0.20,0.18)"
