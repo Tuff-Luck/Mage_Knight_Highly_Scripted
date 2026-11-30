@@ -26,22 +26,26 @@ function M.heroSeats(order,dummyMage,resolveColor)
     end
     return heroes,dummySeats
 end
-local simpleFields={normal=true,powered=true,normalChoices=true,poweredChoices=true}
+-- normalPartial marks an unresolved option, not an extra payment. Selecting
+-- the first printed option resolves it for this deliberately limited probe.
+local simpleFields={normal=true,powered=true,normalChoices=true,poweredChoices=true,normalPartial=true}
 local function simpleRule(rule)
     if type(rule)~="table" then return false end
     for key in pairs(rule) do if not simpleFields[key] then return false end end
     return true
 end
 local function printedAmounts(effect)
-    if type(effect)~="table" then return nil end
+    if type(effect)~="table" then return false,{} end
     local out={}
+    local found=false
     for key,value in pairs(effect) do
         if key~="key" then
-            if not keys[key] or type(value)~="number" or value<0 then return nil end
+            if not keys[key] or type(value)~="number" or value<0 then return false,{} end
             out[key]=value
+            found=true
         end
     end
-    return next(out)~=nil and out or nil
+    return found,out
 end
 function M.scan(objects,catalog,rules,physical)
     local result={totals={},cards={},observed={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
@@ -65,28 +69,39 @@ function M.scan(objects,catalog,rules,physical)
                 elseif action then
                     local posture=physical.cardPosture(obj)
                     observation.posture=posture
-                    local amount
+                    -- Explicit false/table defaults avoid using an unset local
+                    -- as the success sentinel in the TTS interpreter.
+                    local accepted,amount=false,{}
                     if posture=="sideways" then
                         -- The ordinary tracker defaults to a resource based on
                         -- context; the probe intentionally uses Move 1 only.
-                        if data.resourceTracked~=false then amount={move=1} end
+                        if data.resourceTracked~=false then accepted=true amount={move=1} end
                     elseif posture=="upright" then
                         local rule=rules[data.resourceKey]
                         if simpleRule(rule) and data.resourceTracked~=false
                             and data.resourceAlwaysNeutral~=true then
-                            amount=printedAmounts(rule.normalChoices and rule.normalChoices[1] or rule.normal)
+                            local effect=rule.normal
+                            if type(rule.normalChoices)=="table" then effect=rule.normalChoices[1] end
+                            accepted,amount=printedAmounts(effect)
                         end
                     end
-                    if amount~=nil then
+                    if accepted==true then
                         result.cards[obj.guid]=amount
                         result.recognized=result.recognized+1
                         observation.resources=amount
-                        -- Iterate only the copied, numeric printed effects.
-                        -- Raw access avoids a missing-key/metatable fallback;
-                        -- count exactly the same fields that were recognised.
-                        for key,value in pairs(amount) do
-                            local previous=rawget(result.totals,key)
-                            rawset(result.totals,key,(type(previous)=="number" and previous or 0)+value)
+                        -- Check both operands at the point of use. Avoid
+                        -- compact and/or arithmetic or rawset with a missing
+                        -- value; TTS previously raised userdata arithmetic.
+                        for key in pairs(keys) do
+                            local value=amount[key]
+                            if type(value)=="number" then
+                                local previous=result.totals[key]
+                                if type(previous)=="number" then
+                                    result.totals[key]=previous+value
+                                else
+                                    result.totals[key]=value
+                                end
+                            end
                         end
                     elseif posture~="discard" then result.unsupported=result.unsupported+1 observation.skipped=true end
                 else result.unsupported=result.unsupported+1 observation.skipped=true end
