@@ -97,6 +97,12 @@ Global vector output now composes the published geometry from all seat drafts wi
 
 Unit wound preview synchronization and ordinary damage cleanup now affect only their own seat. The startup/rewind orphan sweep retains live registered previews and markers, and the nil-seat clear remains available for whole-table cleanup. A different seat cannot overwrite an existing preview GUID during relocation. The existing physical commit and transient-token classification are unchanged. No off-turn scans or physical commitment permissions have been enabled. Target-button ownership and independent UI rendering remain to be separated.
 
+## Resource pool and publication boundary — fifth slice
+
+Manual resource planning pools are now lazily allocated per seat by `Core/State.lua`. The active hero still reads the authoritative `gStates.resourceTracker` table directly (including saved signed spending and existing reset behaviour); other seats never alias it. A draft holds only Move, ordinary Influence and Healing offsets, not terrain costs, travel/Explore history, Reputation or City Shields. Completed outgoing drafts are retired with their runtime. No draft is copied into the real pool on handover yet: promotion/revalidation is a future step.
+
+The existing effective-value snapshot accepts an optional explicit seat for an already available scan and uses that seat's own draft offsets; the default active-player path is unchanged. Initial card/Unit option scoring uses the same seat-aware resource-pool accessor. There is no off-turn adjustment UI or scan producer yet. The actual scan publication function now refuses a non-active seat before touching any state, because it reconciles Unit history, rewards, movement, offers and other authoritative gameplay effects. A separate side-effect-free planning pipeline must precede enabling off-turn scans. Earlier scan stages also need auditing for mutations; this guard alone does not make them safe.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
