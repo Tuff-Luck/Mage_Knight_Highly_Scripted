@@ -130,6 +130,10 @@ Screenshot: seat 1 reports zero recognised/skipped; seat 2 reports one card and 
 
 User confirms occupied physical mats are 2 and 3. The automatic discovery correctly finds Tovak (seat 2, Move 2) and Krang (seat 3), but erroneously includes dummy Goldyx in physical seat 4. Krang's refresh raises TTS userdata arithmetic in BasicRead.scan (bundled Global line 51993, columns 58–108). Follow-up excludes the dummy by `gStates.positionMageKnight[5]` identity (matching the turn controller), filters explicit basic-read selections to real heroes, and replaces the compact resource accumulation expression with separate numeric operands and known keys. Each basic refresh catches errors independently and reports a failure instead of aborting other seats. The precise userdata origin is not confirmed; retest Rage and multiple basic cards. Explicit mock capacity tests can still request unused mats.
 
+## Third live basic-reading result
+
+Dummy exclusion passes; Arythea seat 2 reads Move 2 and Krang seat 3 reads sideways Move 1. After upright Rage and Determination are played, the primary tracker reports Attack 4 while the Krang probe shows Move 0, A/B/R/S/I/H all zero, 1 read/0 skipped. This is inconsistent with a successful basic scan of both cards. The follow-up iterates the actual copied effect fields using raw numeric accumulation, records per-card posture and resource data, adds a visible refresh counter, and returns a structured per-seat report from the manual console refresh. This distinguishes a stale click, physical zone membership, effect recognition and display errors. The production calculator is not used to supply the experimental totals. Live cause remains unconfirmed.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
