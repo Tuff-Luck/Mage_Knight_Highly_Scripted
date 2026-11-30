@@ -1,7 +1,32 @@
 -- Manual opt-in feasibility probe. NEVER run while playing a real game:
 -- Global UI.setXmlTable rebuilds the entire UI. Reload a disposable save after.
 local panels=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SeatPanels")
+local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.BasicRead")
+local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
 local originalXml,contexts=nil,nil
+
+local function refreshBasic(context)
+    if context.basicRead~=true or not context.expanded then return false end
+    local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
+    local zone=guid~=nil and getObjectFromGUID(guid) or nil
+    if zone==nil then
+        context.readingText="No play area for this seat"
+        context.move=0
+    else
+        local result=reading.scan(zone.getObjects(),gameCards or {},cardResourceDefinitions or {},{
+            readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
+            isMana=function(obj) return physical.manaColor(obj)~=nil end,
+            isOtherEffect=function(obj)
+                local kind=physical.resourceObjectKind(obj)
+                return kind=="skill" or kind=="factionReward" or kind=="unit" or kind=="puppet"
+            end
+        })
+        context.move=reading.familyTotal(result,"move")
+        context.readingText=reading.summary(result)
+    end
+    panels.render(UI,context)
+    return true
+end
 
 function resourceTrackerExperimentNoop() end
 
@@ -21,6 +46,7 @@ function resourceTrackerExperimentStart(options)
     local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack)
     if not ok then print("Multiplayer probe: "..tostring(combined)) return false end
     originalXml,contexts=xml,newContexts
+    for _,context in pairs(newContexts) do context.basicRead=options.basicRead==true end
     local applied,err=pcall(UI.setXmlTable,combined)
     if not applied or err==false then
         print("Multiplayer probe UI failed: "..tostring(err))
@@ -39,6 +65,7 @@ function resourceTrackerExperimentStart(options)
                 print("Multiplayer probe: seat "..seat.." UI missing or visibility mismatch; reload the test save")
             else
                 panels.initialize(UI,context)
+                if context.basicRead then refreshBasic(context) end
                 print("Multiplayer probe: seat "..seat.." ("..context.visibility..") roots found")
                 for _,id in ipairs({"ResourceTrackerDetail","resourceTrackerText","MovemAmountPlainText","CombatEnemyRow1Name","Canary"}) do
                     local qualified=panels.id(seat,id)
@@ -56,7 +83,17 @@ end
 function resourceTrackerExperimentClick(player,button,id)
     if contexts==nil or player==nil then return end
     local context=panels.click(contexts,player.color,button,id)
-    if context~=nil then panels.render(UI,context) end
+    if context~=nil then
+        if context.basicRead and context.expanded then refreshBasic(context)
+        else panels.render(UI,context) end
+    end
+end
+
+-- Console/test-script convenience only; no automatic scanning or polling.
+function resourceTrackerExperimentRefresh()
+    if contexts==nil or UI.loading then return false end
+    for _,context in pairs(contexts) do refreshBasic(context) end
+    return true
 end
 
 function resourceTrackerExperimentStop()
