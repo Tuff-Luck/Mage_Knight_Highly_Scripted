@@ -3,6 +3,52 @@
 -- observations in gStates. Lifecycle resets remain in CardRecognition.
 return function()
     local trackerPrivate={}
+    -- Seat-owned draft/visual state. The legacy coordinator binds one seat at
+    -- a time; this factory never reads turnOrder, UI or the saved game.
+    -- The remaining combatConfig fields, saved game actions and arrow registry
+    -- are intentionally NOT included yet.
+    trackerPrivate.runtimeBySeat={}
+    trackerPrivate.newSeatRuntime=function()
+        return {
+            shown={},
+            selectedResourceByGUID={},
+            choiceExpandedByGUID={},
+            choiceButtonShown={},
+            combatAssignmentState={seat=nil,selected=nil,targets={},explicit={}},
+            combatAssignmentJoined={},
+            combatAssignmentSlotSources={},
+            combatAssignmentRowTargets={},
+            combatEnemyPage=1,
+            combatAssignmentRowIndices={},
+            combatExpandedResults={},
+            combatReductionAttackChoice={},
+            combatReductionActiveSource={},
+            combatAttackChoiceByRow={},
+            combatTrackedSeat=nil,
+            combatTrackedEnemies={},
+            combatCalcOn=false,
+            combatEnemyInPlay=false,
+            combatCumbersomeActive=false,
+            combatPsychicActive=false,
+            combatDefeatFameRep={fame=0,rep=0},
+        }
+    end
+    trackerPrivate.seatRuntimeAt=function(seat)
+        if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4 then
+            return trackerPrivate.newSeatRuntime()
+        end
+        local runtime=trackerPrivate.runtimeBySeat[seat]
+        if runtime==nil then
+            runtime=trackerPrivate.newSeatRuntime()
+            trackerPrivate.runtimeBySeat[seat]=runtime
+        end
+        return runtime
+    end
+    trackerPrivate.retireSeatRuntime=function(seat)
+        if type(seat)=="number" and seat>=1 and seat<=4 then
+            trackerPrivate.runtimeBySeat[seat]=nil
+        end
+    end
     -- Small module-private state tables live here to keep sufficient headroom
     -- beneath Lua 5.2's 200-active-local limit when this module is bundled.
     trackerPrivate.generation={}
