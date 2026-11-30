@@ -1,0 +1,55 @@
+-- Event-driven, seat-local coalescing. No global polling or UI rebuild.
+-- Only dirty objects are sampled while a request is pending.
+local M={}
+function M.cancel(context)
+    context.pendingRead=nil
+end
+function M.queue(context,guid,waitForDie,deps)
+    if not deps.valid(context) then return end
+    local pending=context.pendingRead
+    if pending~=nil then
+        if guid~=nil then pending.guids[guid]=pending.guids[guid] or waitForDie==true end
+        pending.quiet=0
+        return
+    end
+    pending={guids={},quiet=0,attempts=0}
+    if guid~=nil then pending.guids[guid]=waitForDie==true end
+    context.pendingRead=pending
+    local function sample()
+        if context.pendingRead~=pending or not deps.valid(context) then return end
+        pending.attempts=pending.attempts+1
+        local ready=true
+        for id,die in pairs(pending.guids) do
+            local obj=deps.getObject(id)
+            if obj~=nil and (not deps.ready(obj) or (die and obj.resting==false)) then ready=false end
+        end
+        if ready then pending.quiet=pending.quiet+1 else pending.quiet=0 end
+        -- Two quiet samples allow delayed zone/rotation events to coalesce.
+        -- Bound the wait for a perpetually wobbling die or held object.
+        if pending.quiet<2 and pending.attempts<120 then
+            deps.wait(sample,6)
+            return
+        end
+        context.pendingRead=nil
+        if deps.valid(context) then deps.refresh(context) end
+    end
+    deps.wait(sample,6)
+end
+function M.zone(contexts,ctx,deps)
+    if ctx==nil or ctx.zoneInfo==nil or ctx.zoneInfo.kind~="play" or ctx.obj==nil then return end
+    local context=contexts[ctx.zoneInfo.seatPos]
+    if context==nil or not deps.valid(context) or not deps.relevant(ctx.obj) then return end
+    context.members=context.members or {}
+    context.members[ctx.objGUID]=true
+    M.queue(context,ctx.objGUID,ctx.obj.type=="Dice",deps)
+end
+function M.object(contexts,obj,waitForDie,deps)
+    if obj==nil or obj.guid==nil or not deps.relevant(obj) then return end
+    for _,context in pairs(contexts) do
+        if deps.valid(context) and ((context.members~=nil and context.members[obj.guid])
+            or deps.inside(context,obj)) then
+            M.queue(context,obj.guid,waitForDie==true or obj.type=="Dice",deps)
+        end
+    end
+end
+return M
