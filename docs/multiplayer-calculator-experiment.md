@@ -138,6 +138,10 @@ Dummy exclusion passes; Arythea seat 2 reads Move 2 and Krang seat 3 reads sidew
 
 Coral seat 2 reads two Move cards, total Move 4; Arythea seat 3 fails on upright Determination (bundled Global line 52051 columns 34–104, consistent with the compact accumulation expression). Refresh counters and manual console refresh work. Inspection of the real `src/Data.lua` catalog reveals Rage and Determination carry `normalPartial=true`, previously rejected by the simple-rule allowlist. This flag is now accepted for first-option preview only. The reader also returns an explicit boolean and fresh table for effect acceptance rather than relying on an unset local/nil sentinel, and checks both operands immediately before addition. The regression uses the actual catalog for Rage/Determination plus a mixed supported/skipped case. The console report flattens each card's details to avoid nested-table truncation. The TTS arithmetic failure still requires live verification.
 
+## Fifth live basic-reading result — basic recognition gate passed
+
+Screenshot following the catalog/accumulation fix: Coral (seat 2) has Stamina and Rage, Move 2 and Attack 2, 2 read/0 skipped; Norowas (seat 3) has Determination and Rage, Attack 4, 2 read/0 skipped. The primary tracker displays Block 2 and Attack 2, consistent with different selected options. Two real hero probes are present, no dummy. Refresh counts are distinct (2 and 7). The earlier userdata error remains in console history from the preceding load; no new failure is visible. This passes the basic printed-resource/physical-seat checkpoint, not the full card engine, automatic event routing, independent combat or separate-client testing. Proceed to reuse the production choice/payment/effect policies rather than expanding the temporary reader into a parallel calculator.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
