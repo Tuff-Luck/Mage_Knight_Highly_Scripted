@@ -303,7 +303,6 @@ apocalypseDragonCheckAndResolveDefeat=function()
 	if apocalypseDragonColoredHeadsDefeated()~=true then return false end
 
 	gStates.apocalypseDragonDefeated=true
-	gStates.apocalypseDragonDefeatedRound=gStates.currentRound
 	gStates.apocalypseDragonLairAttacked=true
 	if tonumber(gStates.apocalypseDragonHeadLevels.Control)~=0 then apocalypseDragonSetHeadLevel("Control",0) end
 
@@ -326,7 +325,6 @@ apocalypseDragonCheckAndResolveDefeat=function()
 	end
 
 	if scenarioUsesApocalypseDragon()~=true and gStates.apocalypseDragonCityPlaced==true then
-		gStates.apocalypseDragonCityDefeated=true
 		broadcastToAll("{en}The Apocalypse Dragon replacing the City has been defeated.{it}Il Drago dell'Apocalisse che sostituiva la Città è stato sconfitto.{ru}Дракон Апокалипсиса, заменивший город, побеждён.{zh-tw}取代城市的末日巨龍已被擊敗。{zh-cn}取代城市的末日巨龙已被击败。{ko}도시를 대신한 아포칼립스 드래곤을 쓰러뜨렸습니다.{es}El Dragón del Apocalipsis que sustituyó a la Ciudad ha sido derrotado.{fr}Le Dragon de l’Apocalypse qui remplaçait la Cité a été vaincu.{pt-br}O Dragão do Apocalipse que substituiu a Cidade foi derrotado.{de}Der Apokalypse-Drache, der die Stadt ersetzt hat, wurde besiegt.",{1,1,0.5})
 		local completesScenario=cityConquestScenarioEndAchieved~=nil and cityConquestScenarioEndAchieved()==true
 		if completesScenario==true and gStates.endGameAchieved=="false" then
@@ -994,11 +992,9 @@ function apocalypseDragonCityVariantTerrainRevealed(tile)
 	end
 
 	gStates.apocalypseDragonCityPlaced=true
-	gStates.apocalypseDragonCityDefeated=false
 	gStates.apocalypseDragonDefeated=false
 	gStates.apocalypseDragonLairAttacked=false
 	gStates.apocalypseDragonLairRevealed=true
-	gStates.apocalypseDragonCity={tileGUID=tile.guid,order=order,baseLevel=cityLevel}
 	local target,dragonRotation=apocalypseDragonPrepareCityLair(tile)
 	apocalypseDragonCityVariantApplyTerrainOverride()
 

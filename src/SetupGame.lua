@@ -248,8 +248,6 @@ local function setupGameRaw(player, mouseButton, id, rewindReady)
 		gStates.hexOverideSave=gStates.hexOverideSave or {}
 		gStates.apocalypseDragonCityRevealCount=0
 		gStates.apocalypseDragonCityPlaced=false
-		gStates.apocalypseDragonCityDefeated=false
-		gStates.apocalypseDragonCity=nil
 
 		--Close the setup menu and update the Help button
 		UI.setAttribute("Setup", "active", "false")

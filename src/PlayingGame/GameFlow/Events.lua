@@ -1105,10 +1105,6 @@ function __onObjectDrop_raw(player_color, dropped_object)
 				local liveAvatar=getObjectFromGUID(droppedGUID)
 				if liveAvatar~=nil then
 					refreshAvatarLocationOnly(avatarPlayerIndex,liveAvatar)
-					--Do not infer off-map status from avatarLocation: featureless terrain legitimately has no
-					--location label. Record whether the physical figure is actually on a revealed map hex.
-					local proxyHexes,proxyMapObjects=runtimeMapHexesAndObjects()
-					gStates.proxyAvatarOffMap=runtimeMapHexForPosition(proxyHexes,liveAvatar.getPosition(),proxyMapObjects)==nil
 				end
 			end
 			safeWaitCondition("Events.proxyDrop",finishProxyManualDrop,function()

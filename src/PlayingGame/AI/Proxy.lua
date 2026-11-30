@@ -2322,10 +2322,10 @@ function proxyProcessTurn(proxyIndex)
 	if avatar==nil or portal==nil then gStates.proxyTurnReport={moved=0,action="could not find their Hero or Portal",reason="Setup could not provide both required objects.",allowance=0} broadcastToAll("{en}Proxy Player could not find its Hero or Portal.{it}Il Giocatore Proxy non ha trovato il proprio Eroe o il Portale.{ru}Прокси-игрок не смог найти своего Героя или Портал.{zh-tw}代理玩家找不到英雄或傳送門。{zh-cn}代理玩家找不到英雄或传送门。{ko}프록시 플레이어가 영웅 또는 포털을 찾지 못했습니다.{es}El jugador Proxy no pudo encontrar su Héroe o Portal.{fr}Le joueur Proxy n’a pas pu trouver son Héros ou le Portail.{pt-br}O jogador Proxy não conseguiu encontrar seu Herói ou o Portal.{de}Der Proxy-Spieler konnte seinen Helden oder das Portal nicht finden.",{1,0.25,0.25}) proxyFinishTurn(hexes,mapObjects,proxyIndex) return end
 	local physicalStartHex=runtimeMapHexForPosition(hexes,avatar.getPosition(),mapObjects)
 	if physicalStartHex==nil then
-		avatar.unlock() avatar.setPosition({portal.position[1],1.5,portal.position[3]}) gStates.proxyAvatarOffMap=false
+		avatar.unlock() avatar.setPosition({portal.position[1],1.5,portal.position[3]})
 		stats.avatarLocation=gStates.gameScenario=="Against the Horsemen Blitz" and "glade" or "portal"
 		if gStates.gameScenario=="Against the Horsemen Blitz" then stats.avatarSharedHex=againstHorsemenSharedHexKey end
-	else gStates.proxyAvatarOffMap=false end
+	end
 	local crystals=proxySnapshotCrystals(stats)
 	local objective=proxyObjectiveObject()
 	local lastCard=nil

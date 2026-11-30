@@ -296,7 +296,6 @@ local function playerSetupDeployUniqueComponents(orderIndex,position,offsetPosit
 					params.position=proxyPos
 					params.callback_function=function(obj)
 						obj.unlock()
-						gStates.proxyAvatarOffMap=(onPortal~=true)
 						local proxyIndex=proxyPlayerIndex()
 						if proxyIndex~=nil and turnOrder[proxyIndex]~=nil then
 							-- Off-map Proxy has no logical avatar location; nil removes the key.
