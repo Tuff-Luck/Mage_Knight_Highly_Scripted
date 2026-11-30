@@ -2138,20 +2138,14 @@ combatConfig.woundLedger=function(seat)
     if gStates==nil or seat==nil then return nil end
     local ledger=gStates.combatWoundApplication
     if type(ledger)~="table" or ledger.seat~=seat then
-        ledger={seat=seat,applied={},cards={},preview={},hasPreview=false}
+        ledger={seat=seat,applied={},cards={},preview={},hasPreview=false,playDiscardApplied={},handDiscardApplied=false}
         gStates.combatWoundApplication=ledger
     end
     ledger.applied=ledger.applied or {}
     ledger.cards=ledger.cards or {}
     ledger.preview=ledger.preview or {}
     ledger.playDiscardApplied=ledger.playDiscardApplied or {}
-    -- Legacy saves only tracked the individual Paralysis application.
-    if ledger.handDiscardApplied==nil then
-        ledger.handDiscardApplied=false
-        for _,applied in pairs(ledger.applied) do
-            if applied.paralyse==true then ledger.handDiscardApplied=true break end
-        end
-    end
+    if ledger.handDiscardApplied==nil then ledger.handDiscardApplied=false end
     return ledger
 end
 
@@ -5794,12 +5788,6 @@ function resourceCardsThrowAwayReason(card)
         or (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition"))
         and gStates.throwAwayCleanupByGUID or nil
     if saved~=nil and saved[card.guid]~=nil then return saved[card.guid] end
-    -- Older saves taken midway through cleanup may have an X but no saved
-    -- verdict table. Only in that legacy recovery case is the physical
-    -- marker used as a migration fallback.
-    if gStates~=nil and gStates.preEndTurn==true
-        and gStates.throwAwayCleanupByGUID==nil
-        and resourceCardsMaximalEffectMarked(card) then return "maximalEffect" end
     return trackerPrivate.throwAwayLinksByGUID~=nil
         and trackerPrivate.throwAwayLinksByGUID[card.guid] or nil
 end

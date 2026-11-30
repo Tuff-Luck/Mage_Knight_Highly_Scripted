@@ -1,5 +1,5 @@
 -- End-turn Deed discards must not inherit the Play Area's temporary size.
--- Run from repository root: lua5.2 tools/test-deed-discard-scale.lua
+-- Run from repository root: lua5.2 tools/test-00-deed-discard-scale.lua
 local function read(path)
     local file=assert(io.open(path,"r"))
     local contents=file:read("*a")
@@ -16,7 +16,8 @@ local env={
     gameCards={},
     trashCan="trash",
     isQuestCardObject=function() return false end,
-    isSteadyTempoGUID=function() return false end
+    isSteadyTempoGUID=function() return false end,
+    resourceCardsThrowAwayReason=function(card) return nil end
 }
 setmetatable(env,{__index=_G})
 env.getObjectFromGUID=function() return nil end

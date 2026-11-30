@@ -167,7 +167,7 @@ for _,needle in ipairs({
 end
 assert(not rec:find('choices={{key="red",icon="other"}}',1,true),
     "Blue and White must never be rewritten as Red")
-assert(flow:find("and resourceCardsThrowAwayReason(card) or nil",1,true),
+assert(flow:find("local throwReason=resourceCardsThrowAwayReason(card)",1,true),
     "End-turn cleanup must use the shared throw-away verdict")
 assert(flow:find("resourceCardsArtifactBreakClear(card.guid)",1,true),
     "Cleanup must retire Break state")
@@ -251,8 +251,7 @@ do
         resourceCardsArtifactBroken=function(guid) return brokenByGUID[guid]==true end,
         resourceCardsArtifactBreakClear=function(guid) brokenByGUID[guid]=nil end
     },{__index=_G})
-    -- Load the real shared verdict so this covers the current cleanup path,
-    -- not the independently loaded legacy fallback.
+    -- Load the real shared verdict used by current cleanup.
     local verdictSource=section(rec,"function resourceCardsThrowAwayReason(card)",
         "-- The last End Turn click")
     assert(load(verdictSource,"Shared throw-away verdict","t",cleanupEnv))()

@@ -1131,21 +1131,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 		or (magicTalentReservedCard~=nil and magicTalentReservedCard(card.guid)) then return cardDestination,"retained","offerReserved" end
 	local keepInPlay=false
 	-- The decision belongs to the card state/link resolver, not its red X.
-	-- Keep a fallback for independently loaded older Global scripts.
-	local throwReason=resourceCardsThrowAwayReason~=nil
-		and resourceCardsThrowAwayReason(card) or nil
-	if resourceCardsThrowAwayReason==nil then
-		local legacyMarked=resourceCardsMaximalEffectMarked~=nil
-			and resourceCardsMaximalEffectMarked(card)
-		local data=gameCards[card.guid]
-		local artifact=data~=nil and data.cardType=="Artifact" and data.full==nil
-		if legacyMarked then throwReason="maximalEffect"
-		elseif artifact and resourceCardsArtifactBroken~=nil
-			and resourceCardsArtifactBroken(card.guid,card) then throwReason="artifact"
-		elseif card.is_face_down==true and not (data~=nil and data.full~=nil) then
-			throwReason="manual"
-		end
-	end
+	local throwReason=resourceCardsThrowAwayReason(card)
 	local linkedThrown=throwReason=="maximalEffect" or throwReason=="ritualAttack"
 
 	--Banner cards remain attached/available for their own banner handling.

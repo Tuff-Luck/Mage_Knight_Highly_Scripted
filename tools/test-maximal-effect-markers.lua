@@ -348,8 +348,8 @@ eq(methods.throwReason(training),"maximalEffect",
     "Saved cleanup verdict must survive lost transient link state")
 local priorSaved=env.gStates.throwAwayCleanupByGUID
 env.gStates.throwAwayCleanupByGUID=nil
-eq(methods.throwReason(training),"maximalEffect",
-    "Old mid-cleanup saves still recognise an existing red X")
+eq(methods.throwReason(training),nil,
+    "A presentation-only red X must not invent a throw-away verdict")
 env.gStates.throwAwayCleanupByGUID=priorSaved
 -- A copied Steady Tempo must be thrown away rather than retained for
 -- its normal End Turn placement decision.
