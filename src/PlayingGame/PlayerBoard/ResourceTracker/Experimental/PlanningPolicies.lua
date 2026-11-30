@@ -7,6 +7,11 @@ local sideways={{move=1},{siege=1},{ranged=1},{block=1},{attack=1},{influence=1}
 function M.newChoices(selections,posture)
     local choices=choicesFactory({},function() return selections end,{},posture)
     return {
+        options=function(rule,powered,side)
+            if side then return sideways end
+            return choices.sideChoices(rule,powered)
+        end,
+        category=choices.choiceCategory,
         effect=function(guid,rule,powered,side)
             local options=side and sideways or choices.sideChoices(rule,powered)
             if options~=nil and #options>0 then return choices.currentChoice(guid,powered,options,side) end
