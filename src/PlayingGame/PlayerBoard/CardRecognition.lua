@@ -1724,6 +1724,7 @@ local function combatCalcUpdate(monsters)
     -- The current scan owns this transient UI hint. No targeting or combat
     -- assignment is changed when the number of enemies changes.
     trackerPrivate.singleAutoEnemyGUID=enemyCount==1 and singleEnemyGUID or nil
+    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     return on
 end
 
