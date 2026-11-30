@@ -5,9 +5,25 @@ return function()
     local trackerPrivate={}
     -- Seat-owned draft/visual state. The legacy coordinator binds one seat at
     -- a time; this factory never reads turnOrder, UI or the saved game.
-    -- The remaining combatConfig fields, saved game actions and arrow registry
-    -- are intentionally NOT included yet.
+    -- Game-action transactions and the physical arrow/UI registry remain shared.
+    -- Calculation cache fields have seat owners; the live coordinator retains
+    -- raw aliases so ordinary Lua field access has no proxy/metatable overhead.
     trackerPrivate.runtimeBySeat={}
+    -- Include nullable cache keys in these explicit lists. pairs() alone
+    -- would fail to clear a previous seat's nil/default cache on activation.
+    trackerPrivate.seatCalculationConfigKeys={"amuletMana","artifactCombat","bowSourceModes",
+        "slotBowFamilies","effectSources","blockedEnemyCounts","resultRowCache",
+        "slotSelection","lastSimpleScanKey","scanAwaitingRescan"}
+    trackerPrivate.seatCalculationPrivateKeys={"combatBlockResultCache","singleAutoEnemyGUID","renderCombatNight"}
+    trackerPrivate.captureSeatCalculation=function(runtime,config)
+        if runtime==nil then return end
+        for _,key in ipairs(trackerPrivate.seatCalculationConfigKeys) do runtime.calculation.config[key]=config[key] end
+        for _,key in ipairs(trackerPrivate.seatCalculationPrivateKeys) do runtime.calculation.private[key]=trackerPrivate[key] end
+    end
+    trackerPrivate.activateSeatCalculation=function(runtime,config)
+        for _,key in ipairs(trackerPrivate.seatCalculationConfigKeys) do config[key]=runtime.calculation.config[key] end
+        for _,key in ipairs(trackerPrivate.seatCalculationPrivateKeys) do trackerPrivate[key]=runtime.calculation.private[key] end
+    end
     trackerPrivate.newSeatRuntime=function()
         return {
             shown={},
@@ -31,6 +47,13 @@ return function()
             combatCumbersomeActive=false,
             combatPsychicActive=false,
             combatDefeatFameRep={fame=0,rep=0},
+            calculation={
+                config={amuletMana={gold=false,black=false},
+                    artifactCombat={sword=false,bow=false,bowMode="double",swordFame=false,bowFame=false},
+                    bowSourceModes={},slotBowFamilies={},effectSources={},blockedEnemyCounts={},
+                    resultRowCache={},slotSelection={},lastSimpleScanKey=nil,scanAwaitingRescan=false},
+                private={combatBlockResultCache={},singleAutoEnemyGUID=nil,renderCombatNight=nil},
+            },
         }
     end
     trackerPrivate.seatRuntimeAt=function(seat)
