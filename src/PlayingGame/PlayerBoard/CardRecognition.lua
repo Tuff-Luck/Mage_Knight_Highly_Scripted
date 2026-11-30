@@ -6994,6 +6994,7 @@ function trackerPrivate.browserPaymentChanged(obj,seatPos)
 end
 
 function resourceCardsZoneEntered(ctx)
+    if resourceTrackerExperimentEvents~=nil then resourceTrackerExperimentEvents.zone(ctx) end
     if ctx~=nil and ctx.zoneInfo~=nil and ctx.zoneInfo.kind=="play" then
         trackerPrivate.browserPaymentChanged(ctx.obj,ctx.zoneInfo.seatPos)
     end
@@ -7001,6 +7002,7 @@ function resourceCardsZoneEntered(ctx)
 end
 
 function resourceCardsZoneLeft(ctx)
+    if resourceTrackerExperimentEvents~=nil then resourceTrackerExperimentEvents.zone(ctx) end
     if ctx~=nil and ctx.zoneInfo~=nil and ctx.zoneInfo.kind=="play" then
         trackerPrivate.browserPaymentChanged(ctx.obj,ctx.zoneInfo.seatPos)
     end
@@ -7017,6 +7019,7 @@ trackerPrivate.checkCardChoicesAfterDrop=function(guid,seatPos)
 end
 
 function resourceCardsObjectMoved(obj,stabilized)
+    if resourceTrackerExperimentEvents~=nil then resourceTrackerExperimentEvents.moved(obj) end
     trackerPrivate.browserPaymentChanged(obj)
     return trackerPrivate.objectEvents.objectMoved(obj,stabilized,trackerPrivate,resourceObjectKind,manaColor,queueSeat,combatEnemyData,cardInSeatPlayArea,scheduleChoiceResetAfterPlay,combatTrackedSeat,combatTrackedEnemies)
 end
