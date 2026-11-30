@@ -46,6 +46,14 @@ assert(env.resourceCardsEffectiveValue("influence","generated",active)==5)
 assert(env.resourceCardsEffectiveValue("influence","generated",other)==4)
 assert(env.resourceCardsEffectiveValue("healing","healing",other)==5)
 assert(env.resourceCardsEffectiveValue("attack","physical",other)==2)
+-- Real initial-choice scoring must use the same seat-owned offsets.
+env.resourceCardScanBySeat[1].cards={}
+env.resourceCardScanBySeat[2].cards={}
+local choiceFactory=assert(loadfile(root.."ResourceTracker/Cards/ResourceChoices.lua","t",env))()
+local scores=choiceFactory(private,function() return {} end,{},nil).trackerChoiceScores
+assert(scores("unused",1).influence==5,"Active score excludes interaction modifiers")
+assert(scores("unused",2).influence==4 and scores("unused",2).healing==5,
+    "Planning score never borrows the active hero's spending")
 assert(not env.resourceCardsEffectiveValueSnapshot(3).open,"Minimised draft unavailable")
 assert(not env.resourceCardsEffectiveValueSnapshot(4).open,"No scan means no draft display")
 assert(not env.resourceCardsEffectiveValueSnapshot(5).open,"Dummy cannot have planning UI")
