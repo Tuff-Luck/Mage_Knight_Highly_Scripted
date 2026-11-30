@@ -283,6 +283,7 @@ function M.beforeTurnHandoff(nextSeat,resetChoices)
     resetChoices()
     if gStates~=nil then
         gStates.resourceCardMoveRoles={}
+        gStates.resourceCardWoundSnapshots={}
         gStates.resourceCardSelectedChoices={}
         gStates.resourceCardConversions={}
         gStates.resourceCardPrimaryTargets={}

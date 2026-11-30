@@ -7,6 +7,9 @@ function M.resetDepartedCard(guid,seatPos,getChoices,getExpanded)
     if gStates~=nil and gStates.resourceCardPlayOrder~=nil then
         gStates.resourceCardPlayOrder[guid]=nil
     end
+    if gStates~=nil and gStates.resourceCardWoundSnapshots~=nil then
+        gStates.resourceCardWoundSnapshots[guid]=nil
+    end
     getChoices()[guid]=nil
     if gStates~=nil and gStates.resourceCardMoveRoles~=nil then
         gStates.resourceCardMoveRoles[guid]=nil
@@ -37,7 +40,9 @@ function M.scheduleChoiceReset(guid,seatPos,getChoices,getExpanded,trackerPrivat
             and (gStates.resourceCardPlayOrder==nil
                 or gStates.resourceCardPlayOrder[guid]==nil)
             and (gStates.resourceCardMoveRoles==nil
-                or gStates.resourceCardMoveRoles[guid]==nil))) then return end
+                or gStates.resourceCardMoveRoles[guid]==nil)
+            and (gStates.resourceCardWoundSnapshots==nil
+                or gStates.resourceCardWoundSnapshots[guid]==nil))) then return end
     trackerPrivate.choiceResetGenerationByGUID[guid]=(trackerPrivate.choiceResetGenerationByGUID[guid] or 0)+1
     local serial=trackerPrivate.choiceResetGenerationByGUID[guid]
     -- On release, check X/Z instead of waiting for the shallow zone's Y

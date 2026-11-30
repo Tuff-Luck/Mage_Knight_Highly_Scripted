@@ -6516,7 +6516,8 @@ function resourceCardsReturnedToHand(card,seatPos)
         and not resourceCardsMaximalEffectMarked(card)
         and not (gStates.artifactBreaks~=nil and gStates.artifactBreaks[guid]~=nil)
         -- The scan may already have erased the X before settled hand entry.
-        and not (gStates.resourceCardPlayOrder~=nil and gStates.resourceCardPlayOrder[guid]~=nil) then return end
+        and not (gStates.resourceCardPlayOrder~=nil and gStates.resourceCardPlayOrder[guid]~=nil)
+        and not (gStates.resourceCardWoundSnapshots~=nil and gStates.resourceCardWoundSnapshots[guid]~=nil) then return end
     if linked~=nil then linked[guid]=nil end
     if trackerPrivate.throwAwaySourcesByGUID~=nil then trackerPrivate.throwAwaySourcesByGUID[guid]=nil end
     if gStates.throwAwayCleanupByGUID~=nil then gStates.throwAwayCleanupByGUID[guid]=nil end
@@ -6554,6 +6555,25 @@ end
 -- Wound tokens. The button is shown only for the broken side, and player
 -- action is required; scanning must NEVER delete a Wound just because an
 -- artifact briefly changed posture.
+function resourceCardsRecountWoundsClicked(player,value,id)
+    if player==nil or value~="-1" or not resourceCardsDetailsOpen()
+        or not resourceCardsPlayerCanEdit(player.color) or gStates==nil
+        or gStates.preEndTurn==true then return end
+    local guid=type(id)=="string" and id:match("^ResourceCardChoice_([0-9a-f]+)_recountWounds$")
+    local active=turnOrder[gStates.turnNumber]
+    if guid==nil or active==nil or not cardInSeatPlayArea(guid,active.seatPos)
+        or combatConfig.phaseObjectLocked(guid) then return end
+    local card=getObjectFromGUID(guid)
+    local data=gameCards[guid]
+    local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+    local snapshot=gStates.resourceCardWoundSnapshots~=nil
+        and gStates.resourceCardWoundSnapshots[guid] or nil
+    if card==nil or card.is_face_down or cardPosture(card)~="upright"
+        or rule==nil or rule.woundBonus==nil or snapshot==nil then return end
+    snapshot.recount=true
+    resourceCardsSourceChanged()
+end
+
 function resourceCardsTranquilityDrawClicked(player,value,id)
     if player==nil or value~="-1" or not resourceCardsDetailsOpen()
         or not resourceCardsPlayerCanEdit(player.color) then return end

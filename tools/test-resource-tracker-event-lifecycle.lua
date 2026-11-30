@@ -5,7 +5,7 @@ local frames,conditions={},{}
 local open=true
 local object={guid="card",ready=false}
 local env=setmetatable({
-    gStates={resourceCardPlayOrder={card=1}},turnOrder={{seatPos=1}},
+    gStates={resourceCardPlayOrder={card=1},resourceCardWoundSnapshots={card={count=4}}},turnOrder={{seatPos=1}},
     resourceCardsPanelOpen=function() return open end,
     getObjectFromGUID=function(guid) return object end,
     safeWaitFrames=function(owner,callback,n) frames[#frames+1]=callback end,
@@ -52,4 +52,5 @@ eq(choices.card,nil,"Delayed reset uses current choice table")
 eq(expanded.card,nil,"Delayed reset uses current expansion table")
 eq(original.card.effect,"attack","Replaced table is untouched")
 eq(env.gStates.resourceCardPlayOrder.card,nil,"Genuine departure retires play ordinal")
+eq(env.gStates.resourceCardWoundSnapshots.card,nil,"Genuine departure retires Wound snapshot")
 print("Event scheduling and live-table lifecycle regressions passed")
