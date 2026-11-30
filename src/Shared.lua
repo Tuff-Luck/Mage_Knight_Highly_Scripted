@@ -421,11 +421,12 @@ end
 --string means "visible to everyone".
 local GLOBAL_UI_PUBLIC_VISIBILITY_IDS={
 	"MainGame","NoticeBoard","topButtons","Mage1LevelBoard","Mage2LevelBoard","Mage3LevelBoard","Mage4LevelBoard",
-	"LevelUpRules","PlayerSeating","ObjectRotating","ResourceTracker","CombatCalculatorHelp","Setup","GameReminder","EndReminder","welcome",
+	"LevelUpRules","PlayerSeating","ObjectRotating","Setup","GameReminder","EndReminder","welcome",
 	"CoopAssault","cameraControl","zigguratPyramidInteract",
 }
 local GLOBAL_UI_RUNTIME_VISIBILITY_IDS={
 	"ScoreBoard","ExtraTurnChoice","WallAssaultChoice","CoralDrawChoice","MineClaimChoice","CombatDamageConfirm","cameraControlDetail",
+	"ResourceTracker","CombatEnemyPanel","CombatCalculatorHelp","ResourceTrackerObserverHeader",
 }
 
 function setUIVisibility(id,viewers)
@@ -464,6 +465,7 @@ function reassertGlobalUIVisibility()
 		local visibility=UI.getAttribute(id,"visibility")
 		UI.setAttribute(id,"visibility",visibility or "")
 	end
+	if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
 end
 
 --Used to join a table of strings with translation brackets
@@ -653,6 +655,75 @@ function positionToColor(turnNumber)
 		end
 	end
 	return color
+end
+
+-- A seat owns its preference, while the current turn still owns the single
+-- calculation engine. Only visibility changes when an observer clicks.
+-- Keep this routing separate from tracker state so independent seat panels
+-- can replace the shared viewer later without changing game permissions.
+local function resourceTrackerViewerSeat(color)
+    if gStates==nil or gStates.firstStarted~=true or (gStates.playerCount or 0)<2
+        or color==nil or color=="Black" or color=="Grey" then return nil end
+    for index,entry in ipairs(turnOrder or {}) do
+        if entry.seatPos~=nil and entry.seatPos>=1 and entry.seatPos<=4
+            and positionToColor(index)==color then return entry.seatPos end
+    end
+    return nil
+end
+
+function resourceTrackerRefreshViewerVisibility()
+    if gStates==nil or gStates.firstStarted~=true then return end
+    local current=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
+    if current==nil then return end
+    local hidden,shown,hiddenSet={},{"Black","Grey"},{}
+    if (gStates.playerCount or 0)>1 then
+        for index,entry in ipairs(turnOrder) do
+            local seat=entry.seatPos
+            if seat~=nil and seat~=current.seatPos and seat>=1 and seat<=4
+                and not resourceCardsSeatEnabled(seat) then
+                local color=positionToColor(index)
+                if color~="Black" and color~="Grey" and not hiddenSet[color] then
+                    hiddenSet[color]=true
+                    hidden[#hidden+1]=color
+                end
+            end
+        end
+    end
+    if #hidden==0 then
+        UI.setAttribute("ResourceTrackerObserverHeader","active","false")
+        for _,id in ipairs({"ResourceTracker","CombatEnemyPanel","CombatCalculatorHelp"}) do
+            setUIVisibility(id)
+        end
+        return
+    end
+    for _,color in ipairs(Player.getAvailableColors()) do
+        if not hiddenSet[color] then shown[#shown+1]=color end
+    end
+    -- Never pass an empty visibility list: TTS interprets that as public.
+    for _,id in ipairs({"ResourceTracker","CombatEnemyPanel","CombatCalculatorHelp"}) do
+        setUIVisibility(id,shown)
+    end
+    setUIVisibility("ResourceTrackerObserverHeader",hidden)
+    UI.setAttribute("ResourceTrackerObserverHeader","active","true")
+end
+
+function resourceTrackerToggleObserver(player,mouseButton,id)
+    if id~="DisplayResourceTrackerDetails" and id~="ResourceTrackerObserverRestore" then return false end
+    if mouseButton~="-1" then return id=="ResourceTrackerObserverRestore" end
+    local color=player~=nil and player.color or nil
+    local seat=resourceTrackerViewerSeat(color)
+    local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    if seat==nil or current==nil or seat==current.seatPos then
+        return id=="ResourceTrackerObserverRestore" -- stale observer click: never change the active seat
+    end
+    if Player[color]==nil or Player[color].seated~=true then return true end
+    -- Explicit open/close rather than invert: repeated/stale UI clicks are idempotent.
+    local enabled=id=="ResourceTrackerObserverRestore"
+    if resourceCardsSeatEnabled(seat)~=enabled then
+        resourceCardsSetSeatEnabled(enabled,seat)
+        resourceTrackerRefreshViewerVisibility()
+    end
+    return true
 end
 
 --TTS team assignments are the source of truth. Do not mirror them into gStates: players may
