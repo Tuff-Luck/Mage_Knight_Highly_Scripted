@@ -157,7 +157,9 @@ function M.click(contexts,color,button,id)
     if control=="DisplayResourceTrackerDetails" and button=="-1" then
         context.expanded=not context.expanded
     elseif control=="MovemAmountPlainAdjust" and context.expanded and (button=="-1" or button=="-2") then
-        context.move=math.max(0,context.move+(button=="-1" and 1 or -1))
+        if not context.basicRead then
+            context.move=math.max(0,context.move+(button=="-1" and 1 or -1))
+        end
     else return nil end
     return context
 end
@@ -167,9 +169,19 @@ function M.render(ui,context)
     end
     set("ResourceTracker","height",context.expanded and "140" or "35")
     set("ResourceTrackerDetail","active",context.expanded and "true" or "false")
-    set("CombatEnemyPanel","active",context.expanded and "true" or "false")
+    set("CombatEnemyPanel","active",context.expanded and not context.basicRead and "true" or "false")
     set("Canary","active",context.expanded and "true" or "false")
-    set("MovemAmountPlainText","text","Move : "..context.move)
+    if context.basicRead then
+        set("resourceTrackerText","text","Seat "..context.seat.." basic read")
+        set("MoveCostHeader","active","false")
+        set("MoveCosts","active","false")
+        set("ResourceTrackerAddRow","active","false")
+        set("Canary","height","48")
+        set("Canary","text",context.readingText or "Click Move to read mat")
+        set("MovemAmountPlainText","text","Move : "..context.move.."  (refresh)")
+    else
+        set("MovemAmountPlainText","text","Move : "..context.move)
+    end
 end
 -- Reapply known values and active states once the rebuilt UI is ready.
 function M.initialize(ui,context)
