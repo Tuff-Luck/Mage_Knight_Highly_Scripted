@@ -1,0 +1,58 @@
+# Multiplayer calculator experiment
+
+Branch: `WIP-Multiplayer-Calculator`. Do not merge until feasibility and performance have been measured.
+
+## Objective
+
+The first goal is simultaneous **planning of distributed co-op assault enemies**. Later, independent execution may be considered. Ordinary off-turn planning is an enabling step rather than the feature's primary purpose. Shared offer browsers, mana, map actions, reward claiming and End Turn remain owned by the current game turn for now. The independent observer minimisation implementation is shared with Main-WIP.
+
+## Probe 1 — Global UI capacity and routing
+
+No experiment runs automatically, and the production calculator still uses the active seat only.
+
+**Use a disposable two-player test save; do not use a live game.** The probe rebuilds Global XML once with copies of the real tracker and combat roots, namespaced by hero seat, and sets root visibility for the specified TTS player colour. It contains isolated mock values, not recognised cards or real combat results. The production panels remain present for comparison. Probe controls cannot call game actions.
+
+After bundling the branch, call from a test script or Global scripting console:
+
+```lua
+Global.call("resourceTrackerExperimentStart", {
+    seatColors = {[1]="Blue", [2]="Red"},
+    maxEnemyRows = 1
+})
+```
+
+Substitute the actual available colours. Omit seatColors to derive colours from the current turn order. Omit maxEnemyRows to test the full layout. A one-row copy provides a compact, potentially paginated alternative; the existing production panel is unchanged.
+
+Each selected colour should see only its probe at a lower screen position. Verify the following:
+
+1. Both probe roots actually appear for both clients. The log reports original, added and total XML node counts and checks visibility attributes after five frames.
+2. Left/right click the Move row: only that player's mock Move number changes.
+3. Click the probe's header: only that player's probe collapses, including its combat panel. The normal calculator is unaffected.
+4. Change seat colours and verify no cross-colour action is accepted. (Probe colours intentionally remain fixed for the session; reload/restart with new assignments.)
+5. Compare one-row and full-panel variants, then try three/four selected colours only if the smaller tests succeed.
+6. Stop with `Global.call("resourceTrackerExperimentStop")` or reload the disposable save. Stopping restores the pre-probe XML snapshot, not a live game state. Do not play during the probe.
+
+Static source measurement: ResourceTracker.xml currently contains 222 opening UI elements including the observer header, and CombatEnemyPanel.xml contains 1,063. A full extra calculator therefore adds roughly 1,280 elements, excluding help/confirmation. The existing Global UI plus three or four such copies may approach or exceed the historically observed UI capacity. This is why a compact/paginated combat panel is a candidate, rather than assuming full cloning will scale.
+
+## Next: ownership audit before enabling off-turn scans
+
+| Owner | Current code | Migration rule |
+|---|---|---|
+| Seat viewer | Shared.lua, ResourceTracker.xml | Keep visibility independent of scan/commit permissions. |
+| Physical observations | CardRecognition.renderSeat, ObjectEvents, ScanObservation, ScanPublication | Existing per-seat maps; current-turn gates must become explicitly seat-aware. |
+| Runtime selections and combat caches | CardRecognition.lua, Core/State.lua | Per-seat context for choices, combatConfig mutable fields, pending damage, tracked enemies and result caches; immutable catalogs shared. |
+| Resources and manual offsets | gStates.resourceTracker, UI.lua, ResourceOperations | Isolate planning totals and offsets by seat; do not change live terrain rules. |
+| Assignment arrows and targets | Combat/AttackAssignments.lua | Partition assignment registry, pending targets, damage specs and refresh/clear calls by seat. |
+| Game action and damage commitment | gStates.combatWoundApplication, card/unit callbacks, Combat.lua | Off-turn planning must never draw, give wounds, spend shared resources, change fame/reputation, recruit or expose new information. Require current-turn authority independently of viewer ownership. |
+| Handover and rewind | TrackerLifecycle, Turn.lua, Combat.lua, Events.lua | Preserve other players' drafts. Validate against authoritative state when a seat becomes active; reset only the completed seat. |
+| Co-op assault progression | Combat.lua, faction leaders, Volkare and other scenario callers | Examine enemy distribution and current reward/combat handoff before allowing any out-of-turn commitment. |
+
+First actual state refactor should keep only the existing active-seat execution path. Do not temporarily modify gStates.turnNumber to make an off-turn scan work; delayed callbacks and shared game actions would target the wrong hero.
+
+## Performance gate
+
+Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
+
+## Validation status
+
+The branch contains a mocked Lua regression test (`tools/test-multiplayer-calculator-probe.lua`) and the Main-WIP observer test. Neither proves the TTS UI capacity or per-client render behaviour. Run them and the existing tracker suite locally; live multiplayer UI testing is required before implementing independent calculation. No live combat, save or rewind behaviour is changed by the probe until explicitly started.
