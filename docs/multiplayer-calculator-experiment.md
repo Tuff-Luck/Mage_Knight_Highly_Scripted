@@ -23,9 +23,11 @@ Global.call("resourceTrackerExperimentStart", {
 
 Substitute the actual available colours. Omit seatColors to derive colours from the current turn order. Omit maxEnemyRows to test the full layout. A one-row copy provides a compact, potentially paginated alternative; the existing production panel is unchanged.
 
-Each selected colour should see only its probe at a lower screen position. Verify the following:
+Each selected colour should see only its probe at a lower screen position. For single-machine testing, set `showAllOnBlack = true` and sit at Black. All selected probes are vertically separated and Black may adjust each mock context. This is a temporary test-only capability: the finished Black/multihand interface must follow the current turn and display just that hero's calculator.
 
-1. Both probe roots actually appear for both clients. The log reports original, added and total XML node counts and checks visibility attributes after five frames.
+The probe waits for UI loading to finish, reapplies key visibility/active/text values, and adds a small diagnostic label (`Probe N / Colour`) to distinguish a blank cloned layout from a missing UI element. Verify the following:
+
+1. Both probe roots actually appear for both clients. The log reports original, added and total XML node counts and checks visibility and key text attributes after UI loading.
 2. Left/right click the Move row: only that player's mock Move number changes.
 3. Click the probe's header: only that player's probe collapses, including its combat panel. The normal calculator is unaffected.
 4. Change seat colours and verify no cross-colour action is accepted. (Probe colours intentionally remain fixed for the session; reload/restart with new assignments.)
@@ -33,6 +35,10 @@ Each selected colour should see only its probe at a lower screen position. Verif
 6. Stop with `Global.call("resourceTrackerExperimentStop")` or reload the disposable save. Stopping restores the pre-probe XML snapshot, not a live game state. Do not play during the probe.
 
 Static source measurement: ResourceTracker.xml currently contains 222 opening UI elements including the observer header, and CombatEnemyPanel.xml contains 1,063. A full extra calculator therefore adds roughly 1,280 elements, excluding help/confirmation. The existing Global UI plus three or four such copies may approach or exceed the historically observed UI capacity. This is why a compact/paginated combat panel is a candidate, rather than assuming full cloning will scale.
+
+## First live result
+
+Two seats, one enemy row: 3,108 existing nodes plus 742 probe nodes (3,850 total). White/Orange seat switching revealed the panel backgrounds but not the contents. Black correctly saw no probes in the original test mode. This confirms root visibility, not complete rendering or capacity. The follow-up probe adds explicit Black testing and diagnostic labels; the cause of the blank contents is not yet confirmed.
 
 ## Next: ownership audit before enabling off-turn scans
 
