@@ -79,6 +79,12 @@ The existing active-turn execution path now binds a seat-owned runtime draft fro
 
 This is deliberately only the first ownership slice. `combatConfig` mutable caches/transactions, the global arrow and damage registry, the saved resource offsets and other game actions still belong to the active turn. Do not run another seat through the active aliases or change `gStates.turnNumber` for calculations. Later work will move these remaining mutable fields and pass explicit contexts to calculation functions. Existing solo and Black/multihand UI and scan paths remain unchanged; no new XML is constructed.
 
+## Reconciliation and calculation-cache ownership
+
+Merged Main-WIP commit `3045cf09` (wound-count snapshot and Recount) with both experimental and main history as parents. The per-play saved snapshot remains authoritative active-turn state; off-turn planning must eventually model it separately. Both Recount and Tranquility draw callbacks are registered and included in the assembly audit.
+
+The second ownership slice adds seat-local calculation caches and raw active aliases for mana permissions, artifact combat effects, bow modes, combat slot/effect/result caches, blocked counts, the last-simple-scan key, the rescan flag, block-result cache, single-target hint and temporary combat night observation. Explicit key lists restore nil values as well as tables. Capture at scan/cleanup/handover boundaries and bind on turn changes without per-field proxy overhead. Physical UI attribute caches, pending wound transactions, phase previews, Sacrifice conversion snapshots, persistent manual offsets and assignment arrows deliberately remain shared active-turn state. No off-turn scans are enabled. Extend the seat runtime regression to verify cache isolation and removal of stale scan keys.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
