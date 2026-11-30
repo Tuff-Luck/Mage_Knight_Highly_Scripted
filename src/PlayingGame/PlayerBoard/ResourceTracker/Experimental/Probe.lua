@@ -26,9 +26,19 @@ local function readBasic(context)
         })
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)
+        -- The TTS console abbreviates deeply nested report tables. Flatten
+        -- each observed card so its posture and exact resources remain visible.
+        local details={}
+        for _,entry in ipairs(result.observed) do
+            local fields={}
+            for key,value in pairs(entry.resources or {}) do fields[#fields+1]=key.."="..tostring(value) end
+            table.sort(fields)
+            details[#details+1]=entry.guid.." "..entry.rule.." "..tostring(entry.posture or "unsupported")
+                .." "..table.concat(fields," ")..(entry.skipped and " skipped" or "")
+        end
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
             recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
-            cards=result.observed,unsettled=result.unsettled}
+            cards=table.concat(details,"; "),unsettled=result.unsettled}
         local cards={}
         for _,obj in ipairs(objects) do
             if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
