@@ -139,13 +139,15 @@ function resourceCardsSeatEnabled(seat)
     return seat~=nil and (settings==nil or settings[seat]~=false)
 end
 
-function resourceCardsSetSeatEnabled(enabled)
+function resourceCardsSetSeatEnabled(enabled,seat)
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    if current==nil or current.seatPos==nil then return end
+    if gStates==nil then return end
+    seat=seat or (current~=nil and current.seatPos or nil)
+    if seat==nil then return end
     if type(gStates.resourceTrackerEnabledBySeat)~="table" then
         gStates.resourceTrackerEnabledBySeat={true,true,true,true}
     end
-    gStates.resourceTrackerEnabledBySeat[current.seatPos]=enabled==true
+    gStates.resourceTrackerEnabledBySeat[seat]=enabled==true
 end
 
 -- Observers cannot change resources, target arrows, damage allocations or layout.
@@ -6795,6 +6797,7 @@ end
 
 -- The Global UI is shared, but its expanded/collapsed preference belongs to a seat.
 function resourceCardsAfterTurnHandoff(previousSeat)
+    if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.afterTurnHandoff(previousSeat)
 end
 
@@ -6802,6 +6805,7 @@ end
 -- Wait for the actual UI state rather than treating startup's collapsed XML
 -- defaults as a player pressing OFF. Explicit minimization cancels this wait.
 function resourceCardsOnLoad(restoringSave)
+    if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.onLoad(restoringSave,trackerPrivate)
 end
 
