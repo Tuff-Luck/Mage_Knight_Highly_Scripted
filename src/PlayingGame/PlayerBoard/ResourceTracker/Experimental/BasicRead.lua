@@ -44,7 +44,7 @@ local function printedAmounts(effect)
     return next(out)~=nil and out or nil
 end
 function M.scan(objects,catalog,rules,physical)
-    local result={totals={},cards={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
+    local result={totals={},cards={},observed={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
     local ordered,seen={},{}
     for _,obj in ipairs(objects or {}) do
         if obj.guid~=nil and not seen[obj.guid] then
@@ -57,11 +57,14 @@ function M.scan(objects,catalog,rules,physical)
     for _,obj in ipairs(ordered) do
         if obj.type=="Card" then
             local data=catalog[obj.guid]
+            local observation={guid=tostring(obj.guid),rule=data~=nil and tostring(data.resourceKey) or "unknown"}
+            result.observed[#result.observed+1]=observation
             local action=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action")
             if obj.is_face_down~=true then
-                if not physical.readyForXZ(obj) then result.unsettled=true
+                if not physical.readyForXZ(obj) then result.unsettled=true observation.posture="moving"
                 elseif action then
                     local posture=physical.cardPosture(obj)
+                    observation.posture=posture
                     local amount
                     if posture=="sideways" then
                         -- The ordinary tracker defaults to a resource based on
@@ -77,21 +80,17 @@ function M.scan(objects,catalog,rules,physical)
                     if amount~=nil then
                         result.cards[obj.guid]=amount
                         result.recognized=result.recognized+1
-                        -- TTS reported userdata arithmetic on the compact
-                        -- accumulation expression. Use known resource keys and
-                        -- explicitly numeric operands; never add a table lookup
-                        -- or an engine-backed value directly.
-                        for key in pairs(keys) do
-                            local value=amount[key]
-                            if type(value)=="number" then
-                                local previous=result.totals[key]
-                                if type(previous)~="number" then previous=0 end
-                                result.totals[key]=previous+value
-                            end
+                        observation.resources=amount
+                        -- Iterate only the copied, numeric printed effects.
+                        -- Raw access avoids a missing-key/metatable fallback;
+                        -- count exactly the same fields that were recognised.
+                        for key,value in pairs(amount) do
+                            local previous=rawget(result.totals,key)
+                            rawset(result.totals,key,(type(previous)=="number" and previous or 0)+value)
                         end
-                    elseif posture~="discard" then result.unsupported=result.unsupported+1 end
-                else result.unsupported=result.unsupported+1 end
-            end
+                    elseif posture~="discard" then result.unsupported=result.unsupported+1 observation.skipped=true end
+                else result.unsupported=result.unsupported+1 observation.skipped=true end
+            else observation.posture="face down" end
         elseif physical.isMana(obj) then result.hasMana=true
         elseif physical.isOtherEffect(obj) then result.unsupported=result.unsupported+1 end
     end
