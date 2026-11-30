@@ -50,8 +50,8 @@ setmetatable(env,{__index=_G})
 
 -- Load the real UI callback and its layout constants/functions, without starting TTS.
 local callbackSource=slice(uiSource,"local RESOURCE_TRACKER_EXPANDERS={",
-    "local RESOURCE_TRACKER_ZERO_TEXT_COLOR=")
-local renderSource=slice(uiSource,"local RESOURCE_TRACKER_ZERO_TEXT_COLOR=",
+    "local resourceTrackerDisplayCache=")
+local renderSource=slice(uiSource,"local resourceTrackerDisplayCache=",
     "function resetResourceTrackerState()")
 local callback=assert(load(callbackSource..renderSource..
     "\nreturn {click=resourceTracker,layout=resourceTrackerSyncLayout,restore=resourceTrackerRestoreExpandedLayout,render=refreshResourceTrackerText}",

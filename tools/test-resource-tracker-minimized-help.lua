@@ -9,7 +9,7 @@ local function read(path)
 end
 local src=read("src/PlayingGame/Interface/UI.lua")
 local first=assert(src:find("local RESOURCE_TRACKER_EXPANDERS={",1,true))
-local last=assert(src:find("local RESOURCE_TRACKER_ZERO_TEXT_COLOR=",first,true))
+local last=assert(src:find("local resourceTrackerDisplayCache=",first,true))
 local attrs={
     ResourceTracker={active="true",height="35"},
     ResourceTrackerDetail={active="false",height="140"},

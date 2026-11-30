@@ -2287,14 +2287,6 @@ local RESOURCE_TRACKER_FIELDS={	["MovemAmountPlain"]={"move", "move", "{en}Move 
 					["InfluAmountReput"]={"influence", "reputation", "{en}Reputation : {it}Reputazione : {ru}Репутация: {zh-tw}聲譽：{zh-cn}声誉：{ko}평판 : {es}Reputación : {fr}Réputation : {pt-br}Reputação : {de}Reputation : "},
 					["InfluAmountCityS"]={"influence", "cityShields", "{en}City Shields : {it}Scudi nella Città : {ru}Щиты на городе: {zh-tw}城市的盾徽：{zh-cn}城市的盾徽：{ko}도시 방패 토큰 : {es}Escudos de la Ciudad : {fr}Boucliers de Ville : {pt-br}Escudos das Cidades : {de}Stadtschilde : "},
 					["HealiAmountPlain"]={"healing", "healing", "{en}Healing : {it}Guarigione : {ru}Лечение: {zh-tw}治療：{zh-cn}治疗：{ko}치유 : {es}Curación : {fr}Guérison : {pt-br}Cura : {de}Heilung : "}}
-local RESOURCE_TRACKER_TOTAL_FIELDS={
-	SiegeAmountPlain="siege",
-	RangeAmountPlain="ranged",
-	BlockAmountPlain="block",
-	AttacAmountPlain="attack",
-	InfluAmountPlain="influence"
-}
-
 local MOVE_COST_FIELDS={	["Plain"]={"plains", "{en}Plains : {it}Pianure : {ru}Равнины: {zh-tw}平原：{zh-cn}平原：{ko}평지 :{es}Llanuras : {fr}Plaines : {pt-br}Planícies : {de}Ebenen : "},
 				["Hills"]={"hills", "{en}Hills : {it}Colline : {ru}Холмы: {zh-tw}丘陵：{zh-cn}丘陵：{ko}언덕 : {es}Colinas : {fr}Collines : {pt-br}Colinas : {de}Hügel : "},
 				["Fores"]={"forest", "{en}Forests : {it}Foreste : {ru}Леса: {zh-tw}森林：{zh-cn}森林：{ko}숲 : {es}Bosques : {fr}Forêts : {pt-br}Florestas : {de}Wälder : "},
@@ -2426,7 +2418,6 @@ function resourceTracker(player, mouseButton, id)
 	end
 end
 
-local RESOURCE_TRACKER_ZERO_TEXT_COLOR="#555555" -- Adjust this shade to tune empty-resource contrast.
 local resourceTrackerDisplayCache={}
 local resourceTrackerTextInputs={}
 function invalidateResourceTrackerDisplayCache()

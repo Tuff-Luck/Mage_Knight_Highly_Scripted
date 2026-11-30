@@ -214,7 +214,7 @@ function councilApocalypseFactionKeepCount(seatPos)
     for _,obj in ipairs(map.getObjects()) do
         if isShieldObject(obj) and councilApocalypseFactionForMage(shieldOwner(obj))==side then
             local pos=obj.getPosition()
-            local tile,hex,sitePos,feature=terrainHexAtPosition(pos)
+            local tile,hex,_,feature=terrainHexAtPosition(pos)
             if feature=="keep" and tile~=nil then found[tile.guid..":"..tostring(hex)]=true end
         end
     end

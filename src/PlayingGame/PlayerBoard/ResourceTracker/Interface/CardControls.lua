@@ -114,7 +114,7 @@ return function(deps)
             return
         end
 
-        local rows,signatureParts,visibleAssets,assetSeen=trackerPrivate.cardControlOptions.buildRows(
+        local rows,signatureParts,visibleAssets=trackerPrivate.cardControlOptions.buildRows(
             card,cardData,rule,choices,powered,inventorySpec,inventorySets,repeatLink,
             posture,isSkill,choiceExpandedByGUID[card.guid],shapeshiftField)
         if rows==nil then
@@ -333,7 +333,6 @@ return function(deps)
                     xml[#xml+1]=button
                 end
                 if not row.expanded and entry.targetResource~=nil then
-                    local resource=row.index>0 and ("set"..row.index..":"..entry.targetResource) or entry.targetResource
                     local targetX=x
                     if #row.entries>1 or (repeatLink~=nil and repeatLink.count>1) then
                         -- Skill tokens push the target button out a further half button width.

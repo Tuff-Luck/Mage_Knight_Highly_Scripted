@@ -33,7 +33,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
                     assigned[#assigned+1]=source
                 end
             end
-            local total,armour,dead,fort=combatRangeResult(
+            local _,_,dead,fort=combatRangeResult(
                 combatRangeGroupEntry(members),assigned)
             if members[1].attackOnly then dead=false end
             return dead,fort,assigned
@@ -133,7 +133,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
         -- Report the earned amount, even if immunity or the Armour floor makes
         -- some of it ineffective. Effects retain a separate target/control.
         for _,source in ipairs(active) do
-            local target,key,locked=linkedTarget(source)
+            local target,key=linkedTarget(source)
             if target~=nil then
                 local amount=(earned[source.guid] or 0)*(source.explosiveBolt or 0)
                 local applied=appliedBySource[source.guid] or 0

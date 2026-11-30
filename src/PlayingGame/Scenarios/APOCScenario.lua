@@ -1668,7 +1668,6 @@ local function destroyRestoreLocationInternal(playerDud, mouseButton, id, type, 
 				for i=1, 7, 1 do
 					local hexFeature=terrainTiles[obj.guid].hexFeature[searchOrder[i]]:sub(1,4)
 					if gStates.againstTheApocSitePosition~=7 and hexFeature==featureSearch[gStates.againstTheApocSitePosition] then
-						local hexPos=angleToXY(obj, searchOrder[i])
 						local terrainGUID=obj.guid
 						local hexAngle=searchOrder[i]
 						local drawnToken=takeDestroyedSiteToken(getObjectFromGUID(terrainGUID),hexAngle)

@@ -2998,7 +2998,6 @@ function apocalypseQuestEndRoundCleanup(onComplete)
 	local ready={}
 	local preparedCount=0
 	local settledCount=0
-	local reported={}
 	local function returnPrepared(entry,callback)
 		local card=entry.card
 		local deck=QuestPrivate.apocalypseQuestLiveDeck()
