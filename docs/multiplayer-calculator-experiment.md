@@ -85,6 +85,12 @@ Merged Main-WIP commit `3045cf09` (wound-count snapshot and Recount) with both e
 
 The second ownership slice adds seat-local calculation caches and raw active aliases for mana permissions, artifact combat effects, bow modes, combat slot/effect/result caches, blocked counts, the last-simple-scan key, the rescan flag, block-result cache, single-target hint and temporary combat night observation. Explicit key lists restore nil values as well as tables. Capture at scan/cleanup/handover boundaries and bind on turn changes without per-field proxy overhead. Physical UI attribute caches, pending wound transactions, phase previews, Sacrifice conversion snapshots, persistent manual offsets and assignment arrows deliberately remain shared active-turn state. No off-turn scans are enabled. Extend the seat runtime regression to verify cache isolation and removal of stale scan keys.
 
+## Assignment and damage draft ownership — third slice
+
+`AttackAssignments.lua` now maintains an active-only seat-owned logical draft: source assignment registry/counter, pending targeting, block-link and ready-unit selections, damage allocations, pending damage, damage spec and reconciliation signature. The coordinator binds it to the actual turn at the existing seat binding boundary. First bind adopts current aliases; completed outgoing drafts are retired after normal cleanup. Capture on persistence, damage reconciliation, restoration, cleanup and handoff. No caller can request an arbitrary seat through the binding API. Saved assignments/damage still use the existing active-turn schema and committed phase lock.
+
+Physical arrows, preview Wound tokens/decals, target buttons, pointer refresh scheduling and their shared rendering caches remain active-turn only. Pending transactions and `phasePreview` are still shared. This slice is an ownership foundation, not permission to switch contexts during a scan: off-turn execution is still prohibited. Future multi-seat rendering must compose all seat arrow geometry rather than overwrite Global vector lines and must scope preview cleanup to its owner.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
