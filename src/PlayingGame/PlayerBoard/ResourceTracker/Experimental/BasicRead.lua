@@ -10,6 +10,22 @@ local keys={move=true,siege=true,ranged=true,block=true,attack=true,influence=tr
 for _,family in ipairs({"siege","ranged","block","attack"}) do
     for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do keys[family..suffix]=true end
 end
+-- Use the same real-hero identity as the turn controller. The dummy can
+-- occupy a physical mat numbered 1..4, rather than the logical dummy slot 5.
+function M.heroSeats(order,dummyMage,resolveColor)
+    local heroes,dummySeats={},{}
+    for index,entry in ipairs(order or {}) do
+        local seat=entry.seatPos
+        if type(seat)=="number" and seat%1==0 and seat>=1 and seat<=4 then
+            if dummyMage~=nil and entry.mage==dummyMage then
+                dummySeats[seat]=true
+            else
+                heroes[seat]={mage=entry.mage,color=resolveColor(index)}
+            end
+        end
+    end
+    return heroes,dummySeats
+end
 local simpleFields={normal=true,powered=true,normalChoices=true,poweredChoices=true}
 local function simpleRule(rule)
     if type(rule)~="table" then return false end
@@ -61,7 +77,18 @@ function M.scan(objects,catalog,rules,physical)
                     if amount~=nil then
                         result.cards[obj.guid]=amount
                         result.recognized=result.recognized+1
-                        for key,value in pairs(amount) do result.totals[key]=(result.totals[key] or 0)+value end
+                        -- TTS reported userdata arithmetic on the compact
+                        -- accumulation expression. Use known resource keys and
+                        -- explicitly numeric operands; never add a table lookup
+                        -- or an engine-backed value directly.
+                        for key in pairs(keys) do
+                            local value=amount[key]
+                            if type(value)=="number" then
+                                local previous=result.totals[key]
+                                if type(previous)~="number" then previous=0 end
+                                result.totals[key]=previous+value
+                            end
+                        end
                     elseif posture~="discard" then result.unsupported=result.unsupported+1 end
                 else result.unsupported=result.unsupported+1 end
             end
@@ -73,7 +100,9 @@ end
 function M.familyTotal(result,family)
     local amount=0
     for key,value in pairs(result.totals or {}) do
-        if key==family or key:sub(1,#family)==family and keys[key] then amount=amount+value end
+        if type(value)=="number" and (key==family or key:sub(1,#family)==family and keys[key]) then
+            amount=amount+value
+        end
     end
     return amount
 end
