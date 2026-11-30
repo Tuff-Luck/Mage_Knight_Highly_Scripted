@@ -9,6 +9,25 @@ return function()
     -- Calculation cache fields have seat owners; the live coordinator retains
     -- raw aliases so ordinary Lua field access has no proxy/metatable overhead.
     trackerPrivate.runtimeBySeat={}
+    -- Draft offsets are deliberately not stored in gStates. The active hero's
+    -- live pool remains the existing save-compatible authoritative table.
+    -- Planning must never alias another hero's actual spending or terrain state.
+    trackerPrivate.resourceDraftBySeat={}
+    trackerPrivate.resourceTrackerForSeat=function(seat)
+        local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+        if active~=nil and active.seatPos==seat then
+            return gStates.resourceTracker
+        end
+        if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4 then return nil end
+        local draft=trackerPrivate.resourceDraftBySeat[seat]
+        if draft==nil then
+            -- No map movement spending, terrain costs, Reputation or city
+            -- modifiers in a combat-planning pool.
+            draft={move={move=0},influence={generated=0},healing={healing=0}}
+            trackerPrivate.resourceDraftBySeat[seat]=draft
+        end
+        return draft
+    end
     -- Include nullable cache keys in these explicit lists. pairs() alone
     -- would fail to clear a previous seat's nil/default cache on activation.
     trackerPrivate.seatCalculationConfigKeys={"amuletMana","artifactCombat","bowSourceModes",
@@ -70,6 +89,7 @@ return function()
     trackerPrivate.retireSeatRuntime=function(seat)
         if type(seat)=="number" and seat>=1 and seat<=4 then
             trackerPrivate.runtimeBySeat[seat]=nil
+            trackerPrivate.resourceDraftBySeat[seat]=nil
         end
     end
     -- Small module-private state tables live here to keep sufficient headroom
