@@ -7,11 +7,13 @@ local originalXml,contexts=nil,nil
 
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded then return false end
+    context.readCount=(context.readCount or 0)+1
     local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
     local zone=guid~=nil and getObjectFromGUID(guid) or nil
     if zone==nil then
         context.readingText="No play area for this seat"
         context.move=0
+        context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
         local objects=zone.getObjects()
         local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
@@ -24,6 +26,9 @@ local function readBasic(context)
         })
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)
+        context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
+            recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
+            cards=result.observed,unsettled=result.unsettled}
         local cards={}
         for _,obj in ipairs(objects) do
             if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
@@ -42,6 +47,7 @@ local function refreshBasic(context)
     if ok then return result end
     context.move=0
     context.readingText="Read failed; see console"
+    context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
     panels.render(UI,context)
     print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
     return false
@@ -132,8 +138,21 @@ end
 -- Console/test-script convenience only; no automatic scanning or polling.
 function resourceTrackerExperimentRefresh()
     if contexts==nil or UI.loading then return false end
-    for _,context in pairs(contexts) do refreshBasic(context) end
-    return true
+    local report={}
+    for seat=1,4 do
+        local context=contexts[seat]
+        if context~=nil and context.basicRead then
+            if context.expanded then
+                refreshBasic(context)
+                report[#report+1]=context.lastRead
+            else
+                report[#report+1]={seat=seat,hero=context.hero,minimized=true}
+            end
+        end
+    end
+    -- Return plain Lua data: TTS's Lua console displays Global.call results
+    -- even when ordinary script print messages are not visible in game chat.
+    return report
 end
 
 function resourceTrackerExperimentStop()
