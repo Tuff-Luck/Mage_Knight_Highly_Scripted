@@ -129,7 +129,13 @@ return function(trackerPrivate,getSelections,choiceLetters,cardPosture)
     -- Tracker family totals (including manual +/-), excluding this card's previous
     -- contribution so it cannot vote for its own old selection.
     local function trackerChoiceScores(guid,seatPos)
-        local tracker=gStates~=nil and gStates.resourceTracker or nil
+        local tracker
+        if trackerPrivate.resourceTrackerForSeat~=nil then
+            tracker=trackerPrivate.resourceTrackerForSeat(seatPos)
+        else
+            -- Compatibility for isolated choice-policy fixtures.
+            tracker=gStates~=nil and gStates.resourceTracker or nil
+        end
         local previous=resourceCardScanBySeat[seatPos]
         local estimated=previous~=nil and previous.totals or {}
         local record=previous~=nil and previous.cards[guid] or nil
