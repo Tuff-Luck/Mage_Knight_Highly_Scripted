@@ -47,8 +47,31 @@ local function printedAmounts(effect)
     end
     return found,out
 end
+local function collectChoices(result,planning,observation,data,rule,side)
+    if not planning or not planning.choiceControls then return end
+    local powered=observation.powered==true
+    local options=planning.choices.options(rule,powered,side)
+    if type(options)~="table" then return end
+    local row={guid=observation.guid,name=type(data.name)=="table" and data.name[1] or observation.rule,
+        sideways=side,powered=powered,options={}}
+    local _,selected=planning.choices.effect(row.guid,rule,powered,side)
+    row.selected=selected
+    for _,effect in ipairs(options) do
+        local accepted,amount=printedAmounts(effect)
+        local key=planning.choices.category(effect)
+        if accepted and type(key)=="string" then
+            local parts={}
+            for resource,value in pairs(amount) do
+                parts[#parts+1]=resource:sub(1,1):upper()..resource:sub(2).." "..value
+            end
+            table.sort(parts)
+            row.options[#row.options+1]={key=key,label=table.concat(parts,"+")}
+        end
+    end
+    if #row.options>1 then result.choiceRows[#result.choiceRows+1]=row end
+end
 function M.scan(objects,catalog,rules,physical,planning)
-    local result={totals={},cards={},observed={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
+    local result={totals={},cards={},observed={},choiceRows={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
     local ordered,seen={},{}
     if planning~=nil then
         result.manaEvaluated=true
@@ -80,7 +103,9 @@ function M.scan(objects,catalog,rules,physical,planning)
                         -- The ordinary tracker defaults to a resource based on
                         -- context; the probe intentionally uses Move 1 only.
                         if data.resourceTracked~=false then
-                            if planning~=nil then accepted,amount=printedAmounts(planning.choices.effect(obj.guid,nil,false,true))
+                            if planning~=nil then
+                                accepted,amount=printedAmounts(planning.choices.effect(obj.guid,nil,false,true))
+                                collectChoices(result,planning,observation,data,nil,true)
                             else accepted=true amount={move=1} end
                         end
                     elseif posture=="upright" then
@@ -92,6 +117,7 @@ function M.scan(objects,catalog,rules,physical,planning)
                             if planning~=nil then
                                 observation.powered=result.powered[obj.guid]==true
                                 effect=planning.choices.effect(obj.guid,rule,observation.powered,false)
+                                collectChoices(result,planning,observation,data,rule,false)
                             end
                             accepted,amount=printedAmounts(effect)
                         end
