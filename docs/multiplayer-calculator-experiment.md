@@ -91,6 +91,12 @@ The second ownership slice adds seat-local calculation caches and raw active ali
 
 Physical arrows, preview Wound tokens/decals, target buttons, pointer refresh scheduling and their shared rendering caches remain active-turn only. Pending transactions and `phasePreview` are still shared. This slice is an ownership foundation, not permission to switch contexts during a scan: off-turn execution is still prohibited. Future multi-seat rendering must compose all seat arrow geometry rather than overwrite Global vector lines and must scope preview cleanup to its owner.
 
+## Physical visual ownership — fourth slice
+
+Global vector output now composes the published geometry from all seat drafts with the non-combat vectors. The active-only renderer publishes one seat's latest geometry; other published drafts are retained, and completed outgoing drafts are retired on the existing handoff. The existing signature/repair logic operates on the composed set. The solo path avoids copying the active line list (a bounded four-slot lookup only when bound). Movement overlays also use the composed result. This is a compositor foundation, not simultaneous arrow generation: independent off-turn geometry producers and movement routing are still needed.
+
+Unit wound preview synchronization and ordinary damage cleanup now affect only their own seat. The startup/rewind orphan sweep retains live registered previews and markers, and the nil-seat clear remains available for whole-table cleanup. A different seat cannot overwrite an existing preview GUID during relocation. The existing physical commit and transient-token classification are unchanged. No off-turn scans or physical commitment permissions have been enabled. Target-button ownership and independent UI rendering remain to be separated.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
