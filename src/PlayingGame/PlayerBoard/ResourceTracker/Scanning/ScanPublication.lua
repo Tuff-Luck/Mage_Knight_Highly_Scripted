@@ -2,6 +2,11 @@
 local M={}
 
 function M.publish(context)
+    -- Publication includes actual game actions (Unit history, Fame/Rep,
+    -- movement and offer UI). Fail closed before any effects for an off-turn
+    -- or stale scan. A future planning publisher must be a separate path.
+    local active=gStates~=nil and turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
+    if active==nil or active.seatPos~=context.seatPos then return false end
     local seatPos, records, resourceCardsMoveRole = context.seatPos, context.records, context.resourceCardsMoveRole
     local trackerPrivate, combatEnemyInPlay, terrainModifiers = context.trackerPrivate, context.combatEnemyInPlay, context.terrainModifiers
     local terrainModifierPrecedes, totals, movementEffects = context.terrainModifierPrecedes, context.totals, context.movementEffects
