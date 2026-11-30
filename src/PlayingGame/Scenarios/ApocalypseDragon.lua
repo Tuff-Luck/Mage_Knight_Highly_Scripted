@@ -910,6 +910,37 @@ local apocalypseDragonCityTileGUIDs={
 	[GUID.tile.city05]=true,[GUID.tile.city06]=true,[GUID.tile.city07]=true,[GUID.tile.city08]=true
 }
 
+-- Shared landed City footprint. Scenario callers retain reveal, level and possession policy.
+function apocalypseDragonPrepareCityLair(tile)
+	local tilePos=tile.getPosition()
+	local tileRotation=tile.getRotation()
+	local tileYaw=tileRotation.y or tileRotation[2] or 180
+	local dragonRotation={0,tileYaw,180}
+	local positions={
+		{tilePos[1],0.97,tilePos[3]},
+		(function() local xy=angleToXY(tile,"240",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)(),
+		(function() local xy=angleToXY(tile,"300",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)()
+	}
+	local hexes={}
+	for index,pos in ipairs(positions) do
+		local bearing=terrainHexBearing(tile,pos)
+		hexes[#hexes+1]={bearing=bearing,position=pos,formerCity=index==1}
+		if bearing~=nil then
+			local feature=terrainTiles[tile.guid].hexFeature[bearing] or ""
+			--Sites under the figure are ignored; rampaging/draconum enemies are not sites and remain.
+			if feature~="rampaging" and feature~="draconum" then
+				gStates.hexOverideSave=gStates.hexOverideSave or {}
+				gStates.hexOverideSave[tile.guid]=gStates.hexOverideSave[tile.guid] or {}
+				gStates.hexOverideSave[tile.guid][bearing]=""
+				runtimeMapSetHexFeature(tile.guid,bearing,"")
+			end
+		end
+	end
+	local target={positions[1][1],1.18,positions[1][3]}
+	gStates.apocalypseDragonLair={tileGUID=tile.guid,hexes=hexes,position=target,rotation=dragonRotation,cityHexKey=tile.guid.."|"..tostring(hexes[1].bearing)}
+	return target,dragonRotation
+end
+
 function apocalypseDragonCityVariantApplyTerrainOverride()
 	if gStates==nil or gStates.apocalypseDragonCityPlaced~=true or gStates.apocalypseDragonLair==nil then return false end
 	local key=gStates.apocalypseDragonLair.cityHexKey
@@ -968,32 +999,7 @@ function apocalypseDragonCityVariantTerrainRevealed(tile)
 	gStates.apocalypseDragonLairAttacked=false
 	gStates.apocalypseDragonLairRevealed=true
 	gStates.apocalypseDragonCity={tileGUID=tile.guid,order=order,baseLevel=cityLevel}
-	local tilePos=tile.getPosition()
-	local tileRotation=tile.getRotation()
-	local tileYaw=tileRotation.y or tileRotation[2] or 180
-	local dragonRotation={0,tileYaw,180}
-	local positions={
-		{tilePos[1],0.97,tilePos[3]},
-		(function() local xy=angleToXY(tile,"240",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)(),
-		(function() local xy=angleToXY(tile,"300",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)()
-	}
-	local hexes={}
-	for index,pos in ipairs(positions) do
-		local bearing=terrainHexBearing(tile,pos)
-		hexes[#hexes+1]={bearing=bearing,position=pos,formerCity=index==1}
-		if bearing~=nil then
-			local feature=terrainTiles[tile.guid].hexFeature[bearing] or ""
-			--Sites under the figure are ignored; rampaging/draconum enemies are not sites and remain.
-			if feature~="rampaging" and feature~="draconum" then
-				gStates.hexOverideSave=gStates.hexOverideSave or {}
-				gStates.hexOverideSave[tile.guid]=gStates.hexOverideSave[tile.guid] or {}
-				gStates.hexOverideSave[tile.guid][bearing]=""
-				runtimeMapSetHexFeature(tile.guid,bearing,"")
-			end
-		end
-	end
-	local target={positions[1][1],1.18,positions[1][3]}
-	gStates.apocalypseDragonLair={tileGUID=tile.guid,hexes=hexes,position=target,rotation=dragonRotation,cityHexKey=tile.guid.."|"..tostring(hexes[1].bearing)}
+	local target,dragonRotation=apocalypseDragonPrepareCityLair(tile)
 	apocalypseDragonCityVariantApplyTerrainOverride()
 
 	local dragon=getObjectFromGUID(apocalypseDragon.model)

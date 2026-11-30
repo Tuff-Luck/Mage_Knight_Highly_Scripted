@@ -92,7 +92,7 @@ The project is authored as Lua modules and bundled by Sebastian's Tabletop Simul
 | `src/PlayingGame/Scenarios/SOTScenario.lua` | Shades of Tezla scenario-specific rules for Realm of the Dead and Hidden Valley. |
 | `src/PlayingGame/Scenarios/APOCScenario.lua` | Apocalypse scenario runtime: Fractured Lands, Horsemen, Dragon, destroyed sites and Fury elite eligibility. |
 | `src/PlayingGame/Scenarios/FanScenario.lua` | Fan-created scenario victory rules, including the custom Conquest variants and War of Four. |
-| `src/PlayingGame/Scenarios/ApocalypseDragon.lua` | Shared Apocalypse Dragon infrastructure for all Dragon scenarios: head levels/setup, landed Dragon combat, common choice helpers, and the interstitial Dragon-turn shell shared by Against the Dragon and Fury. |
+| `src/PlayingGame/Scenarios/ApocalypseDragon.lua` | Shared Apocalypse Dragon infrastructure for all Dragon scenarios: head levels/setup, landed Dragon combat, common choice helpers, and the interstitial Dragon-turn shell shared by Against the Dragon and Fury. Both City-replacement scenarios share the landed footprint and covered-site removal helper. |
 | `src/PlayingGame/Scenarios/Horsemen.lua` | Shared Four Horsemen entity/combat layer for Against the Horsemen and Apocalypse is Here: level projection, individual attacks/defeats, shared restore state and defeat summaries. |
 | `src/PlayingGame/GameFlow/Scoring.lua` | End-game and scenario scoring. |
 | `src/PlayingGame/AI/Common.lua` | Shared automated-player helpers. |

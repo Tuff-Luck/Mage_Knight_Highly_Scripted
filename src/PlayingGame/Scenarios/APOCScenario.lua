@@ -900,32 +900,7 @@ apocalypseIsHereRevealDragonCity=function(tile)
 	if apocalypseIsHereActive()~=true or tile==nil or gStates.apocalypseHereDragonCityRevealed==true then return false end
 	gStates.apocalypseHereDragonCityRevealed=true
 	gStates.apocalypseDragonLairRevealed=true
-	local tilePos=tile.getPosition()
-	local tileRotation=tile.getRotation()
-	local tileYaw=tileRotation.y or tileRotation[2] or 180
-	local dragonRotation={0,tileYaw,180}
-	local positions={
-		{tilePos[1],0.97,tilePos[3]},
-		(function() local xy=angleToXY(tile,"240",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)(),
-		(function() local xy=angleToXY(tile,"300",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)()
-	}
-	local hexes={}
-	for i,pos in ipairs(positions) do
-		local bearing=terrainHexBearing(tile,pos)
-		hexes[#hexes+1]={bearing=bearing,position=pos,formerCity=i==1}
-		if bearing~=nil then
-			local feature=terrainTiles[tile.guid].hexFeature[bearing] or ""
-			--The three Dragon spaces ignore printed sites; printed rampaging enemies remain and become Possessed.
-			if feature~="rampaging" and feature~="draconum" then
-				gStates.hexOverideSave=gStates.hexOverideSave or {}
-				gStates.hexOverideSave[tile.guid]=gStates.hexOverideSave[tile.guid] or {}
-				gStates.hexOverideSave[tile.guid][bearing]=""
-				runtimeMapSetHexFeature(tile.guid,bearing,"")
-			end
-		end
-	end
-	local target={positions[1][1],1.18,positions[1][3]}
-	gStates.apocalypseDragonLair={tileGUID=tile.guid,hexes=hexes,position=target,rotation=dragonRotation,cityHexKey=tile.guid.."|"..tostring(hexes[1].bearing)}
+	local target,dragonRotation=apocalypseDragonPrepareCityLair(tile)
 	apocalypseIsHereApplyDragonCityTerrainOverride()
 	local dragon=getObjectFromGUID(apocalypseDragon.model)
 	local bag=getObjectFromGUID(GUID.bag.apocalypseDragon)

@@ -866,10 +866,20 @@ apocalypseQuestFinalizeEnemyFacing=function(enemy, faceUp)
 	end,2)
 end
 
+local apocalypseQuestEnemyDiscardByType={
+	gray=GUID.bag.discard.keepGarrison,
+	purple=GUID.bag.discard.towerGarrison,
+	white=GUID.bag.discard.cityGarrison,
+	red=GUID.bag.discard.draconum,
+	green=GUID.bag.discard.orcs,
+	tan=GUID.bag.discard.dungeon,
+	yellow=GUID.bag.discard.ruin
+}
+
 apocalypseQuestPlaceNamedEnemy=function(card, pileName, enemyName, faceUp, offsetX)
 	if card==nil or monsterPiles[pileName]==nil then return nil end
 	local bag=getObjectFromGUID(monsterPiles[pileName])
-	local discardGUID=({gray=GUID.bag.discard.keepGarrison, purple=GUID.bag.discard.towerGarrison, white=GUID.bag.discard.cityGarrison, tan=GUID.bag.discard.dungeon, red=GUID.bag.discard.draconum, green=GUID.bag.discard.orcs, yellow=GUID.bag.discard.ruin})[pileName]
+	local discardGUID=apocalypseQuestEnemyDiscardByType[pileName]
 	local discard=discardGUID~=nil and getObjectFromGUID(discardGUID) or nil
 	local wantedGUID=nil
 	local source=nil
@@ -2515,15 +2525,6 @@ function QuestPrivate.apocalypseQuestUnderSiegeFailure(card,playerIndex)
 	end
 end
 
-local apocalypseQuestEnemyDiscardByType={
-	gray=GUID.bag.discard.keepGarrison,
-	purple=GUID.bag.discard.towerGarrison,
-	white=GUID.bag.discard.cityGarrison,
-	red=GUID.bag.discard.draconum,
-	green=GUID.bag.discard.orcs,
-	tan=GUID.bag.discard.dungeon
-}
-
 local function apocalypseQuestDetachPossessedForDiscard(enemy)
 	if enemy==nil then return end
 	local detached=clearPossessedEnemy(enemy)
@@ -2535,7 +2536,10 @@ end
 
 local function apocalypseQuestEnemyDiscardDestination(enemy)
 	if enemy==nil or monsterPugs[enemy.guid]==nil then return nil end
-	local discardGUID=apocalypseQuestEnemyDiscardByType[monsterPugs[enemy.guid].pugType]
+	local pugType=monsterPugs[enemy.guid].pugType
+	-- Quest enemy cleanup does not discard Ruin site tokens.
+	if pugType=="yellow" then return nil end
+	local discardGUID=apocalypseQuestEnemyDiscardByType[pugType]
 	return discardGUID~=nil and getObjectFromGUID(discardGUID) or nil
 end
 
