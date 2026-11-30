@@ -6840,6 +6840,7 @@ end
 trackerPrivate.bindSeatRuntime=function()
     local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
     local seat=active~=nil and active.seatPos or nil
+    if attackAssignmentsBindActiveSeat~=nil then attackAssignmentsBindActiveSeat() end
     if trackerPrivate.activeSeatRuntime~=nil and trackerPrivate.runtimeSeat==seat then return end
     local previous=trackerPrivate.activeSeatRuntime
     if previous~=nil then
