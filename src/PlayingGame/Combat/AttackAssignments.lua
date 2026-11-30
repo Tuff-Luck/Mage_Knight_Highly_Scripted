@@ -45,6 +45,71 @@ local scheduleRefresh
 local renderedSignature=nil
 local renderedAssignmentLineKeys={}
 
+-- Seat-owned logical assignment state. The physical vector/overlay renderer
+-- and the authoritative save/commit operations still belong to the live turn.
+-- Bind only to the actual active hero, never to a caller-supplied seat.
+local assignmentSeatRuntime={bySeat={}}
+assignmentSeatRuntime.newDraft=function()
+    return {
+        assignmentRegistry={},
+        assignmentCounter=0,
+        targetingByPlayer={},
+        blockLinkPending={},
+        readyUnitPending={},
+        damageTargets={},
+        damagePending=nil,
+        damageSpec={attacks={},units={},byOwner={},byKey={},reserved={}},
+        damageSignature="",
+    }
+end
+assignmentSeatRuntime.capture=function()
+    local draft=assignmentSeatRuntime.active
+    if draft==nil then return end
+    draft.assignmentRegistry=assignmentRegistry
+    draft.assignmentCounter=assignmentCounter
+    draft.targetingByPlayer=targetingByPlayer
+    draft.blockLinkPending=blockLinkPending
+    draft.readyUnitPending=readyUnitPending
+    draft.damageTargets=damageTargets
+    draft.damagePending=damagePending
+    draft.damageSpec=damageSpec
+    draft.damageSignature=damageSignature
+end
+function attackAssignmentsBindActiveSeat()
+    local current=gStates~=nil and turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
+    local seat=current~=nil and current.seatPos or nil
+    if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4 then seat=nil end
+    local previous=assignmentSeatRuntime.active
+    if previous~=nil and assignmentSeatRuntime.seat==seat then return end
+    if previous~=nil then
+        assignmentSeatRuntime.capture()
+        -- Normal turn cleanup has already removed the outgoing physical
+        -- overlays. Completed turns must not be resurrected next round.
+        if assignmentSeatRuntime.seat~=nil then
+            assignmentSeatRuntime.bySeat[assignmentSeatRuntime.seat]=nil
+        end
+    end
+    local draft=seat~=nil and assignmentSeatRuntime.bySeat[seat] or nil
+    if draft==nil then draft=assignmentSeatRuntime.newDraft() end
+    if seat~=nil then assignmentSeatRuntime.bySeat[seat]=draft end
+    assignmentSeatRuntime.active=draft
+    assignmentSeatRuntime.seat=seat
+    if previous==nil then
+        -- Adopt initial aliases (including any restoration before binding).
+        assignmentSeatRuntime.capture()
+        return
+    end
+    assignmentRegistry=draft.assignmentRegistry
+    assignmentCounter=draft.assignmentCounter
+    targetingByPlayer=draft.targetingByPlayer
+    blockLinkPending=draft.blockLinkPending
+    readyUnitPending=draft.readyUnitPending
+    damageTargets=draft.damageTargets
+    damagePending=draft.damagePending
+    damageSpec=draft.damageSpec
+    damageSignature=draft.damageSignature
+end
+
 -- A split source (one card feeding two targets) is keyed "<card guid>#<part>"; the physical object is the card.
 local function assignmentBaseGUID(key)
 	return type(key)=="string" and key:match("^[^#]+") or key
@@ -790,6 +855,7 @@ function attackAssignmentsDamageSync(spec)
             damageSignature="#COMMITTED"
             refreshRenderedLines(true)
         end
+        if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
         return
     end
 	damageSpec={attacks=spec.attacks,units=spec.units or {},byOwner={},byKey={},reserved={}}
@@ -809,6 +875,7 @@ function attackAssignmentsDamageSync(spec)
         and next(damageButtonObjects)==nil and next(damageOwnerSignatures)==nil
         and next(damageTargetUnits)==nil then
         if hasRuntimeWork() then scheduleRefresh() end
+        if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
         return
     end
 	for key,guids in pairs(damageTargets) do
@@ -878,6 +945,7 @@ function attackAssignmentsDamageSync(spec)
         damageSignature="#NO_UNITS"
     end
 	if hasRuntimeWork() then scheduleRefresh() end
+    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 end
 
 -- Plain data only: the lock is JSON-persisted across TTS saves.
@@ -919,6 +987,7 @@ function attackAssignmentsDamageRestore()
     damageTargets={}
     damagePending=nil -- Pointer-targeting is transient, not a saved player decision.
     damageSignature=""
+    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
     local draft=gStates~=nil and gStates.combatDamageDraft or nil
     if type(draft)~="table" or draft.turn~=gStates.turnNumber
         or type(draft.targets)~="table" or combatCommittedLock()~=nil then return end
@@ -1284,11 +1353,13 @@ function attackAssignmentsDamageClear()
     damageTargetUnits={}
 	damageButtonX={}
 	damageBaseX={}
+    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 	refreshRenderedLines()
 end
 
 local function damageChanged()
 	damageSignature=""
+    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 	if resourceCardsRefreshCombatEnemies~=nil then resourceCardsRefreshCombatEnemies() end
 end
 
@@ -1359,6 +1430,7 @@ function attackAssignmentDamageUnitClicked(unit,playerColor)
 end
 
 local function persistAssignments()
+    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 	if gStates==nil then return end
 	local saved={}
 	for id,entry in pairs(assignmentRegistry) do
