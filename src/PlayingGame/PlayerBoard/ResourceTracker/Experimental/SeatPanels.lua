@@ -181,7 +181,7 @@ function M.render(ui,context)
         set("ResourceTrackerAddRow","active","false")
         set("Canary","height","48")
         set("Canary","text",context.readingText or "Click Move to read mat")
-        set("MovemAmountPlainText","text","Move : "..context.move.."  (refresh)")
+        set("MovemAmountPlainText","text","Move : "..context.move.."  (read "..tostring(context.readCount or 0)..")")
     else
         set("MovemAmountPlainText","text","Move : "..context.move)
     end
