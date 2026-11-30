@@ -122,10 +122,13 @@ function M.build(xml,seatColors,maxRows,showAllOnBlack)
     for seat=1,4 do
         local color=seatColors[seat]
         if color~=nil then
-            assert(type(color)=="string" and color~="" and color~="Black" and color~="Grey","Invalid hero colour")
-            assert(not seenColors[color],"Duplicate hero colour")
-            seenColors[color]=true
-            local visibility=showAllOnBlack==true and color.."|Black" or color
+            assert(type(color)=="string" and color~="" and color~="Grey"
+                and (color~="Black" or showAllOnBlack==true),"Invalid hero colour")
+            if color~="Black" then
+                assert(not seenColors[color],"Duplicate hero colour")
+                seenColors[color]=true
+            end
+            local visibility=showAllOnBlack==true and color~="Black" and color.."|Black" or color
             local offset=showAllOnBlack==true and tostring(-210-stats.seats*145) or "-355"
             contexts[seat]={seat=seat,color=color,visibility=visibility,allowBlack=showAllOnBlack==true,expanded=true,move=seat}
             local tracker=clone(resource,seat,visibility,ids,stats,maxRows,offset)
@@ -172,7 +175,7 @@ function M.render(ui,context)
     set("CombatEnemyPanel","active",context.expanded and not context.basicRead and "true" or "false")
     set("Canary","active",context.expanded and "true" or "false")
     if context.basicRead then
-        set("resourceTrackerText","text","Seat "..context.seat.." basic read")
+        set("resourceTrackerText","text","Seat "..context.seat.." / "..tostring(context.hero or "Unused"))
         set("MoveCostHeader","active","false")
         set("MoveCosts","active","false")
         set("ResourceTrackerAddRow","active","false")
