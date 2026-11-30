@@ -17,6 +17,8 @@ require("PlayingGame.PlayerBoard.Events")
 require("PlayingGame.Interface.UIAssets")
 require("PlayingGame.PlayerBoard.CombatEffects")
 require("PlayingGame.PlayerBoard.CardRecognition")
+-- Experimental branch only: opt-in UI probe, no automatic game behaviour.
+require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Probe")
 require("PlayingGame.PlayerBoard.Units.UnitReplacement")
 require("SetupGame.Components")
 require("SetupGame.Players")
