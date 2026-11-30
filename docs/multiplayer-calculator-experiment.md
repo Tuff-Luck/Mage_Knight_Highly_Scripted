@@ -134,6 +134,10 @@ User confirms occupied physical mats are 2 and 3. The automatic discovery correc
 
 Dummy exclusion passes; Arythea seat 2 reads Move 2 and Krang seat 3 reads sideways Move 1. After upright Rage and Determination are played, the primary tracker reports Attack 4 while the Krang probe shows Move 0, A/B/R/S/I/H all zero, 1 read/0 skipped. This is inconsistent with a successful basic scan of both cards. The follow-up iterates the actual copied effect fields using raw numeric accumulation, records per-card posture and resource data, adds a visible refresh counter, and returns a structured per-seat report from the manual console refresh. This distinguishes a stale click, physical zone membership, effect recognition and display errors. The production calculator is not used to supply the experimental totals. Live cause remains unconfirmed.
 
+## Fourth live basic-reading result
+
+Coral seat 2 reads two Move cards, total Move 4; Arythea seat 3 fails on upright Determination (bundled Global line 52051 columns 34–104, consistent with the compact accumulation expression). Refresh counters and manual console refresh work. Inspection of the real `src/Data.lua` catalog reveals Rage and Determination carry `normalPartial=true`, previously rejected by the simple-rule allowlist. This flag is now accepted for first-option preview only. The reader also returns an explicit boolean and fresh table for effect acceptance rather than relying on an unset local/nil sentinel, and checks both operands immediately before addition. The regression uses the actual catalog for Rage/Determination plus a mixed supported/skipped case. The console report flattens each card's details to avoid nested-table truncation. The TTS arithmetic failure still requires live verification.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
