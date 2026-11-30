@@ -20,11 +20,12 @@ local function copy(value)
     return result
 end
 local function setText(node,text)
-    node.attributes.text=nil
-    node.value=text
+    node.attributes.text=text
+    node.attributes.color="White"
+    node.value=nil
     node.content=nil
 end
-local function clone(node,seat,color,ids,stats,maxRows)
+local function clone(node,seat,visibility,ids,stats,maxRows,offset)
     local original=attrs(node).id
     local row=original~=nil and tonumber(original:match("^CombatEnemyRow(%d+)$")) or nil
     if maxRows~=nil and row~=nil and row>maxRows then return nil end
@@ -39,7 +40,9 @@ local function clone(node,seat,color,ids,stats,maxRows)
     for key in pairs(a) do
         if type(key)=="string" and key:match("^on[A-Z]") then a[key]=nil end
     end
-    a.visibility=nil
+    -- Explicit visibility on every cloned element avoids inheriting a live
+    -- runtime filter or relying on the client to propagate the root filter.
+    a.visibility=visibility
     if original~=nil then
         local id=M.id(seat,original)
         assert(not ids[id],"Duplicate probe XML ID: "..id)
@@ -53,9 +56,8 @@ local function clone(node,seat,color,ids,stats,maxRows)
         a.onMouseUp="resourceTrackerExperimentNoop"
     end
     if original=="ResourceTracker" or original=="CombatEnemyPanel" then
-        a.visibility=color
         a.active="true"
-        a.offsetXY=original=="ResourceTracker" and "135 -355" or "365 -355"
+        a.offsetXY=(original=="ResourceTracker" and "135 " or "365 ")..offset
         a.height=original=="ResourceTracker" and "140" or "125"
     elseif original=="ResourceTrackerDetail" then
         a.active="true"
@@ -80,7 +82,7 @@ local function clone(node,seat,color,ids,stats,maxRows)
         result.children={}
         for _,child in ipairs(node.children) do
             if type(child)=="table" then
-                local item=clone(child,seat,color,ids,stats,maxRows)
+                local item=clone(child,seat,visibility,ids,stats,maxRows,offset)
                 if item~=nil then result.children[#result.children+1]=item end
             else
                 result.children[#result.children+1]=child
@@ -89,6 +91,16 @@ local function clone(node,seat,color,ids,stats,maxRows)
     end
     return result
 end
+-- Runtime templates can contain inactive ancestors left by the production
+-- renderer. Force the paths to our known test controls visible on build.
+local function revealPath(node,targets)
+    local visible=targets[attrs(node).id]==true
+    for _,child in ipairs(node.children or {}) do
+        if type(child)=="table" and revealPath(child,targets) then visible=true end
+    end
+    if visible then node.attributes.active="true" end
+    return visible
+end
 local function count(nodes)
     local total=0
     for _,node in ipairs(nodes or {}) do
@@ -96,7 +108,7 @@ local function count(nodes)
     end
     return total
 end
-function M.build(xml,seatColors,maxRows)
+function M.build(xml,seatColors,maxRows,showAllOnBlack)
     assert(type(xml)=="table" and type(seatColors)=="table","Missing XML or seats")
     if maxRows~=nil then
         assert(type(maxRows)=="number" and maxRows>=1 and maxRows==math.floor(maxRows),"Invalid enemy row limit")
@@ -113,9 +125,22 @@ function M.build(xml,seatColors,maxRows)
             assert(type(color)=="string" and color~="" and color~="Black" and color~="Grey","Invalid hero colour")
             assert(not seenColors[color],"Duplicate hero colour")
             seenColors[color]=true
-            contexts[seat]={seat=seat,color=color,expanded=true,move=seat}
-            combined[#combined+1]=clone(resource,seat,color,ids,stats,maxRows)
-            combined[#combined+1]=clone(combat,seat,color,ids,stats,maxRows)
+            local visibility=showAllOnBlack==true and color.."|Black" or color
+            local offset=showAllOnBlack==true and tostring(-210-stats.seats*145) or "-355"
+            contexts[seat]={seat=seat,color=color,visibility=visibility,allowBlack=showAllOnBlack==true,expanded=true,move=seat}
+            local tracker=clone(resource,seat,visibility,ids,stats,maxRows,offset)
+            local enemies=clone(combat,seat,visibility,ids,stats,maxRows,offset)
+            revealPath(tracker,{[M.id(seat,"DisplayResourceTrackerDetails")]=true,[M.id(seat,"resourceTrackerText")]=true,
+                [M.id(seat,"MovemAmountPlainAdjust")]=true,[M.id(seat,"MovemAmountPlainText")]=true})
+            revealPath(enemies,{[M.id(seat,"CombatEnemyRow1Name")]=true,[M.id(seat,"CombatEnemyRow1Armour")]=true})
+            -- A minimal independent label distinguishes a broken cloned layout
+            -- from a broader UI rebuild/render problem. No custom image/font.
+            tracker.children=tracker.children or {}
+            tracker.children[#tracker.children+1]={tag="Text",attributes={id=M.id(seat,"Canary"),active="true",visibility=visibility,
+                text="Probe "..seat.." / "..color,color="White",fontSize="13",rectAlignment="LowerCenter",height="20",width="220",raycastTarget="false"}}
+            stats.nodes=stats.nodes+1
+            combined[#combined+1]=tracker
+            combined[#combined+1]=enemies
             stats.seats=stats.seats+1
         end
     end
@@ -128,7 +153,7 @@ function M.click(contexts,color,button,id)
     local seat,control=id:match("^"..prefix.."(%d+)_(.+)$")
     if seat==nil then return nil end
     local context=contexts[tonumber(seat)]
-    if context==nil or context.color~=color then return nil end
+    if context==nil or (context.color~=color and not (color=="Black" and context.allowBlack)) then return nil end
     if control=="DisplayResourceTrackerDetails" and button=="-1" then
         context.expanded=not context.expanded
     elseif control=="MovemAmountPlainAdjust" and context.expanded and (button=="-1" or button=="-2") then
@@ -143,6 +168,20 @@ function M.render(ui,context)
     set("ResourceTracker","height",context.expanded and "140" or "35")
     set("ResourceTrackerDetail","active",context.expanded and "true" or "false")
     set("CombatEnemyPanel","active",context.expanded and "true" or "false")
+    set("Canary","active",context.expanded and "true" or "false")
     set("MovemAmountPlainText","text","Move : "..context.move)
+end
+-- Reapply known values and active states once the rebuilt UI is ready.
+function M.initialize(ui,context)
+    local function set(id,field,value) ui.setAttribute(M.id(context.seat,id),field,value) end
+    for _,id in ipairs({"ResourceTracker","DisplayResourceTrackerDetails","resourceTrackerText",
+        "MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText",
+        "CombatEnemyRow1","CombatEnemyRow1Name","CombatEnemyRow1Armour"}) do
+        set(id,"active","true")
+    end
+    set("resourceTrackerText","text","Seat "..context.seat.." probe")
+    set("CombatEnemyRow1Name","text","Probe seat "..context.seat)
+    set("CombatEnemyRow1Armour","text",tostring(context.seat+2))
+    M.render(ui,context)
 end
 return M
