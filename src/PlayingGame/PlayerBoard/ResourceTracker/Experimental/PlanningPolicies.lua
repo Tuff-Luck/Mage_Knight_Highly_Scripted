@@ -1,0 +1,67 @@
+-- Opt-in read-only policy adapter. Reuse production choice and payment
+-- helpers; never call ScanPayments.resolve (which writes play history).
+local payments=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
+local choicesFactory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.ResourceChoices")
+local M={}
+local sideways={{move=1},{siege=1},{ranged=1},{block=1},{attack=1},{influence=1},{healing=1}}
+function M.newChoices(selections,posture)
+    local choices=choicesFactory({},function() return selections end,{},posture)
+    return {
+        effect=function(guid,rule,powered,side)
+            local options=side and sideways or choices.sideChoices(rule,powered)
+            if options~=nil and #options>0 then return choices.currentChoice(guid,powered,options,side) end
+            if side then return nil end
+            if powered then return rule.powered end
+            return rule.normal
+        end
+    }
+end
+-- Restrict payment to plain Actions with no competing special sources.
+-- If a Skill, Spell, Artifact or other unresolved upright effect is present,
+-- do not guess about its mana consumption. Still show unpowered estimates.
+function M.powered(objects,catalog,rules,physical,day,simpleRule)
+    local cards,footprints,mana,powered,assigned={},{},{},{},{}
+    local blocked=false
+    for _,obj in ipairs(objects or {}) do
+        if obj.type=="Card" and obj.is_face_down~=true then
+            if not physical.readyForXZ(obj) then blocked=true
+            elseif physical.cardPosture(obj)=="upright" then
+                local data=catalog[obj.guid]
+                local rule=data~=nil and rules[data.resourceKey] or nil
+                if data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action")
+                    and simpleRule(rule) and data.resourceTracked~=false and data.resourceAlwaysNeutral~=true then
+                    cards[#cards+1]=obj
+                    footprints[obj.guid]=physical.footprint(obj)
+                else blocked=true end
+            end
+        elseif physical.isOtherEffect(obj) then blocked=true
+        elseif physical.readyForXZ(obj) then
+            local color=physical.manaColor(obj)
+            if color~=nil then mana[#mana+1]={object=obj,color=color} end
+        end
+    end
+    if blocked then return powered,assigned,true end
+    table.sort(mana,function(a,b) return a.object.guid<b.object.guid end)
+    local seen={}
+    for _,entry in ipairs(mana) do
+        local obj,color=entry.object,entry.color
+        if not seen[obj.guid] then
+            seen[obj.guid]=true
+            local best=payments.bestManaCard(obj,cards,footprints,function(card)
+                if color~="Red" and color~="Blue" and color~="Green" and color~="White" and color~="Gold" then return false end
+                local colors=catalog[card.guid].color
+                if type(colors)=="string" then return payments.basicPayment(color,colors,day) end
+                for _,required in ipairs(type(colors)=="table" and colors or {}) do
+                    if payments.basicPayment(color,required,day) then return true end
+                end
+                return false
+            end)
+            if best~=nil then
+                powered[best.guid]=true
+                assigned[obj.guid]=best.guid
+            end
+        end
+    end
+    return powered,assigned,false
+end
+return M
