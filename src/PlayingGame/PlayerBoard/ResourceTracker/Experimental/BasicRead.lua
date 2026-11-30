@@ -1,0 +1,89 @@
+-- Read-only first slice of independent card recognition. Uses the actual
+-- catalog and shared physical posture rule. Never runs the live scan pipeline,
+-- touches gStates, creates object controls, spends mana or publishes rewards.
+-- Only plain unpowered printed Actions and generic sideways Actions are
+-- supported. The result is explicitly incomplete if other objects/effects
+-- may change it. This is a feasibility probe, not a combat verdict.
+local M={}
+local families={"move","siege","ranged","block","attack","influence","healing"}
+local keys={move=true,siege=true,ranged=true,block=true,attack=true,influence=true,healing=true}
+for _,family in ipairs({"siege","ranged","block","attack"}) do
+    for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do keys[family..suffix]=true end
+end
+local simpleFields={normal=true,powered=true,normalChoices=true,poweredChoices=true}
+local function simpleRule(rule)
+    if type(rule)~="table" then return false end
+    for key in pairs(rule) do if not simpleFields[key] then return false end end
+    return true
+end
+local function printedAmounts(effect)
+    if type(effect)~="table" then return nil end
+    local out={}
+    for key,value in pairs(effect) do
+        if key~="key" then
+            if not keys[key] or type(value)~="number" or value<0 then return nil end
+            out[key]=value
+        end
+    end
+    return next(out)~=nil and out or nil
+end
+function M.scan(objects,catalog,rules,physical)
+    local result={totals={},cards={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
+    local ordered,seen={},{}
+    for _,obj in ipairs(objects or {}) do
+        if obj.guid~=nil and not seen[obj.guid] then
+            seen[obj.guid]=true
+            ordered[#ordered+1]=obj
+        end
+    end
+    -- Stable order for the deliberately simple first-option preview.
+    table.sort(ordered,function(a,b) return a.guid<b.guid end)
+    for _,obj in ipairs(ordered) do
+        if obj.type=="Card" then
+            local data=catalog[obj.guid]
+            local action=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action")
+            if obj.is_face_down~=true then
+                if not physical.readyForXZ(obj) then result.unsettled=true
+                elseif action then
+                    local posture=physical.cardPosture(obj)
+                    local amount
+                    if posture=="sideways" then
+                        -- The ordinary tracker defaults to a resource based on
+                        -- context; the probe intentionally uses Move 1 only.
+                        if data.resourceTracked~=false then amount={move=1} end
+                    elseif posture=="upright" then
+                        local rule=rules[data.resourceKey]
+                        if simpleRule(rule) and data.resourceTracked~=false
+                            and data.resourceAlwaysNeutral~=true then
+                            amount=printedAmounts(rule.normalChoices and rule.normalChoices[1] or rule.normal)
+                        end
+                    end
+                    if amount~=nil then
+                        result.cards[obj.guid]=amount
+                        result.recognized=result.recognized+1
+                        for key,value in pairs(amount) do result.totals[key]=(result.totals[key] or 0)+value end
+                    elseif posture~="discard" then result.unsupported=result.unsupported+1 end
+                else result.unsupported=result.unsupported+1 end
+            end
+        elseif physical.isMana(obj) then result.hasMana=true
+        elseif physical.isOtherEffect(obj) then result.unsupported=result.unsupported+1 end
+    end
+    return result
+end
+function M.familyTotal(result,family)
+    local amount=0
+    for key,value in pairs(result.totals or {}) do
+        if key==family or key:sub(1,#family)==family and keys[key] then amount=amount+value end
+    end
+    return amount
+end
+function M.summary(result)
+    local counts={}
+    for _,family in ipairs(families) do counts[family]=M.familyTotal(result,family) end
+    local status=tostring(result.recognized).." read / "..result.unsupported.." skipped"
+    if result.hasMana then status=status.." / mana ignored" end
+    if result.unsettled then status=status.." / moving" end
+    return "A "..counts.attack.."  B "..counts.block.."  R "..counts.ranged.."  S "..counts.siege
+        .."\nI "..counts.influence.."  H "..counts.healing.."  | "..status
+end
+return M
