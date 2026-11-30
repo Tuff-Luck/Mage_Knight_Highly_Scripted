@@ -4368,14 +4368,26 @@ end
 
 -- A synchronous display pass can reuse the same live totals and phase flags.
 -- No snapshot is retained across scans, turns, or manual resource changes.
-function resourceCardsEffectiveValueSnapshot()
-    if not resourceCardsPanelOpen() then return {open=false} end
-    local totals=resourceCardsCurrentTotals()
+function resourceCardsEffectiveValueSnapshot(seat)
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    local scan=current~=nil and resourceCardScanBySeat[current.seatPos] or nil
-    return {open=true,tracker=gStates~=nil and gStates.resourceTracker or nil,
-        totals=totals,transform=totals~=nil and scan~=nil and scan.attackTransforms or nil,
-        attackBonuses=scan~=nil and scan.phaseAttackPreview or nil}
+    local activeSeat=current~=nil and current.seatPos or nil
+    if seat==nil or seat==activeSeat then
+        if not resourceCardsPanelOpen() then return {open=false} end
+        local totals=resourceCardsCurrentTotals()
+        local scan=current~=nil and resourceCardScanBySeat[activeSeat] or nil
+        return {open=true,tracker=gStates~=nil and gStates.resourceTracker or nil,
+            totals=totals,transform=totals~=nil and scan~=nil and scan.attackTransforms or nil,
+            attackBonuses=scan~=nil and scan.phaseAttackPreview or nil}
+    end
+    -- Explicit read-only planning projection: no UI, game action or active
+    -- pool mutation. An off-turn scan producer will be added separately.
+    if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4
+        or not resourceCardsSeatEnabled(seat) then return {open=false} end
+    local scan=resourceCardScanBySeat[seat]
+    if scan==nil then return {open=false} end
+    return {open=true,tracker=trackerPrivate.resourceTrackerForSeat(seat),
+        totals=scan.totals,transform=scan.attackTransforms,
+        attackBonuses=scan.phaseAttackPreview}
 end
 
 function resourceCardsEffectiveValue(category,field,snapshot)
