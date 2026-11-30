@@ -48,7 +48,11 @@ Two seats, one enemy row, with `showAllOnBlack = true`: 3,108 existing nodes plu
 
 Four one-row copies: 3,108 original + 1,488 probe nodes = 4,596 total. User reports identical behaviour to the two-calculator test. Two full-size copies: 3,108 + 2,564 = 5,672 nodes; screenshot shows both tracker and combat panels with distinct mock values. This exceeds the previously suspected approximate 5,000-element threshold for this workload. Full copies still display only the first enemy row in the probe, so this is an allocation/visible-first-row test, not verification that every enemy row renders correctly.
 
-Remaining capacity test: four full copies (projected 8,236 total nodes), using a fresh disposable reload. If this passes, proceed to seat-state separation without requiring compact pagination for capacity alone. Separate-client delivery, all-row rendering and performance under actual combat remain unverified. No further probe code changes are needed for the capacity test.
+## Fourth live result — initial capacity gate passed
+
+Four full-size probe copies: 3,108 original + 5,128 probe nodes = 8,236 total. Screenshot shows all four tracker and combat roots populated with the distinct Move and enemy armour values. User reports approximately five seconds to load the probe. All enemy row templates are allocated, but only the first enemy row is displayed in each probe; this is not proof of all-row rendering or real combat performance.
+
+Capacity alone does not require compact pagination. Proceed to seat-state separation. Global XML must be built only at setup/load or a necessary topology change, not on minimisation, turn handover, or resource updates. Preserve the existing single calculator path for solo; Black multihand follows the current turn with one displayed calculator. For multiplayer, investigate reusing the original calculator roots as one seat instance instead of retaining the original plus four additional copies. Avoid allocating unused seat interfaces where practical. Recheck setup/load time and steady-state performance with actual card scans and separate clients. No functional probe changes are required at this point.
 
 ## Off-turn presentation requirement
 
