@@ -3,6 +3,7 @@
 local panels=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SeatPanels")
 local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.BasicRead")
 local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
+local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
 local originalXml,contexts=nil,nil
 
 local function readBasic(context)
@@ -16,14 +17,23 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
         local objects=zone.getObjects()
+        local planning=nil
+        if context.poweredRead then
+            local day=gStates~=nil and gStates.dayRound==true
+            for _,entry in ipairs(turnOrder or {}) do
+                if entry.seatPos==context.seat and (entry.avatarLocation=="dungeon" or entry.avatarLocation=="tomb") then day=false end
+            end
+            planning={day=day,choices=policy.newChoices(context.selections,physical.cardPosture),powered=policy.powered}
+        end
         local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
             readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
+            footprint=physical.footprint,manaColor=physical.manaColor,
             isMana=function(obj) return physical.manaColor(obj)~=nil end,
             isOtherEffect=function(obj)
                 local kind=physical.resourceObjectKind(obj)
                 return kind=="skill" or kind=="factionReward" or kind=="unit" or kind=="puppet"
             end
-        })
+        },planning)
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)
         -- The TTS console abbreviates deeply nested report tables. Flatten
@@ -34,11 +44,12 @@ local function readBasic(context)
             for key,value in pairs(entry.resources or {}) do fields[#fields+1]=key.."="..tostring(value) end
             table.sort(fields)
             details[#details+1]=entry.guid.." "..entry.rule.." "..tostring(entry.posture or "unsupported")
-                .." "..table.concat(fields," ")..(entry.skipped and " skipped" or "")
+                ..(entry.powered and " powered" or "").." "..table.concat(fields," ")..(entry.skipped and " skipped" or "")
         end
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
             recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
-            cards=table.concat(details,"; "),unsettled=result.unsettled}
+            cards=table.concat(details,"; "),unsettled=result.unsettled,
+            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned}
         local cards={}
         for _,obj in ipairs(objects) do
             if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
@@ -71,7 +82,7 @@ function resourceTrackerExperimentStart(options)
     local seats=options.seatColors
     local dummyMage=gStates~=nil and gStates.positionMageKnight~=nil and gStates.positionMageKnight[5] or nil
     local heroes,dummySeats=reading.heroSeats(turnOrder,dummyMage,positionToColor)
-    if seats~=nil and options.basicRead==true then
+    if seats~=nil and (options.basicRead==true or options.poweredRead==true) then
         local filtered={}
         for seat,color in pairs(seats) do
             if heroes[seat]~=nil and not dummySeats[seat] then filtered[seat]=color
@@ -97,7 +108,9 @@ function resourceTrackerExperimentStart(options)
     if not ok then print("Multiplayer probe: "..tostring(combined)) return false end
     originalXml,contexts=xml,newContexts
     for seat,context in pairs(newContexts) do
-        context.basicRead=options.basicRead==true
+        context.basicRead=options.basicRead==true or options.poweredRead==true
+        context.poweredRead=options.poweredRead==true
+        context.selections={}
         context.hero=heroes[seat]~=nil and heroes[seat].mage or nil
         print("Multiplayer probe: seat "..seat.." / "..tostring(context.hero or "UNUSED")
             .." / "..context.color.." / zone "..tostring(playerPlayAreas~=nil and playerPlayAreas[seat] or nil))
@@ -163,6 +176,28 @@ function resourceTrackerExperimentRefresh()
     -- Return plain Lua data: TTS's Lua console displays Global.call results
     -- even when ordinary script print messages are not visible in game chat.
     return report
+end
+
+-- Manual test command only: set a seat-owned choice without invoking an
+-- object callback or saving a card choice into the actual game.
+function resourceTrackerExperimentSelect(options)
+    if contexts==nil or type(options)~="table" or UI.loading then return false end
+    local context=contexts[options.seat]
+    if context==nil or not context.poweredRead or type(options.guid)~="string"
+        or type(options.effect)~="string" then return false end
+    local zoneGUID=playerPlayAreas[context.seat]
+    local zone=zoneGUID~=nil and getObjectFromGUID(zoneGUID) or nil
+    if zone==nil then return false end
+    local found=false
+    for _,obj in ipairs(zone.getObjects()) do
+        if obj.guid==options.guid and obj.type=="Card" then found=true break end
+    end
+    if not found then return false end
+    local selected=context.selections[options.guid] or {}
+    if options.sideways==true then selected.sideways=options.effect else selected.effect=options.effect end
+    context.selections[options.guid]=selected
+    refreshBasic(context)
+    return context.lastRead
 end
 
 function resourceTrackerExperimentStop()
