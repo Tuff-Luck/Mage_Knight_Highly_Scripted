@@ -1737,6 +1737,7 @@ local function combatKeepHeldEnemies(seatPos,monsters,playMonsters)
     if combatTrackedSeat~=seatPos then
         combatTrackedSeat=seatPos
         combatTrackedEnemies={}
+        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     end
     for guid,obj in pairs(monsters) do
         if obj~=nil and not obj.isDestroyed() then
@@ -3347,6 +3348,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local totalRowHeight=0
     combatAssignmentRowTargets={}
     combatAssignmentRowIndices={}
+    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     local pages,pageOffset,pageEnd,visibleRows
     combatEnemyPage,pages,pageOffset,pageEnd,visibleRows=trackerPrivate.combatPanelLayout.paginate(
         entries,combatAssignmentJoined,combatConfig.crowdedPageSize,combatConfig.rowCount,combatEnemyPage)
@@ -3456,6 +3458,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
 
     if stageProfile~=nil then stageProfile=trackerPrivate.profileCheckpoint("rows.enemyHeaders",stageProfile) end
     combatAssignmentSlotSources={}
+    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     combatConfig.slotBowFamilies={}
     local allocated=trackerPrivate.sourceTargetAllocation.allocate(
         entries,sources,rowByGUID,combatAssignmentState,combatCumbersomeActive,
@@ -3835,6 +3838,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     trackerPrivate.combatPanelRenderer.finish(overflow,baseWidth,columnWidths,enemyNameWidth,combatExpandedResults,pages)
     if stageProfile~=nil then trackerPrivate.profileFinish("rows.finalLayout",stageProfile) end
     if defenseValid then combatConfig.flexibleDefenseCheckedLock=earlyLock end
+    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     return totalRowHeight+(pages>1 and 22 or 0)+(overflow>0 and 18 or 0)
 end
 
@@ -3869,6 +3873,7 @@ local function combatCalcShutdown()
     combatReductionAttackChoice={}
     combatReductionActiveSource={}
     combatAttackChoiceByRow={}
+    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     -- Includes pending target buttons, previews, damage allocations and arrows.
     attackAssignmentsClearAll()
 end
@@ -4061,6 +4066,7 @@ local function refreshCombatEnemyPanel(monsters,calculated)
     if currentSeat~=combatAssignmentState.seat then
         combatAssignmentState={seat=currentSeat,selected=nil,targets={},explicit={}}
         combatExpandedResults={}
+        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     end
     local lock=combatPhaseLock(currentSeat)
     local sources=combatAssignmentSources(currentSeat)
@@ -4094,6 +4100,7 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         -- was confirmed, rather than newly changed earlier-phase effects.
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
+        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
         for key,target in pairs(lock.targets or {}) do
             if (lock.sourceKeys or {})[key] then
                 combatAssignmentState.targets[key]=target
@@ -4279,6 +4286,7 @@ end
 -- Paging changes visible rows, not the underlying combat calculations.
 function resourceCardsCombatPage(delta)
     combatEnemyPage=math.max(1,combatEnemyPage+delta)
+    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     resourceCardsRefreshCombatEnemies()
 end
 
@@ -5047,6 +5055,7 @@ local function clearChoiceButtons()
         if signature~="hidden" then removeChoiceButtons(getObjectFromGUID(guid)) end
     end
     choiceButtonShown={}
+    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     combatConfig.cardButtonIds={}
 end
 
@@ -6547,7 +6556,10 @@ function resourceCardsSourceChanged()
 end
 
 local function clearAll()
-    return trackerPrivate.trackerLifecycle.clearAll(trackerPrivate,clearChoiceButtons,function() choiceExpandedByGUID={} end,shown,clearHighlight,combatConfig)
+    return trackerPrivate.trackerLifecycle.clearAll(trackerPrivate,clearChoiceButtons,function()
+        choiceExpandedByGUID={}
+        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
+    end,shown,clearHighlight,combatConfig)
 end
 
 -- Explicitly resolve Banner of Fortitude's all-Unit Healing against physical
@@ -6763,6 +6775,77 @@ local function resourceUnitsRebuildFromTable()
     return trackerPrivate.unitManagement.rebuildFromTable(unitResourceDefinitions,trackerChoiceScores)
 end
 
+-- Transitional binding: preserve the existing lexical aliases for the
+-- active-only calculator and its extracted helper factories. Each replacement
+-- of a draft table updates its seat owner. Never switch gStates.turnNumber to
+-- evaluate another seat. Off-turn planning remains disabled in this stage.
+trackerPrivate.syncSeatRuntime=function()
+    local runtime=trackerPrivate.activeSeatRuntime
+    if runtime==nil then return end
+    runtime.shown=shown
+    runtime.selectedResourceByGUID=selectedResourceByGUID
+    runtime.choiceExpandedByGUID=choiceExpandedByGUID
+    runtime.choiceButtonShown=choiceButtonShown
+    runtime.combatAssignmentState=combatAssignmentState
+    runtime.combatAssignmentJoined=combatAssignmentJoined
+    runtime.combatAssignmentSlotSources=combatAssignmentSlotSources
+    runtime.combatAssignmentRowTargets=combatAssignmentRowTargets
+    runtime.combatEnemyPage=combatEnemyPage
+    runtime.combatAssignmentRowIndices=combatAssignmentRowIndices
+    runtime.combatExpandedResults=combatExpandedResults
+    runtime.combatReductionAttackChoice=combatReductionAttackChoice
+    runtime.combatReductionActiveSource=combatReductionActiveSource
+    runtime.combatAttackChoiceByRow=combatAttackChoiceByRow
+    runtime.combatTrackedSeat=combatTrackedSeat
+    runtime.combatTrackedEnemies=combatTrackedEnemies
+    runtime.combatCalcOn=combatCalcOn
+    runtime.combatEnemyInPlay=combatEnemyInPlay
+    runtime.combatCumbersomeActive=combatCumbersomeActive
+    runtime.combatPsychicActive=combatPsychicActive
+    runtime.combatDefeatFameRep=combatDefeatFameRep
+end
+trackerPrivate.bindSeatRuntime=function()
+    local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    local seat=active~=nil and active.seatPos or nil
+    if trackerPrivate.activeSeatRuntime~=nil and trackerPrivate.runtimeSeat==seat then return end
+    local previous=trackerPrivate.activeSeatRuntime
+    if previous~=nil then
+        trackerPrivate.syncSeatRuntime()
+        -- Preserve existing turn-end semantics: the outgoing live draft was
+        -- cleaned up by beforeTurnHandoff. Do not restore a completed turn.
+        trackerPrivate.retireSeatRuntime(trackerPrivate.runtimeSeat)
+    end
+    local runtime=trackerPrivate.seatRuntimeAt(seat)
+    trackerPrivate.runtimeSeat=seat
+    trackerPrivate.activeSeatRuntime=runtime
+    if previous==nil then
+        -- Adopt any initial choices created before the first setup/load bind.
+        trackerPrivate.syncSeatRuntime()
+        return
+    end
+    shown=runtime.shown
+    selectedResourceByGUID=runtime.selectedResourceByGUID
+    choiceExpandedByGUID=runtime.choiceExpandedByGUID
+    choiceButtonShown=runtime.choiceButtonShown
+    combatAssignmentState=runtime.combatAssignmentState
+    combatAssignmentJoined=runtime.combatAssignmentJoined
+    combatAssignmentSlotSources=runtime.combatAssignmentSlotSources
+    combatAssignmentRowTargets=runtime.combatAssignmentRowTargets
+    combatEnemyPage=runtime.combatEnemyPage
+    combatAssignmentRowIndices=runtime.combatAssignmentRowIndices
+    combatExpandedResults=runtime.combatExpandedResults
+    combatReductionAttackChoice=runtime.combatReductionAttackChoice
+    combatReductionActiveSource=runtime.combatReductionActiveSource
+    combatAttackChoiceByRow=runtime.combatAttackChoiceByRow
+    combatTrackedSeat=runtime.combatTrackedSeat
+    combatTrackedEnemies=runtime.combatTrackedEnemies
+    combatCalcOn=runtime.combatCalcOn
+    combatEnemyInPlay=runtime.combatEnemyInPlay
+    combatCumbersomeActive=runtime.combatCumbersomeActive
+    combatPsychicActive=runtime.combatPsychicActive
+    combatDefeatFameRep=runtime.combatDefeatFameRep
+end
+
 -- Explicit card choices represent player decisions rather than reconstructable table state.
 -- Save only choices for cards still in the current player's play/unit areas.
 trackerPrivate.copyCardSelection=function(selection,fromSave)
@@ -6782,7 +6865,11 @@ function resourceCardsChoicesSave()
 end
 
 function resourceCardsChoicesRestore()
-    return trackerPrivate.trackerLifecycle.choicesRestore(function() selectedResourceByGUID={} end,function() return selectedResourceByGUID end,trackerPrivate)
+    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
+    return trackerPrivate.trackerLifecycle.choicesRestore(function()
+        selectedResourceByGUID={}
+        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
+    end,function() return selectedResourceByGUID end,trackerPrivate)
 end
 
 function resourceCardsPanelChanged(open)
@@ -6792,11 +6879,16 @@ end
 -- Clear the outgoing seat before changing turnNumber so rewards, overlays,
 -- damage previews and locks cannot leak into the next player's combat.
 function resourceCardsBeforeTurnHandoff(nextSeat)
-    return trackerPrivate.trackerLifecycle.beforeTurnHandoff(nextSeat,function() selectedResourceByGUID={} end)
+    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
+    return trackerPrivate.trackerLifecycle.beforeTurnHandoff(nextSeat,function()
+        selectedResourceByGUID={}
+        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
+    end)
 end
 
 -- The Global UI is shared, but its expanded/collapsed preference belongs to a seat.
 function resourceCardsAfterTurnHandoff(previousSeat)
+    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
     if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.afterTurnHandoff(previousSeat)
 end
@@ -6805,6 +6897,7 @@ end
 -- Wait for the actual UI state rather than treating startup's collapsed XML
 -- defaults as a player pressing OFF. Explicit minimization cancels this wait.
 function resourceCardsOnLoad(restoringSave)
+    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
     if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.onLoad(restoringSave,trackerPrivate)
 end
