@@ -124,9 +124,9 @@ function M.build(xml,seatColors,maxRows)
     return combined,contexts,stats
 end
 function M.click(contexts,color,button,id)
-    local seat,control=type(id)=="string" and id:match("^"..prefix.."(%d+)_(.+)$")
-    -- Lua's and expression only preserves one return value; parse explicitly.
-    if type(id)=="string" then seat,control=id:match("^"..prefix.."(%d+)_(.+)$") end
+    if type(id)~="string" then return nil end
+    local seat,control=id:match("^"..prefix.."(%d+)_(.+)$")
+    if seat==nil then return nil end
     local context=contexts[tonumber(seat)]
     if context==nil or context.color~=color then return nil end
     if control=="DisplayResourceTrackerDetails" and button=="-1" then
