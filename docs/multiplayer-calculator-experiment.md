@@ -44,7 +44,11 @@ Two seats, one enemy row: 3,108 existing nodes plus 742 probe nodes (3,850 total
 
 Two seats, one enemy row, with `showAllOnBlack = true`: 3,108 existing nodes plus 744 probe nodes (3,852 total). The Black client displayed both tracker and enemy panels with the expected separate Move and enemy armour values. Each probe minimised independently, and left/right clicks on the Move value increased/decreased it. Other buttons (including help) were intentionally inert. This establishes independent rendered panels and callback routing on one client, but not separate-client delivery, full layout capacity, live card recognition, or multiplayer scan performance.
 
-Next capacity tests: four one-row copies first; then two full copies; then four full copies if the previous results justify it. Use a fresh disposable reload between tests. No further probe code changes are needed for these tests.
+## Third live result
+
+Four one-row copies: 3,108 original + 1,488 probe nodes = 4,596 total. User reports identical behaviour to the two-calculator test. Two full-size copies: 3,108 + 2,564 = 5,672 nodes; screenshot shows both tracker and combat panels with distinct mock values. This exceeds the previously suspected approximate 5,000-element threshold for this workload. Full copies still display only the first enemy row in the probe, so this is an allocation/visible-first-row test, not verification that every enemy row renders correctly.
+
+Remaining capacity test: four full copies (projected 8,236 total nodes), using a fresh disposable reload. If this passes, proceed to seat-state separation without requiring compact pagination for capacity alone. Separate-client delivery, all-row rendering and performance under actual combat remain unverified. No further probe code changes are needed for the capacity test.
 
 ## Off-turn presentation requirement
 
