@@ -73,9 +73,11 @@ end
 function M.scan(objects,catalog,rules,physical,planning)
     local result={totals={},cards={},observed={},choiceRows={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
     local ordered,seen={},{}
+    local ruleAllowed=simpleRule
+    if planning and planning.ruleAllowed then ruleAllowed=planning.ruleAllowed end
     if planning~=nil then
         result.manaEvaluated=true
-        result.powered,result.manaAssigned,result.manaDeferred=planning.powered(objects,catalog,rules,physical,planning.day,simpleRule)
+        result.powered,result.manaAssigned,result.manaDeferred,result.spellCast=planning.powered(objects,catalog,rules,physical,planning.day,ruleAllowed,planning.sharedEffects~=nil)
     end
     for _,obj in ipairs(objects or {}) do
         if obj.guid~=nil and not seen[obj.guid] then
@@ -90,7 +92,8 @@ function M.scan(objects,catalog,rules,physical,planning)
             local data=catalog[obj.guid]
             local observation={guid=tostring(obj.guid),rule=data~=nil and tostring(data.resourceKey) or "unknown"}
             result.observed[#result.observed+1]=observation
-            local action=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action")
+            local action=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
+                or (planning~=nil and planning.sharedEffects~=nil and data.cardType=="Spell"))
             if obj.is_face_down~=true then
                 if not physical.readyForXZ(obj) then result.unsettled=true observation.posture="moving"
                 elseif action then
@@ -110,7 +113,7 @@ function M.scan(objects,catalog,rules,physical,planning)
                         end
                     elseif posture=="upright" then
                         local rule=rules[data.resourceKey]
-                        if simpleRule(rule) and data.resourceTracked~=false
+                        if ruleAllowed(rule) and data.resourceTracked~=false
                             and data.resourceAlwaysNeutral~=true then
                             local effect=rule.normal
                             if type(rule.normalChoices)=="table" then effect=rule.normalChoices[1] end
@@ -119,13 +122,18 @@ function M.scan(objects,catalog,rules,physical,planning)
                                 effect=planning.choices.effect(obj.guid,rule,observation.powered,false)
                                 collectChoices(result,planning,observation,data,rule,false)
                             end
-                            accepted,amount=printedAmounts(effect)
+                            if planning and planning.sharedEffects then
+                                local cast=result.spellCast and result.spellCast[obj.guid]==true
+                                accepted,amount,observation.partial=planning.sharedEffects(obj,rule,observation.powered,cast)
+                                if data.cardType=="Spell" and not cast then observation.uncast=true end
+                            else accepted,amount=printedAmounts(effect) end
                         end
                     end
                     if accepted==true then
                         result.cards[obj.guid]=amount
                         result.recognized=result.recognized+1
                         observation.resources=amount
+                        if observation.partial then result.partial=(result.partial or 0)+1 end
                         -- Check both operands at the point of use. Avoid
                         -- compact and/or arithmetic or rawset with a missing
                         -- value; TTS previously raised userdata arithmetic.
@@ -166,6 +174,7 @@ function M.summary(result)
         elseif result.manaDeferred then status=status.." / mana deferred"
         else status=status.." / mana read" end
     end
+    if result.partial then status=status.." / "..result.partial.." partial" end
     if result.unsettled then status=status.." / moving" end
     return "A "..counts.attack.."  B "..counts.block.."  R "..counts.ranged.."  S "..counts.siege
         .."\nI "..counts.influence.."  H "..counts.healing.."  | "..status
