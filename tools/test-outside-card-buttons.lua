@@ -305,3 +305,61 @@ strong=false
 env.refreshMeditationTrance()
 assert(#xml==0,"Trance selection cannot resolve after losing strong payment")
 print("Outside card buttons and Meditation payment tests passed")
+
+-- Tranquility uses the same card-edge builder and exact draw flow, and a
+-- saved per-turn allowance prevents duplicate draws on repeated scans/clicks.
+do
+    local recognition=read("src/PlayingGame/PlayerBoard/CardRecognition.lua")
+    local controls=read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua")
+    assert(controls:find('global/resourceCardsTranquilityDrawClicked',1,true))
+    assert(controls:find('"Draw "..tostring(tranquilityDraw)',1,true))
+    assert(read("src/PlayingGame/GameFlow/Turn.lua"):find("gStates.tranquilityDrawn={}",1,true))
+    local guid="450551"
+    local card={is_face_down=false}
+    local record={complete=true,powered=false,resources={draw=1}}
+    local draws,selected={}, "draw"
+    local e=setmetatable({
+        gStates={turnNumber=1},turnOrder={{seatPos=1}},
+        resourceCardsDetailsOpen=function() return true end,
+        resourceCardsPlayerCanEdit=function(color) return color=="Red" end,
+        cardInSeatPlayArea=function() return true end,
+        combatConfig={phaseObjectLocked=function() return false end},
+        cardPosture=function() return "upright" end,
+        getObjectFromGUID=function() return card end,
+        gameCards={[guid]={resourceKey="tranquility"}},
+        cardResourceDefinitions={tranquility={}},
+        resourceCardScanBySeat={{cards={[guid]=record}}},
+        sideChoices=function() return {} end,
+        currentChoice=function() return {},selected end,
+        deedTransferBusy=function() return false end,
+        coralExternalDrawPending=function() return false end,
+        drawExactDeedCards=function(index,count,source)
+            assert(index==1 and source=="TranquilityDraw")
+            draws[#draws+1]=count
+        end,
+        resourceCardsSourceChanged=function() end
+    },{__index=_G})
+    assert(load(section(recognition,"function resourceCardsTranquilityDrawClicked(",
+        "function resourceCardsArtifactHealUnitsClicked("),"Tranquility draw","t",e))()
+    local function click(color,button)
+        e.resourceCardsTranquilityDrawClicked({color=color or "Red"},button or "-1",
+            "ResourceCardChoice_"..guid.."_tranquilityDraw")
+    end
+    click("Blue")
+    click("Red","-2")
+    selected="healing"
+    click()
+    assert(#draws==0,"No draw for wrong player, button or selection")
+    selected="draw"
+    click()
+    click()
+    assert(#draws==1 and draws[1]==1,"Basic draw is granted only once")
+    record.powered=true
+    record.resources.draw=2
+    click()
+    click()
+    assert(#draws==2 and draws[2]==1,"Powering grants only the remaining draw")
+    e.gStates.tranquilityDrawn={}
+    click()
+    assert(#draws==3 and draws[3]==2,"New turn powered draw requests two cards")
+end

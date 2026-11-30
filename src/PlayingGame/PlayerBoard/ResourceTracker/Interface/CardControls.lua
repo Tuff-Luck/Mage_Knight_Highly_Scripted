@@ -182,6 +182,12 @@ return function(deps)
                 turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber]~=nil
                     and turnOrder[gStates.turnNumber].seatPos or nil,
                 rule.readyWithInfluence.maxLevel) or false
+        -- Tranquility's Draw is an explicit player action, never a scan side effect.
+        local tranquilityDraw=cardData~=nil and cardData.resourceKey=="tranquility"
+            and posture=="upright" and card.is_face_down~=true
+            and math.max(0,(tonumber(resources~=nil and resources.draw) or 0)
+                -(gStates~=nil and gStates.tranquilityDrawn~=nil
+                    and gStates.tranquilityDrawn[card.guid] or 0)) or 0
         local signature=(posture=="sideways" and "S" or (powered and "P" or "N"))
             ..":"..table.concat(signatureParts,";")..":"..uiRotation..":"..buttonDepth
             ..(combatCalcOn and (combatCumbersomeActive and ":CC" or ":C") or "")
@@ -207,6 +213,7 @@ return function(deps)
             ..":GRAIL:"..tostring(gStates~=nil and gStates.artifactGrailHealingUsed~=nil
                 and gStates.artifactGrailHealingUsed[card.guid] or 0)
             ..":TARGETS:"..tostring(trackerPrivate.singleAutoEnemyGUID)
+            ..":TRANQUILITY_DRAW:"..tostring(tranquilityDraw)
         if choiceButtonShown[card.guid]==signature
             and combatConfig.cardChoicesPresent(card) then return end
         local xml=resourceObjectUiXmlTable(card.UI)
@@ -599,6 +606,11 @@ return function(deps)
         -- Lift only the artwork controls, before appending the fixed side slots.
         if isArtifact and posture=="upright" then
             trackerPrivate.raiseArtifactChoiceControls(xml,otherControlCount+1,card.guid)
+        end
+        if tranquilityDraw>0 then
+            xml[#xml+1]=createOutsideCardButton("ResourceCardChoice_"..card.guid.."_tranquilityDraw",
+                "global/resourceCardsTranquilityDrawClicked","Draw "..tostring(tranquilityDraw),
+                sideActionButtonPosition(1,buttonDepth),uiRotation)
         end
         if rule~=nil and rule.forkedLightning then
             local phase=gStates~=nil and gStates.forkedLightningPhase or "range"

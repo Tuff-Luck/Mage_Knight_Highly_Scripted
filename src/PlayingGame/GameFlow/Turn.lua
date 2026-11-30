@@ -260,6 +260,7 @@ function startOfTurn()
     -- A new turn starts a fresh, reversible play sequence for conditional
     -- starting-card effects. These tables remain in saved games mid-turn.
     gStates.startingCardSelections={}
+    gStates.tranquilityDrawn={}
     gStates.turnUnitRecruitments={}
     gStates.turnUnitRecruitmentAdjustment=0
     gStates.resourceCardPlayOrder={}

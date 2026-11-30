@@ -1026,14 +1026,13 @@ local function combatPhaseLock(seat)
     return nil
 end
 
--- First Flexible Defense scope: ordinary, direct Deed resources only.
+-- Flexible Defense accepts ordinary, direct Deed resources only.
+-- Card draw timing is the player's responsibility; preserve the committed
+-- damage outcome, physical ownership and existing mana-payment constraints.
 -- A printed Block/Move/Influence choice has no hidden earlier-phase side
 -- effects. Linked, converted, repeated and conditional effects stay strict.
-combatConfig.directDefenseSource=function(source,scan,availableCards,availableMana,lock)
+combatConfig.directDefenseSource=function(source,scan,availableMana,lock)
     if source==nil then return false,"no recognized combat source" end
-    if not (availableCards or {})[source.guid] then
-        return false,"card was not recorded in hand or play before Damage ("..tostring(source.guid)..")"
-    end
     if source.kind~="card" or source.key~=source.guid or source.damagePhaseWound
         or (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)>0
         or (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)<=0
@@ -1071,9 +1070,9 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
     for _,guid in pairs(record.links or {}) do
         if payments[guid]~=source.guid then
             if not discardRule or discardGUID~=nil or guid==source.guid
-                or not (availableCards or {})[guid] or lock==nil
+                or lock==nil
                 or (lock.rangeObjectKeys or {})[guid] then return false end
-            -- Only a genuine pre-Damage Deed discard can pay Improvisation.
+            -- Only a genuine, uncommitted Deed discard can pay Improvisation.
             -- A reciprocal ActionLink is required; no wound or mana substitute.
             local cost=getObjectFromGUID(guid)
             local costData=gameCards[guid]
@@ -1225,7 +1224,7 @@ local function combatPhaseLockSources(lock,live)
             if flexible~=nil and not (lock.objectKeys or {})[source.guid]
                 and not (lock.rangeObjectKeys or {})[source.guid]
                 and combatConfig.directDefenseSource(source,scan,
-                lock.defenseAvailableCards,flexible.mana,lock) then
+                flexible.mana,lock) then
                 local current=combatFrozenCopy(source)
                 current.flexibleDefense=true
                 results[#results+1]=current
@@ -1630,7 +1629,7 @@ combatConfig.flexibleDefenseTargetRejection=function(sourceKey,targetGUID,knownS
             end
             if not source.flexibleDefense then
                 local eligible,reason=combatConfig.directDefenseSource(source,resourceCardScanBySeat[seat],
-                    lock.defenseAvailableCards,lock.flexibleDefense.mana,lock)
+                    lock.flexibleDefense.mana,lock)
                 if not eligible then return "Defense: "..tostring(reason or "card or linked payment is not eligible") end
             end
             if not combatConfig.flexibleDefenseTargetAllowed(lock,targetGUID) then
@@ -2617,62 +2616,6 @@ function resourceCardsRequestCombatWounds(player)
     UI.setAttribute("CombatDamageConfirm","active","true")
 end
 
--- Capture which physical Deed cards were available BEFORE any damage is
--- applied. Cards drawn after this boundary must never fund an earlier Block.
--- This is a one-time hand/play inspection, not a per-scan cost. A missing
--- or unreadable zone leaves the eligibility snapshot absent (strict lock).
-combatConfig.captureDefenseAvailability=function(seat,color)
-    local available={}
-    local function inspect(objects)
-        if type(objects)~="table" then return false end
-        for _,obj in ipairs(objects) do
-            if obj.type=="Card" then
-                if type(obj.guid)~="string" then return false end
-                available[obj.guid]=true
-            elseif obj.type=="Deck" then
-                if obj.getObjects==nil then return false end
-                local ok,cards=pcall(obj.getObjects)
-                if not ok or type(cards)~="table" then return false end
-                for _,card in ipairs(cards) do
-                    if type(card.guid)~="string" then return false end
-                    available[card.guid]=true
-                end
-            end
-        end
-        return true
-    end
-    local function inspectZone(guid)
-        if guid==nil or getObjectFromGUID==nil then return nil end
-        local zone=getObjectFromGUID(guid)
-        if zone==nil or zone.getObjects==nil then return nil end
-        -- Match combatDiscardParalyzedHand: tag-filtered scripting zones
-        -- can hide perfectly legitimate cards in the player's actual hand.
-        local ok,objects=pcall(zone.getObjects,true)
-        if not ok then ok,objects=pcall(zone.getObjects) end
-        if not ok then return false end
-        return inspect(objects)
-    end
-    local hand=inspectZone(handZones~=nil and handZones[seat] or nil)
-    if hand==false then return nil end
-    local player=Player~=nil and color~=nil and Player[color] or nil
-    if player~=nil and player.getHandObjects~=nil then
-        local ok,objects=pcall(player.getHandObjects)
-        if not ok or not inspect(objects) then return nil end
-        hand=true
-    end
-    if hand~=true then return nil end
-    if inspectZone(playerPlayAreas~=nil and playerPlayAreas[seat] or nil)~=true then return nil end
-    -- Include cards already recognized by the pre-Damage scan even when
-    -- they sit slightly above the shallow scripting zone.
-    local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[seat] or nil
-    for guid,record in pairs(scan~=nil and scan.cards or {}) do
-        if record.kind=="card" and gameCards~=nil and gameCards[guid]~=nil then
-            available[guid]=true
-        end
-    end
-    return available
-end
-
 -- Snapshot the mana that really existed before Damage. A die must retain
 -- its colour, and payments already consumed by nonrecoverable plays cannot
 -- be used to replace Block. No repeated global object scans are needed.
@@ -2700,7 +2643,6 @@ combatConfig.captureDefenseMana=function(seat)
 end
 
 combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
-    if type(lock.defenseAvailableCards)~="table" then return nil,"pre-Damage hand/play snapshot unavailable" end
     if type(lock.defenseOutcome)~="table" or type(lock.defenseSourceKeys)~="table"
         or type(lock.rangeSourceKeys)~="table" then return nil,"missing phase snapshot" end
     if ledger.previewKnockout or ledger.handDiscardApplied then return nil,"Knockout or hand discard" end
@@ -2736,7 +2678,7 @@ combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
             or source.excessBlockArmour or source.flameWave or source.explosiveBolt
             or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil,"conditional combat source: "..tostring(source.name) end
         if lock.defenseSourceKeys[source.key] then
-            local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock)
+            local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,mana,lock)
             -- A split/mixed card (e.g. Tempered Steel) may stay committed
             -- while independent ordinary Block cards are rearranged. Do not
             -- disable flexibility for the whole encounter on its account.
@@ -2850,9 +2792,6 @@ combatConfig.woundConfirmChoice=function(player,id)
                 return
             end
             confirmation.ledger.phaseLock=combatFrozenCopy(preview)
-            local captured,available=pcall(combatConfig.captureDefenseAvailability,
-                confirmation.seat,confirmation.color)
-            if captured then confirmation.ledger.phaseLock.defenseAvailableCards=available end
             if confirmation.trapGUID==nil then
                 local planned,plan,reason=pcall(combatConfig.buildFlexibleDefensePlan,
                     confirmation.ledger.phaseLock,confirmation.ledger)
@@ -6605,6 +6544,36 @@ end
 -- Wound tokens. The button is shown only for the broken side, and player
 -- action is required; scanning must NEVER delete a Wound just because an
 -- artifact briefly changed posture.
+function resourceCardsTranquilityDrawClicked(player,value,id)
+    if player==nil or value~="-1" or not resourceCardsDetailsOpen()
+        or not resourceCardsPlayerCanEdit(player.color) then return end
+    local guid=type(id)=="string" and id:match("^ResourceCardChoice_([0-9a-f]+)_tranquilityDraw$")
+    local active=turnOrder[gStates.turnNumber]
+    if guid==nil or active==nil or not cardInSeatPlayArea(guid,active.seatPos)
+        or combatConfig.phaseObjectLocked(guid) then return end
+    local card=getObjectFromGUID(guid)
+    local data=gameCards[guid]
+    local scan=resourceCardScanBySeat[active.seatPos]
+    local record=scan~=nil and scan.cards[guid] or nil
+    if card==nil or card.is_face_down or cardPosture(card)~="upright"
+        or data==nil or data.resourceKey~="tranquility"
+        or record==nil or not record.complete or record.resources==nil then return end
+    local rule=cardResourceDefinitions[data.resourceKey]
+    local _,selected=currentChoice(guid,record.powered,sideChoices(rule,record.powered))
+    if selected~="draw" then return end
+    local amount=math.max(0,math.floor(tonumber(record.resources.draw) or 0))
+    gStates.tranquilityDrawn=gStates.tranquilityDrawn or {}
+    local used=gStates.tranquilityDrawn[guid] or 0
+    local remaining=amount-used
+    if remaining<=0 or deedTransferBusy(active.seatPos)
+        or (coralExternalDrawPending~=nil and coralExternalDrawPending({seatPos=active.seatPos})) then return end
+    -- Reserve the draw before requesting it to prevent rapid repeat clicks.
+    -- Use the shared exact-count engine, including Coral's Quick Witted flow.
+    gStates.tranquilityDrawn[guid]=amount
+    drawExactDeedCards(gStates.turnNumber,remaining,"TranquilityDraw")
+    resourceCardsSourceChanged()
+end
+
 function resourceCardsArtifactHealUnitsClicked(player,value,id)
     return trackerPrivate.cardInteraction.healUnits(player,value,id,combatCalcOn,combatEnemyInPlay,trackerPrivate,cardPosture,cardInSeatPlayArea)
 end

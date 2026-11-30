@@ -1276,57 +1276,8 @@ end)()
 end)()
 
 
--- Eligibility is captured before the physical Damage phase. Include both
--- hand implementations, individual cards and stacks, but never deck or discard.
-;(function()
-    local oldLookup,oldHand,oldPlay,oldPlayer=getObjectFromGUID,handZones,playerPlayAreas,Player
-    local handCards={{type="Card",guid="handCard"},
-        {type="Deck",guid="handStack",getObjects=function()
-            return {{guid="stackCard"},{guid="stackWound"}}
-        end}}
-    local playCards={{type="Card",guid="playedCard"},{type="Tile",guid="skillToken"}}
-    local nativeCards={{type="Card",guid="nativeCard"},{type="Card",guid="handCard"}}
-    -- TTS scripting zones can hide cards with incompatible tags unless
-    -- getObjects(true) is used. The native hand is only a partial fallback.
-    local hand={getObjects=function(ignoreTags) return ignoreTags and handCards or {} end}
-    local play={getObjects=function(ignoreTags) return ignoreTags and playCards or {} end}
-    handZones={[1]="hand"}
-    playerPlayAreas={[1]="play"}
-    getObjectFromGUID=function(guid)
-        if guid=="hand" then return hand end
-        if guid=="play" then return play end
-        error("Unexpected zone "..tostring(guid))
-    end
-    Player={Red={getHandObjects=function() return nativeCards end}}
-    local oldScan,oldCards=resourceCardScanBySeat,gameCards
-    resourceCardScanBySeat={[1]={cards={raisedCard={kind="card"},unrelated={kind="skill"}}}}
-    gameCards={raisedCard={cardType="Starting"}}
-    local available=combatConfig.captureDefenseAvailability(1,"Red")
-    for _,guid in ipairs({"handCard","stackCard","stackWound","playedCard","nativeCard","raisedCard"}) do
-        eq(available[guid],true,"Pre-Damage card available "..guid)
-    end
-    eq(available.handStack,nil,"Container is not a card identity")
-    eq(available.skillToken,nil,"Non-card object not in Deed eligibility set")
-    nativeCards[#nativeCards+1]={type="Card",guid="newWound"}
-    eq(available.newWound,nil,"Snapshot cannot acquire later damage cards")
-    handZones={}
-    eq(combatConfig.captureDefenseAvailability(1,"Red").nativeCard,true,"Native hand alone supported")
-    Player=nil
-    eq(combatConfig.captureDefenseAvailability(1,"Red"),nil,"No hand observation means strict lock")
-    handZones={[1]="hand"}
-    playerPlayAreas={}
-    eq(combatConfig.captureDefenseAvailability(1,"Red"),nil,"No play observation means strict lock")
-    playerPlayAreas={[1]="play"}
-    handCards[2].getObjects=function() error("Unreadable stack") end
-    eq(combatConfig.captureDefenseAvailability(1,"Red"),nil,"Unreadable stack cannot authorize flexibility")
-    getObjectFromGUID,handZones,playerPlayAreas,Player=oldLookup,oldHand,oldPlay,oldPlayer
-    resourceCardScanBySeat,gameCards=oldScan,oldCards
-    print("Flexible Defense pre-Damage card eligibility regressions passed")
-end)()
-
-
 -- First playable Flexible Defense: three previously committed sideways cards
--- can be replaced by a pre-Damage hand card, including its genuine mana payment.
+-- can be replaced by an ordinary Deed card, including one drawn later.
 ;(function()
     isolated(recognition,"combatConfig.directDefenseSource=function",
         "local function combatPhaseLockSources")
@@ -1349,7 +1300,7 @@ end)()
             psychicInfluence=family=="influence" and amount or 0,
             resources={[field]=amount},details={{family=family,key=field,amount=amount}}}
     end
-    local sources,records,available,keys,positions={},{},{},{},{}
+    local sources,records,keys,positions={},{},{},{}
     gameCards={}
     cardResourceDefinitions={
         battle={normalChoices={{attack=2},{block=2}},
@@ -1359,7 +1310,6 @@ end)()
     for _,guid in ipairs({"a","b","c","battle","march","late","special"}) do
         deed(guid,(guid=="a" or guid=="b" or guid=="c") and 90 or 0)
         gameCards[guid]={cardType="Starting",resourceKey=guid}
-        if guid~="late" then available[guid]=true end
     end
     for _,guid in ipairs({"a","b","c"}) do
         sources[#sources+1]=numeric(guid,"block",1)
@@ -1377,7 +1327,7 @@ end)()
     local lock={seat=1,turn=1,sources=sources,sourceKeys=combatFrozenCopy(keys),
         objectKeys=combatFrozenCopy(keys),positions=positions,
         defenseSourceKeys=keys,defenseObjectKeys=combatFrozenCopy(keys),
-        rangeSourceKeys={},rangeObjectKeys={},defenseAvailableCards=available,
+        rangeSourceKeys={},rangeObjectKeys={},
         defenseOutcome={{key="enemy:2",owner="enemy",type="P",damage=6}},
         entries={{guid="enemy",data={}}},damageResults={["enemy:2"]={heroWounds=3}},
         enemyEffects={}}
@@ -1386,7 +1336,6 @@ end)()
     local mixed=combatFrozenCopy(lock)
     deed("tempered",0)
     gameCards.tempered={cardType="Starting",resourceKey="tempered"}
-    mixed.defenseAvailableCards.tempered=true
     local temperedBlock=numeric("tempered","block",2)
     temperedBlock.key="tempered#block"
     local temperedAttack=numeric("tempered","attack",1)
@@ -1429,11 +1378,6 @@ end)()
     summonLock.earlyEntries[2].summonPending=0
     summonLock.earlyEntries[2].summonDone=false
     eq(combatConfig.buildFlexibleDefensePlan(summonLock,{}),nil,"Undrawn summon remains strict")
-    local missing=combatFrozenCopy(lock)
-    missing.defenseAvailableCards=nil
-    local missingPlan,missingReason=combatConfig.buildFlexibleDefensePlan(missing,{})
-    eq(missingPlan,nil,"Missing card provenance remains strict")
-    eq(missingReason,"pre-Damage hand/play snapshot unavailable","Explain snapshot restriction")
     local plan=combatConfig.buildFlexibleDefensePlan(lock,{})
     assert(plan~=nil,"Plain sideways defense should be eligible")
     eq(combatConfig.enableFlexibleDefense(lock,plan),true,"Enable only after successful commitment")
@@ -1461,11 +1405,14 @@ end)()
     local late=numeric("late","block",2)
     records.late={complete=true,resources={block=2},links={}}
     gameCards.late.resourceKey="battle"
-    eq(#lockSources(lock,{late}),0,"Newly drawn card cannot Block retroactively")
-    local accepted,reason=combatConfig.directDefenseSource(late,scan,available,lock.flexibleDefense.mana,lock)
-    eq(accepted,false,"New source without pre-Damage provenance rejected")
-    assert(reason:find("not recorded in hand or play before Damage",1,true),
-        "Report actual missing card provenance instead of reminder error")
+    local lateSources=lockSources(lock,{late})
+    eq(#lateSources,1,"Newly drawn card can replace committed Block")
+    eq(lateSources[1].flexibleDefense,true,"Later card uses normal flexible defense validation")
+    eq(combatConfig.directDefenseSource(late,scan,lock.flexibleDefense.mana,lock),true,
+        "Card eligibility no longer depends on hand provenance")
+    late.damagePhaseWound=true
+    eq(#lockSources(lock,{late}),0,"Damage-phase Wound remains ineligible for earlier Block")
+    late.damagePhaseWound=nil
     objects.die.getRotationValue=function() return "Blue Mana" end
     eq(#lockSources(lock,{powered}),0,"Changed mana face cannot fund earlier Block")
     objects.die.getRotationValue=function() return "Red Mana" end
@@ -1484,7 +1431,7 @@ end)()
     records.special={complete=true,resources={block=2},links={}}
     eq(#lockSources(lock,{numeric("special","block",2)}),0,"Special linked card remains strict")
     -- Improvisation is a single discard-cost exception, not a general
-    -- permission for linked effects or post-Damage payment cards.
+    -- permission for arbitrary linked effects.
     gameCards.special.resourceKey="improvisation"
     cardResourceDefinitions.improvisation={
         normalChoices={{block=3},{attack=3}},
@@ -1492,14 +1439,10 @@ end)()
         requiredLink={mode="discard"}}
     deed("cost",45)
     gameCards.cost={cardType="Starting"}
-    available.cost=true
     records.special={complete=true,resources={block=3},links={"cost"}}
     records.cost={complete=true,links={"special"}}
     local improv=numeric("special","block",3)
     eq(lockSources(lock,{improv})[1].block,3,"Valid Improvisation replacement Block")
-    available.cost=nil
-    eq(#lockSources(lock,{improv}),0,"Later-acquired discard rejected")
-    available.cost=true
     records.cost.links={}
     eq(#lockSources(lock,{improv}),0,"Unlinked discard rejected")
     records.cost.links={"special"}
