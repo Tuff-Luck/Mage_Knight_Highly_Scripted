@@ -73,6 +73,12 @@ Off-turn planning does not need the Terrain Costs section, its Map recalculation
 
 First actual state refactor should keep only the existing active-seat execution path. Do not temporarily modify gStates.turnNumber to make an off-turn scan work; delayed callbacks and shared game actions would target the wrong hero.
 
+## State separation — first implementation slice
+
+The existing active-turn execution path now binds a seat-owned runtime draft from `Core/State.lua`. Migrated fields cover explicit card choices, expanded/visible choice controls, highlight bookkeeping, primary enemy assignments, grouping, row and slot mappings, enemy page/expanded results, reduction choices, tracked enemies and basic combat flags. Existing lexical aliases are retained temporarily for the coordinator's extracted helper factories, with replacement references synchronized to their owner. The outgoing context is retired after the existing turn cleanup, rather than restoring a completed turn's draft. Startup adopts existing initialization state and saved choices are restored into the active context. No off-turn scans or new gameplay callbacks have been enabled.
+
+This is deliberately only the first ownership slice. `combatConfig` mutable caches/transactions, the global arrow and damage registry, the saved resource offsets and other game actions still belong to the active turn. Do not run another seat through the active aliases or change `gStates.turnNumber` for calculations. Later work will move these remaining mutable fields and pass explicit contexts to calculation functions. Existing solo and Black/multihand UI and scan paths remain unchanged; no new XML is constructed.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
