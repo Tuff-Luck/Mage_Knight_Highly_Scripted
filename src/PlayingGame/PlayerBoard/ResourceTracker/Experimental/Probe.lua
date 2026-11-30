@@ -4,6 +4,7 @@ local panels=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SeatP
 local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.BasicRead")
 local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
 local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
+local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local originalXml,contexts=nil,nil
 
 local function readBasic(context)
@@ -17,6 +18,8 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
         local objects=zone.getObjects()
+        context.members={}
+        for _,obj in ipairs(objects) do if obj.guid~=nil then context.members[obj.guid]=true end end
         local planning=nil
         if context.poweredRead then
             local day=gStates~=nil and gStates.dayRound==true
@@ -74,6 +77,25 @@ local function refreshBasic(context)
     return false
 end
 
+local eventDeps={
+    valid=function(context)
+        return contexts~=nil and contexts[context.seat]==context and context.autoRead==true
+            and context.ready==true and context.expanded==true and not UI.loading
+    end,
+    getObject=function(guid) return getObjectFromGUID(guid) end,
+    ready=physical.readyForXZ,
+    wait=function(callback,frames) safeWaitFrames("MultiplayerCalculatorProbe",callback,frames) end,
+    refresh=refreshBasic,
+    relevant=function(obj)
+        return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil
+    end,
+    inside=function(context,obj)
+        local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
+        local zone=guid~=nil and getObjectFromGUID(guid) or nil
+        return zone~=nil and physical.zoneFootprintContainsXZ(obj,zone)
+    end
+}
+
 function resourceTrackerExperimentNoop() end
 
 function resourceTrackerExperimentStart(options)
@@ -110,7 +132,10 @@ function resourceTrackerExperimentStart(options)
     for seat,context in pairs(newContexts) do
         context.basicRead=options.basicRead==true or options.poweredRead==true
         context.poweredRead=options.poweredRead==true
+        context.autoRead=options.autoRead==true and context.basicRead
         context.selections={}
+        context.members={}
+        context.ready=false
         context.hero=heroes[seat]~=nil and heroes[seat].mage or nil
         print("Multiplayer probe: seat "..seat.." / "..tostring(context.hero or "UNUSED")
             .." / "..context.color.." / zone "..tostring(playerPlayAreas~=nil and playerPlayAreas[seat] or nil))
@@ -134,6 +159,7 @@ function resourceTrackerExperimentStart(options)
                 print("Multiplayer probe: seat "..seat.." UI missing or visibility mismatch; reload the test save")
             else
                 panels.initialize(UI,context)
+                context.ready=true
                 if context.basicRead then refreshBasic(context) end
                 print("Multiplayer probe: seat "..seat.." ("..context.visibility..") roots found")
                 for _,id in ipairs({"ResourceTrackerDetail","resourceTrackerText","MovemAmountPlainText","CombatEnemyRow1Name","Canary"}) do
@@ -146,6 +172,15 @@ function resourceTrackerExperimentStart(options)
     end,function() return contexts~=newContexts or UI.loading~=true end,15,function()
         if contexts==newContexts then print("Multiplayer probe: UI rebuild still loading; reload the disposable save") end
     end)
+    if options.autoRead==true then
+        -- Install the hook only for an explicitly started probe. Ordinary
+        -- games pay only a nil check at the existing object event boundaries.
+        resourceTrackerExperimentEvents={
+            zone=function(ctx) if contexts~=nil then scheduler.zone(contexts,ctx,eventDeps) end end,
+            moved=function(obj) if contexts~=nil then scheduler.object(contexts,obj,false,eventDeps) end end,
+            randomized=function(obj) if contexts~=nil then scheduler.object(contexts,obj,true,eventDeps) end end
+        }
+    end
     return stats
 end
 
@@ -153,6 +188,7 @@ function resourceTrackerExperimentClick(player,button,id)
     if contexts==nil or player==nil then return end
     local context=panels.click(contexts,player.color,button,id)
     if context~=nil then
+        scheduler.cancel(context)
         if context.basicRead and context.expanded then refreshBasic(context)
         else panels.render(UI,context) end
     end
@@ -166,6 +202,7 @@ function resourceTrackerExperimentRefresh()
         local context=contexts[seat]
         if context~=nil and context.basicRead then
             if context.expanded then
+                scheduler.cancel(context)
                 refreshBasic(context)
                 report[#report+1]=context.lastRead
             else
@@ -203,6 +240,8 @@ end
 function resourceTrackerExperimentStop()
     if originalXml==nil then return false end
     local xml=originalXml
+    resourceTrackerExperimentEvents=nil
+    for _,context in pairs(contexts or {}) do scheduler.cancel(context) end
     originalXml,contexts=nil,nil
     local ok,err=pcall(UI.setXmlTable,xml)
     if not ok then print("Multiplayer probe restore failed: "..tostring(err)) end
