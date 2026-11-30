@@ -13,7 +13,7 @@ local catalog={march={cardType="Starting",resourceKey="march"},
     complex={cardType="Advanced Action",resourceKey="complex"},
     spell={cardType="Spell",resourceKey="spell"}}
 local rules={march={normal={move=2},powered={move=4}},
-    rage={normalChoices={{attack=2},{block=2}},powered={attack=4}},
+    rage={normalChoices={{attack=2},{block=2}},powered={attack=4},normalPartial=true},
     block={normal={block=2}},
     complex={normal={attack=2},requiredLink={mode="discard"}},
     spell={normal={attack=5}}}
@@ -44,4 +44,26 @@ assert(accumulated.observed[3].resources.attack==2 and accumulated.observed[4].r
 assert(M.familyTotal(accumulated,"attack")==4 and M.familyTotal(accumulated,"healing")==0)
 local invalid=M.scan({card("rage")},catalog,{rage={normal={attack=io.stdout}}},physical)
 assert(invalid.recognized==0 and invalid.unsupported==1,"Non-numeric printed amounts must not enter totals")
+-- Execute the actual catalog definitions, rather than approximating them
+-- in a fixture. Load just the static resource table, without global setup.
+local f=assert(io.open("src/Data.lua","r"))
+local source=f:read("*a")
+f:close()
+local first=assert(source:find("cardResourceDefinitions={",1,true))
+-- Capture the table up to its closing top-level brace.
+local tail=source:sub(first)
+local finish=assert(tail:find("\n}",1,true))
+local env={}
+assert(load(tail:sub(1,finish+1),"Real card resource catalog","t",env))()
+local actual=M.scan({card("rage"),card("determination")},
+    {rage=catalog.rage,determination={cardType="Starting",resourceKey="determination"}},
+    env.cardResourceDefinitions,physical)
+assert(actual.recognized==2 and actual.unsupported==0 and actual.totals.attack==4)
+assert(M.summary(actual):find("A 4",1,true))
+local mixed=M.scan({card("rage"),card("complex"),card("determination"),card("spell")},
+    {rage=catalog.rage,determination={cardType="Starting",resourceKey="determination"},
+        complex={cardType="Advanced Action",resourceKey="improvisation"},spell=catalog.spell},
+    env.cardResourceDefinitions,physical)
+assert(mixed.recognized==2 and mixed.unsupported==2 and mixed.totals.attack==4,
+    "Skipped cards cannot inherit a previous card's amount or enter arithmetic")
 print("Basic read-only card recognition probe passed")
