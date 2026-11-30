@@ -108,7 +108,7 @@ local function count(nodes)
     end
     return total
 end
-function M.build(xml,seatColors,maxRows,showAllOnBlack)
+function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices)
     assert(type(xml)=="table" and type(seatColors)=="table","Missing XML or seats")
     if maxRows~=nil then
         assert(type(maxRows)=="number" and maxRows>=1 and maxRows==math.floor(maxRows),"Invalid enemy row limit")
@@ -142,6 +142,14 @@ function M.build(xml,seatColors,maxRows,showAllOnBlack)
             tracker.children[#tracker.children+1]={tag="Text",attributes={id=M.id(seat,"Canary"),active="true",visibility=visibility,
                 text="Probe "..seat.." / "..color,color="White",fontSize="13",rectAlignment="LowerCenter",height="20",width="220",raycastTarget="false"}}
             stats.nodes=stats.nodes+1
+            if withChoices then
+                tracker.children[#tracker.children+1]={tag="Button",attributes={id=M.id(seat,"ProbeChoice"),
+                    active="false",visibility=visibility,text="No resource choices",fontSize="12",
+                    rectAlignment="MiddleCenter",offsetXY="0 -8",width="210",height="23",
+                    onClick="resourceTrackerExperimentClick",onMouseDown="resourceTrackerExperimentNoop",
+                    onMouseUp="resourceTrackerExperimentNoop",tooltip="Left: change effect / Right: next card"}}
+                stats.nodes=stats.nodes+1
+            end
             combined[#combined+1]=tracker
             combined[#combined+1]=enemies
             stats.seats=stats.seats+1
@@ -163,6 +171,9 @@ function M.click(contexts,color,button,id)
         if not context.basicRead then
             context.move=math.max(0,context.move+(button=="-1" and 1 or -1))
         end
+    elseif control=="ProbeChoice" and context.expanded and context.choiceControls
+        and (button=="-1" or button=="-2") then
+        return context,"choice"
     else return nil end
     return context
 end
@@ -182,6 +193,11 @@ function M.render(ui,context)
         set("Canary","height","48")
         set("Canary","text",context.readingText or "Click Move to read mat")
         set("MovemAmountPlainText","text","Move : "..context.move.."  (read "..tostring(context.readCount or 0)..")")
+        if context.choiceControls then
+            set("ProbeChoice","active",context.expanded and "true" or "false")
+            set("ProbeChoice","interactable",context.choiceGUID and "true" or "false")
+            set("ProbeChoice","text",context.choiceLabel or "No resource choices")
+        end
     else
         set("MovemAmountPlainText","text","Move : "..context.move)
     end
