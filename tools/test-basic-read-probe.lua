@@ -29,4 +29,15 @@ assert(M.summary(c):find("mana ignored",1,true))
 assert(M.scan({},catalog,rules,physical).recognized==0)
 local moving=card("march") moving.moving=true
 assert(M.scan({moving},catalog,rules,physical).unsettled)
+local heroes,dummySeats=M.heroSeats({{seatPos=2,mage="Tovak"},{seatPos=4,mage="Goldyx"},
+    {seatPos=3,mage="Krang"}}, "Goldyx", function(i) return ({"White","Black","Orange"})[i] end)
+assert(heroes[2].mage=="Tovak" and heroes[3].mage=="Krang")
+assert(heroes[4]==nil and dummySeats[4],"A dummy occupying physical seat 4 must be excluded")
+assert(heroes[1]==nil)
+local accumulated=M.scan({card("march"),card("march2"),card("rage"),card("rage2")},
+    {march=catalog.march,march2=catalog.march,rage=catalog.rage,rage2=catalog.rage},rules,physical)
+assert(accumulated.totals.move==4 and accumulated.totals.attack==4)
+assert(M.familyTotal(accumulated,"attack")==4 and M.familyTotal(accumulated,"healing")==0)
+local invalid=M.scan({card("rage")},catalog,{rage={normal={attack=io.stdout}}},physical)
+assert(invalid.recognized==0 and invalid.unsupported==1,"Non-numeric printed amounts must not enter totals")
 print("Basic read-only card recognition probe passed")
