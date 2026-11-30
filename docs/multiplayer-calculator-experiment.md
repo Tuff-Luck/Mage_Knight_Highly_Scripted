@@ -103,6 +103,25 @@ Manual resource planning pools are now lazily allocated per seat by `Core/State.
 
 The existing effective-value snapshot accepts an optional explicit seat for an already available scan and uses that seat's own draft offsets; the default active-player path is unchanged. Initial card/Unit option scoring uses the same seat-aware resource-pool accessor. There is no off-turn adjustment UI or scan producer yet. The actual scan publication function now refuses a non-active seat before touching any state, because it reconciles Unit history, rewards, movement, offers and other authoritative gameplay effects. A separate side-effect-free planning pipeline must precede enabling off-turn scans. Earlier scan stages also need auditing for mutations; this guard alone does not make them safe.
 
+## Read-only basic card probe — sixth slice
+
+Opt in to `basicRead = true` when starting the existing XML probe on a disposable save. Each expanded probe reads only its own live Play Area and displays actual basic printed Action resources (Move in the refresh row; Attack, Block, Ranged, Siege, Influence and Heal in the diagnostic label). Click the Move row to refresh only that seat, or call `Global.call("resourceTrackerExperimentRefresh")` to refresh all expanded probes. Reopening refreshes; minimized probes are skipped. No polling, no game-state writes, no changes to the production scan or UI. Mock combat rows are hidden in this mode. The original mock mode remains available unchanged.
+
+The reader shares the real printed card catalog and physical posture helper. It is intentionally a narrow, provisional estimate: normal effects of plain Starting/Advanced Action rules, first printed option, and Move 1 for ordinary sideways Actions. Complex rules, spells, artifacts, Units, Skills, linked effects, mana payments and conditional bonuses are not evaluated; skipped effects/mana are flagged. No combat verdict is provided. Do not mistake it for the full active calculator. Face-down/discarded cards do not contribute. The next step is to extract safe, reusable payment/choice/effect stages, replacing this narrow probe with the shared calculation pipeline rather than maintaining a second full calculator.
+
+Example with Black testing two occupied mats:
+
+```lua
+Global.call("resourceTrackerExperimentStart", {
+    seatColors = {[1]="White", [2]="Orange"},
+    maxEnemyRows = 1,
+    showAllOnBlack = true,
+    basicRead = true
+})
+```
+
+Play basic unpowered Actions separately on each mat, click their Move refresh rows, and verify the other seat's values do not change. Remove cards and refresh again, turn a simple Action sideways, and minimize/reopen one panel. Keep mana, skills and complex cards out of the initial test. This is a read-only recognition and UI-routing checkpoint, not a simultaneous combat test.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.
