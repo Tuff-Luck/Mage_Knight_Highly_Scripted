@@ -2503,6 +2503,9 @@ function __onObjectSearchEnd_raw(object, player_color)
 end
 
 function __onObjectRandomize_raw(randomize_object, player_color)
+    if resourceTrackerExperimentEvents~=nil and randomize_object.type=="Dice" then
+        resourceTrackerExperimentEvents.randomized(randomize_object)
+    end
 	if randomize_object.type=="Bag" or randomize_object.type=="Deck" then safeWaitFrames("Events",function() refreshTokenContainerPresentation(randomize_object, "dud", "shuffle") end, 5) end
 	if randomize_object.type=="Deck" and gStates~=nil and gStates.firstStarted==true then standardDeckCycleClearIfDeckShuffled(randomize_object) end
 	--If Coral's Deed Deck is manually shuffled, restore Quick Witted to the bottom after the shuffle settles.
