@@ -5,6 +5,7 @@ local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Basi
 local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
 local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
+local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
 
 local function readBasic(context)
@@ -15,6 +16,8 @@ local function readBasic(context)
     if zone==nil then
         context.readingText="No play area for this seat"
         context.move=0
+        choices.setRows(context,{})
+        context.choiceLabel=choices.label(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
         local objects=zone.getObjects()
@@ -26,7 +29,8 @@ local function readBasic(context)
             for _,entry in ipairs(turnOrder or {}) do
                 if entry.seatPos==context.seat and (entry.avatarLocation=="dungeon" or entry.avatarLocation=="tomb") then day=false end
             end
-            planning={day=day,choices=policy.newChoices(context.selections,physical.cardPosture),powered=policy.powered}
+            planning={day=day,choices=policy.newChoices(context.selections,physical.cardPosture),powered=policy.powered,
+                choiceControls=context.choiceControls}
         end
         local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
             readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
@@ -39,6 +43,8 @@ local function readBasic(context)
         },planning)
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)
+        choices.setRows(context,result.choiceRows)
+        context.choiceLabel=choices.label(context)
         -- The TTS console abbreviates deeply nested report tables. Flatten
         -- each observed card so its posture and exact resources remain visible.
         local details={}
@@ -71,6 +77,8 @@ local function refreshBasic(context)
     if ok then return result end
     context.move=0
     context.readingText="Read failed; see console"
+    choices.setRows(context,{})
+    context.choiceLabel=choices.label(context)
     context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
     panels.render(UI,context)
     print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
@@ -126,13 +134,14 @@ function resourceTrackerExperimentStart(options)
         end
     end
     local xml=UI.getXmlTable()
-    local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack)
+    local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack,options.poweredRead==true and options.choiceControls==true)
     if not ok then print("Multiplayer probe: "..tostring(combined)) return false end
     originalXml,contexts=xml,newContexts
     for seat,context in pairs(newContexts) do
         context.basicRead=options.basicRead==true or options.poweredRead==true
         context.poweredRead=options.poweredRead==true
         context.autoRead=options.autoRead==true and context.basicRead
+        context.choiceControls=context.poweredRead and options.choiceControls==true
         context.selections={}
         context.members={}
         context.ready=false
@@ -186,8 +195,29 @@ end
 
 function resourceTrackerExperimentClick(player,button,id)
     if contexts==nil or player==nil then return end
-    local context=panels.click(contexts,player.color,button,id)
+    local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
+        if action=="choice" then
+            local function valid(row)
+                local guid=playerPlayAreas[context.seat]
+                local zone=guid~=nil and getObjectFromGUID(guid) or nil
+                if zone==nil then return false end
+                for _,obj in ipairs(zone.getObjects()) do
+                    if obj.guid==row.guid and obj.type=="Card" and obj.is_face_down~=true
+                        and physical.readyForXZ(obj) then
+                        return physical.cardPosture(obj)==(row.sideways and "sideways" or "upright")
+                    end
+                end
+                return false
+            end
+            local changed=choices.click(context,button,valid)
+            if changed=="navigate" then
+                context.choiceLabel=choices.label(context)
+                panels.render(UI,context)
+                return
+            end
+            -- Invalid/stale choice: refresh without mutating a different card.
+        end
         scheduler.cancel(context)
         if context.basicRead and context.expanded then refreshBasic(context)
         else panels.render(UI,context) end
