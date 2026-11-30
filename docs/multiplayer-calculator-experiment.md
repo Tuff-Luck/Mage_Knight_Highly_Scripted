@@ -40,6 +40,16 @@ Static source measurement: ResourceTracker.xml currently contains 222 opening UI
 
 Two seats, one enemy row: 3,108 existing nodes plus 742 probe nodes (3,850 total). White/Orange seat switching revealed the panel backgrounds but not the contents. Black correctly saw no probes in the original test mode. This confirms root visibility, not complete rendering or capacity. The follow-up probe adds explicit Black testing and diagnostic labels; the cause of the blank contents is not yet confirmed.
 
+## Second live result
+
+Two seats, one enemy row, with `showAllOnBlack = true`: 3,108 existing nodes plus 744 probe nodes (3,852 total). The Black client displayed both tracker and enemy panels with the expected separate Move and enemy armour values. Each probe minimised independently, and left/right clicks on the Move value increased/decreased it. Other buttons (including help) were intentionally inert. This establishes independent rendered panels and callback routing on one client, but not separate-client delivery, full layout capacity, live card recognition, or multiplayer scan performance.
+
+Next capacity tests: four one-row copies first; then two full copies; then four full copies if the previous results justify it. Use a fresh disposable reload between tests. No further probe code changes are needed for these tests.
+
+## Off-turn presentation requirement
+
+Off-turn planning does not need the Terrain Costs section, its Map recalculation control, or the manual +Move button. Retain recognition of card-generated Move and its combat uses (Cumbersome and Psychic Block); do not remove the underlying resource logic. The current-turn calculator keeps its existing movement tools. Hide/omit off-turn-only unnecessary controls in the eventual seat renderer rather than changing the active calculator. The probe temporarily retains the Move row as its working isolation test.
+
 ## Next: ownership audit before enabling off-turn scans
 
 | Owner | Current code | Migration rule |
