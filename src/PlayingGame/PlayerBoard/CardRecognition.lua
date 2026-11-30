@@ -3840,6 +3840,9 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if stageProfile~=nil then trackerPrivate.profileFinish("rows.finalLayout",stageProfile) end
     if defenseValid then combatConfig.flexibleDefenseCheckedLock=earlyLock end
     if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
+    if trackerPrivate.captureSeatCalculation~=nil then
+        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
+    end
     return totalRowHeight+(pages>1 and 22 or 0)+(overflow>0 and 18 or 0)
 end
 
@@ -3877,6 +3880,9 @@ local function combatCalcShutdown()
     if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     -- Includes pending target buttons, previews, damage allocations and arrows.
     attackAssignmentsClearAll()
+    if trackerPrivate.captureSeatCalculation~=nil then
+        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
+    end
 end
 
 -- Reset only the encounter; preserve all genuine turn-scoped state.
@@ -6493,6 +6499,9 @@ local function renderSeat(seatPos)
         clearHighlight=clearHighlight, choiceButtonShown=choiceButtonShown,
         removeChoiceButtons=removeChoiceButtons, choiceExpandedByGUID=choiceExpandedByGUID,
     })
+    if trackerPrivate.captureSeatCalculation~=nil then
+        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
+    end
     if scanStage~=nil then trackerPrivate.profileFinish("scan.publication",scanStage) end
     if profile~=nil then trackerPrivate.profileScanFinish(profile) end
 end
@@ -6558,10 +6567,13 @@ function resourceCardsSourceChanged()
 end
 
 local function clearAll()
-    return trackerPrivate.trackerLifecycle.clearAll(trackerPrivate,clearChoiceButtons,function()
+    trackerPrivate.trackerLifecycle.clearAll(trackerPrivate,clearChoiceButtons,function()
         choiceExpandedByGUID={}
         if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     end,shown,clearHighlight,combatConfig)
+    if trackerPrivate.captureSeatCalculation~=nil then
+        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
+    end
 end
 
 -- Explicitly resolve Banner of Fortitude's all-Unit Healing against physical
@@ -6832,6 +6844,7 @@ trackerPrivate.bindSeatRuntime=function()
     local previous=trackerPrivate.activeSeatRuntime
     if previous~=nil then
         trackerPrivate.syncSeatRuntime()
+        trackerPrivate.captureSeatCalculation(previous,combatConfig)
         -- Preserve existing turn-end semantics: the outgoing live draft was
         -- cleaned up by beforeTurnHandoff. Do not restore a completed turn.
         trackerPrivate.retireSeatRuntime(trackerPrivate.runtimeSeat)
@@ -6842,8 +6855,10 @@ trackerPrivate.bindSeatRuntime=function()
     if previous==nil then
         -- Adopt any initial choices created before the first setup/load bind.
         trackerPrivate.syncSeatRuntime()
+        trackerPrivate.captureSeatCalculation(runtime,combatConfig)
         return
     end
+    trackerPrivate.activateSeatCalculation(runtime,combatConfig)
     shown=runtime.shown
     selectedResourceByGUID=runtime.selectedResourceByGUID
     choiceExpandedByGUID=runtime.choiceExpandedByGUID
@@ -7000,5 +7015,7 @@ publishPublicUICallbacks({
     resourceCardsArtifactHealUnitsClicked=resourceCardsArtifactHealUnitsClicked,
     resourceCardsArtifactBreakClicked=resourceCardsArtifactBreakClicked,
     resourceCardsArtifactGrailFameClicked=resourceCardsArtifactGrailFameClicked,
-    resourceCardsCombatWoundsSkipChanged=resourceCardsCombatWoundsSkipChanged
+    resourceCardsCombatWoundsSkipChanged=resourceCardsCombatWoundsSkipChanged,
+    resourceCardsRecountWoundsClicked=resourceCardsRecountWoundsClicked,
+    resourceCardsTranquilityDrawClicked=resourceCardsTranquilityDrawClicked
 })
