@@ -1,21 +1,8 @@
 -- Save/load regressions for explicit resource choices, damage planning,
 -- destroyed roller dice, and compatibility with older optional save fields.
 -- Run from repository root: lua5.2 tools/test-save-load-lifecycle.lua
-local function read(path)
-    local file=assert(io.open(path,"r"))
-    local contents=file:read("*a")
-    file:close()
-    return contents
-end
-local function section(source,startMarker,endMarker)
-    local first=assert(source:find(startMarker,1,true),startMarker)
-    local last=assert(source:find(endMarker,first+#startMarker,true),endMarker)
-    return source:sub(first,last-1)
-end
-local function eq(actual,expected,message)
-    assert(actual==expected,(message or "Mismatch")..": expected "..
-        tostring(expected)..", got "..tostring(actual),2)
-end
+local testHelpers=dofile("tools/regression-helpers.lua")
+local read,section,eq=testHelpers.read,testHelpers.section,testHelpers.eq
 local function loadSection(source,first,last,env,returns)
     setmetatable(env,{__index=_G})
     return assert(load(section(source,first,last).."\n"..returns,

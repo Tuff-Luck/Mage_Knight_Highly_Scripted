@@ -1,17 +1,8 @@
 -- A crooked played card can tuck under one overlapping card without
 -- merging the two objects into a Deck or waiting for 'resting'.
 -- Run from repository root: lua5.2 tools/test-00-play-area-crooked-under.lua
-local function read(path)
-    local f=assert(io.open(path,"r"))
-    local content=f:read("*a")
-    f:close()
-    return content
-end
-local function section(source,first,last)
-    local a=assert(source:find(first,1,true),"Missing "..first)
-    local b=assert(source:find(last,a+#first,true),"Missing "..last)
-    return source:sub(a,b-1)
-end
+local testHelpers=dofile("tools/regression-helpers.lua")
+local read,section=testHelpers.read,testHelpers.section
 local events=read("src/PlayingGame/PlayerBoard/Events.lua")
 local callback=read("src/PlayingGame/GameFlow/Events.lua")
 assert(callback:find("playerBoardObjectDropped(dropped_object)",1,true),

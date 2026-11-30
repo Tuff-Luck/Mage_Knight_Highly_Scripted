@@ -1,11 +1,7 @@
 -- End-turn Deed discards must not inherit the Play Area's temporary size.
 -- Run from repository root: lua5.2 tools/test-00-deed-discard-scale.lua
-local function read(path)
-    local file=assert(io.open(path,"r"))
-    local contents=file:read("*a")
-    file:close()
-    return contents
-end
+local testHelpers=dofile("tools/regression-helpers.lua")
+local read=testHelpers.read
 
 local source=read("src/PlayingGame/PlayerBoard/CardFlow.lua")
 local first=assert(source:find("function deedInventoryForgetCard(",1,true))

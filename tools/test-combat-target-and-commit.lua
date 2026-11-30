@@ -1,19 +1,12 @@
 -- Regression coverage for multi-target permissions and Damage confirmation fingerprints.
 -- Run from repository root: lua5.2 tools/test-combat-target-and-commit.lua
-local function read(path)
-    local file=assert(io.open(path,"r"))
-    local result=file:read("*a")
-    file:close()
-    return result
-end
+local testHelpers=dofile("tools/regression-helpers.lua")
+local read,eq=testHelpers.read,testHelpers.eq
 local function isolate(source,first,last,env)
     local a=assert(source:find(first,1,true),"Missing start: "..first)
     local b=assert(source:find(last,a+#first,true),"Missing end: "..last)
     setmetatable(env,{__index=_G})
     assert(load(source:sub(a,b-1),"combat regression","t",env))()
-end
-local function eq(a,b,label)
-    assert(a==b,(label or "Mismatch")..": expected "..tostring(b)..", got "..tostring(a))
 end
 local function differs(a,b,label)
     assert(a~=b,label or "Expected a different fingerprint")

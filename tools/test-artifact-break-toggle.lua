@@ -1,16 +1,7 @@
 package.path="src/?.lua;"..package.path
 -- Run at repository root: lua5.2 tools/test-artifact-break-toggle.lua
-local function read(path)
-    local file=assert(io.open(path,"r"))
-    local content=file:read("*a")
-    file:close()
-    return content
-end
-local function section(content,a,b)
-    local start=assert(content:find(a,1,true),"missing "..a)
-    local finish=assert(content:find(b,start+#a,true),"missing "..b)
-    return content:sub(start,finish-1)
-end
+local testHelpers=dofile("tools/regression-helpers.lua")
+local read,section=testHelpers.read,testHelpers.section
 dofile("src/PlayingGame/Interface/UIAssets.lua")
 local rec=read("src/PlayingGame/PlayerBoard/CardRecognition.lua")
 local flow=read("src/PlayingGame/PlayerBoard/CardFlow.lua")
