@@ -5,7 +5,7 @@ local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Basi
 local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
 local originalXml,contexts=nil,nil
 
-local function refreshBasic(context)
+local function readBasic(context)
     if context.basicRead~=true or not context.expanded then return false end
     local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
     local zone=guid~=nil and getObjectFromGUID(guid) or nil
@@ -26,7 +26,7 @@ local function refreshBasic(context)
         context.readingText=reading.summary(result)
         local cards={}
         for _,obj in ipairs(objects) do
-            if obj.type=="Card" then cards[#cards+1]=obj.guid..":"..tostring(obj.getName()) end
+            if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
         end
         print("Multiplayer read: seat "..context.seat.." / "..tostring(context.hero or "UNUSED")
             .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
@@ -36,18 +36,32 @@ local function refreshBasic(context)
     return true
 end
 
+local function refreshBasic(context)
+    if context.basicRead~=true or not context.expanded then return false end
+    local ok,result=pcall(readBasic,context)
+    if ok then return result end
+    context.move=0
+    context.readingText="Read failed; see console"
+    panels.render(UI,context)
+    print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
+    return false
+end
+
 function resourceTrackerExperimentNoop() end
 
 function resourceTrackerExperimentStart(options)
     if originalXml~=nil then return false,"Probe already running" end
     options=type(options)=="table" and options or {}
     local seats=options.seatColors
-    local heroes={}
-    for index,entry in ipairs(turnOrder or {}) do
-        local seat=entry.seatPos
-        if type(seat)=="number" and seat>=1 and seat<=4 then
-            heroes[seat]={mage=entry.mage,color=positionToColor(index),active=index==gStates.turnNumber}
+    local dummyMage=gStates~=nil and gStates.positionMageKnight~=nil and gStates.positionMageKnight[5] or nil
+    local heroes,dummySeats=reading.heroSeats(turnOrder,dummyMage,positionToColor)
+    if seats~=nil and options.basicRead==true then
+        local filtered={}
+        for seat,color in pairs(seats) do
+            if heroes[seat]~=nil and not dummySeats[seat] then filtered[seat]=color
+            else print("Multiplayer probe: ignoring non-hero seat "..tostring(seat)) end
         end
+        seats=filtered
     end
     if seats==nil then
         seats={}
