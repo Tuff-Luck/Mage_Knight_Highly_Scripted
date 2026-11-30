@@ -13,7 +13,8 @@ local function refreshBasic(context)
         context.readingText="No play area for this seat"
         context.move=0
     else
-        local result=reading.scan(zone.getObjects(),gameCards or {},cardResourceDefinitions or {},{
+        local objects=zone.getObjects()
+        local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
             readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
             isMana=function(obj) return physical.manaColor(obj)~=nil end,
             isOtherEffect=function(obj)
@@ -23,6 +24,13 @@ local function refreshBasic(context)
         })
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)
+        local cards={}
+        for _,obj in ipairs(objects) do
+            if obj.type=="Card" then cards[#cards+1]=obj.guid..":"..tostring(obj.getName()) end
+        end
+        print("Multiplayer read: seat "..context.seat.." / "..tostring(context.hero or "UNUSED")
+            .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
+            .."read="..result.recognized.." skipped="..result.unsupported)
     end
     panels.render(UI,context)
     return true
@@ -34,19 +42,37 @@ function resourceTrackerExperimentStart(options)
     if originalXml~=nil then return false,"Probe already running" end
     options=type(options)=="table" and options or {}
     local seats=options.seatColors
+    local heroes={}
+    for index,entry in ipairs(turnOrder or {}) do
+        local seat=entry.seatPos
+        if type(seat)=="number" and seat>=1 and seat<=4 then
+            heroes[seat]={mage=entry.mage,color=positionToColor(index),active=index==gStates.turnNumber}
+        end
+    end
     if seats==nil then
         seats={}
-        for index,entry in ipairs(turnOrder or {}) do
-            local seat=entry.seatPos
-            local color=positionToColor(index)
-            if seat~=nil and seat>=1 and seat<=4 and color~="Black" and color~="Grey" then seats[seat]=color end
+        for seat,hero in pairs(heroes) do
+            local color=hero.color
+            if color~="Black" and color~="Grey" then seats[seat]=color
+            elseif options.showAllOnBlack==true then
+                -- Black-only fallback for an occupied mat without a resolved
+                -- player colour. Unique synthetic labels are not TTS colours,
+                -- so use Black visibility only (handled by SeatPanels).
+                seats[seat]="Black"
+            end
         end
     end
     local xml=UI.getXmlTable()
     local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack)
     if not ok then print("Multiplayer probe: "..tostring(combined)) return false end
     originalXml,contexts=xml,newContexts
-    for _,context in pairs(newContexts) do context.basicRead=options.basicRead==true end
+    for seat,context in pairs(newContexts) do
+        context.basicRead=options.basicRead==true
+        context.hero=heroes[seat]~=nil and heroes[seat].mage or nil
+        print("Multiplayer probe: seat "..seat.." / "..tostring(context.hero or "UNUSED")
+            .." / "..context.color.." / zone "..tostring(playerPlayAreas~=nil and playerPlayAreas[seat] or nil))
+        if heroes[seat]==nil then print("Multiplayer probe: WARNING requested seat "..seat.." is not in turnOrder") end
+    end
     local applied,err=pcall(UI.setXmlTable,combined)
     if not applied or err==false then
         print("Multiplayer probe UI failed: "..tostring(err))
