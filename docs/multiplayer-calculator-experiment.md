@@ -214,6 +214,10 @@ User reports conservative draft phase lock seems good. Extracted Combat/WoundLed
 
 The existing confirmed Damage transaction now passes its original seat, turn, color and exact ledger through the rewind callback into physical delivery. Revalidate the current editor, active seat, turn and ledger identity; reject stale or mismatched transactions without creating a replacement ledger. The original direct active-player entry point remains for compatibility. Confirmation dialog, global rewind serialization, trap continuation, flexible defense and delivery effects remain otherwise unchanged. Added regression cases for wrong color, wrong turn, different ledger, cleared/recreated ledger and valid transfer. No off-turn physical delivery is enabled; the planning calculator remains non-authoritative. Next: isolate confirmation/phase fingerprints and authorization from active-only calculator state before enabling any co-op commit.
 
+## Explicit wound confirmation inputs — twenty-fourth slice
+
+Extracted the production damage confirmation fingerprint into Combat/WoundConfirmation.lua. The pure service takes explicit ledger, seat, turn, scan readiness, phase preview, assignments and choice data, and refuses missing or mismatched phase snapshots. Confirmation and checkpoint creation use the same validated phase selector, including retries against frozen locks. The live adapter still accepts only the active seat and its live choices; the experimental draft is not an authoritative phase preview. Added isolated two-seat fingerprint regression cases and live adapter checks for mismatched seat/turn and unrelated ledger changes. No new UI, off-turn authorization, physical delivery, or changes to rewind serialization. Next: publish authoritative seat-owned confirmation inputs and define permitted co-op participants before opening any additional commit controls.
+
 ## Performance gate
 
 Solo remains a single active context and one scan queue. No per-frame polling or extra scans in solo. Measure with the existing tracker profiler before and after state migration, then measure two and four busy seats. Coalesce requests per seat and stagger scans only if needed.

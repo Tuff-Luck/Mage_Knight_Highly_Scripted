@@ -781,6 +781,22 @@ eq(combatConfig.woundCommitSignature(gStates.combatWoundApplication),nil,
 eq(resourceCardsApplyCombatWounds(player),false,"Intermediate scan cannot apply Wounds")
 eq(combatWoundsEndTurnReminder("Red"),true,"Intermediate scan cannot end turn")
 combatConfig.scanAwaitingRescan=false
+local liveSignature=combatConfig.woundCommitSignature(gStates.combatWoundApplication)
+assert(liveSignature~=nil,"Settled live preview has signature")
+combatConfig.woundRecordPreview(2,{{key="confirm:1"}},{["confirm:1"]={heroWounds=9}})
+eq(combatConfig.woundCommitSignature(combatConfig.woundLedger(2)),nil,
+    "Live confirmation adapter cannot authorize a different seat")
+eq(combatConfig.woundCommitSignature(gStates.combatWoundApplication),liveSignature,
+    "Other-seat wound totals cannot invalidate the live confirmation")
+require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").clearSeat(gStates,2)
+combatConfig.phasePreview.seat=2
+eq(combatConfig.woundCommitSignature(gStates.combatWoundApplication),nil,
+    "Mismatched phase owner cannot supply confirmation")
+combatConfig.phasePreview.seat=1
+combatConfig.phasePreview.turn=2
+eq(combatConfig.woundCommitSignature(gStates.combatWoundApplication),nil,
+    "Stale phase turn cannot supply confirmation")
+combatConfig.phasePreview.turn=1
 resourceCardsRequestCombatWounds(player)
 eq(attrs["CombatDamageConfirm:active"],"true","button must open confirmation")
 eq(attrs["CombatDamageConfirm:height"],"280","normal damage dialog fits the checkbox")
