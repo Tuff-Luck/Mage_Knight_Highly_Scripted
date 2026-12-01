@@ -158,6 +158,9 @@ assert(#geometry()==6,"Identical live and draft arrows are deduplicated")
 registry.a=nil
 geomEnv.resourceTrackerExperimentVisualSpecs[1]=nil
 assert(#geometry()==3,"Clearing one probe seat preserves the other")
+geomEnv.resourceTrackerExperimentVisualSpecs[2]={{sourceGUID="enemy",targetGUID="unit",resource="damage"}}
+local damageProbe=geometry()
+assert(#damageProbe==1 and damageProbe[1].color==colors.damage and damageProbe[1].thickness==0.2)
 geomEnv.resourceTrackerExperimentVisualSpecs=nil
 assert(#geometry()==0,"Stopping probe clears its geometry")
 -- Verify recovery after another vector owner removes, duplicates or recolours an arrow.
