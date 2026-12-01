@@ -88,6 +88,27 @@ run("resource-tracker-block-solver",function()
     eq(plan[1].blocked and plan[2].blocked,false,"Different attack elements cannot share bonus")
     plan=engine.solve({attack("P",7,{owner="enemy"})},{wall,ally},0)
     eq(plan[1].blocked,false,"Bonus cannot invent a successful Block")
+    -- Conditional effects win only when their Block actually succeeds.
+    plan,sorted,leftover=engine.solve({attack("P",4)},
+        {item("block",4,"ordinary"),item("blockFire",4,"burn",{conditionalFireAttack=4})},0)
+    eq(sorted[1].source.key,"burn","Conditional Block considered before ordinary Block")
+    eq(plan[1].used[1],true,"Burning Shield wins equal-damage allocation")
+    eq(#leftover,1,"Ordinary Block remains recoverable")
+    plan,sorted=engine.solve({attack("P",4)},
+        {item("block",4,"ordinary"),item("blockFire",2,"burn",{conditionalFireAttack=4})},0)
+    eq(plan[1].used[1],true,"Smaller conditional Block can participate with ordinary Block")
+    eq(plan[1].used[2],true,"Additional ordinary Block completes the conditional Block")
+    plan,sorted=engine.solve({attack("P",2),attack("P",4,{brutal=true})},
+        {item("blockFire",2,"burn",{conditionalFireAttack=4}),item("block",2,"ordinary")},0)
+    eq(plan[1].blocked,false,"Conditional reward never outweighs prevented damage")
+    eq(plan[2].blocked,true,"Both resources stop higher Brutal damage")
+    plan,sorted=engine.solve({attack("F",4)},
+        {item("blockIce",4,"ordinary"),item("blockFire",1,"burn",{conditionalFireAttack=4})},0)
+    eq(plan[1].blocked,true,"Conditional allocation respects elemental inefficiency")
+    plan,sorted=engine.solve({attack("P",4,{cumbersome=true})},
+        {item("blockFire",2,"burn",{conditionalFireAttack=4})},4)
+    eq(plan[1].used[1],true,"Actual successful conditional Block preferred over Move-only cancellation")
+    eq(plan[1].reduction,2,"Only necessary Cumbersome Move spent")
     print("Exact Block and Cumbersome Move allocation passed")
 end)
 
@@ -164,6 +185,26 @@ run("resource-tracker-block-results",function()
         enemy("ordinarySpare",{{key="P",value=4}}),
         {source("ordinary",4),source("spare",2)},cache)
     eq(ordinaryKeys.spare,nil,"Ordinary spare remains uncommitted without conditional effect")
+    local conditionalEnemy=enemy("conditional",{{key="P",value=4}})
+    conditionalEnemy.data={}
+    local normal=source("zNormal",4)
+    local special=source("special",4,{conditionalFireAttack=4})
+    local _,_,_,_,_,_,_,triggered,_,_,committed=calculate(conditionalEnemy,{normal,special},cache)
+    eq(triggered.special,true,"Selected conditional source actually Blocks")
+    eq(committed.special,true,"Conditional source is committed")
+    eq(committed.zNormal,nil,"Ordinary spare stays uncommitted")
+    special.conditionalFireAttack=nil
+    local before=calls
+    calculate(conditionalEnemy,{normal,special},cache)
+    eq(calls,before+1,"Changing counterattack invalidates Block cache")
+    conditionalEnemy.effect={applied={{source="special",effective={destroyIfBlocked=true}}}}
+    local _,_,_,_,_,_,_,exploded=calculate(conditionalEnemy,{normal,special},cache)
+    eq(exploded.special,true,"Exploding Shield wins successful Block")
+    conditionalEnemy.data.fResist=true
+    local _,_,_,_,_,_,_,immune=calculate(conditionalEnemy,{normal,special},cache)
+    -- With no conditional priority the ordinary canonical route is restored.
+    eq(immune.special,nil,"Fire resistance removes Exploding Shield priority")
+    eq(immune.zNormal,true,"Ordinary Block restored against resistant enemy")
     bonus=1
     local _,d=calculate(e,{source("normal",4)},cache)
     eq(d,4,"Competitive Block penalty changes threshold but not damage")

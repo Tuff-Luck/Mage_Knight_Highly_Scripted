@@ -106,7 +106,12 @@ return function(deps)
             and gStates~=nil and gStates.resourceCardWoundSnapshots~=nil
             and gStates.resourceCardWoundSnapshots[card.guid]~=nil
             and resources~=nil
-        if ((choices==nil or #choices==0) and not recountWounds)
+        -- Conversion counters are independent of ordinary targetable resources.
+        -- Diplomacy's fixed Influence has no combat choice grid against physical
+        -- enemies, but its Block counter must still be available.
+        local conversionControls=rule~=nil and rule.combatConversion~=nil and combatCalcOn
+            and posture=="upright" and card.is_face_down~=true and resources~=nil
+        if ((choices==nil or #choices==0) and not recountWounds and not conversionControls)
             or (card.is_face_down==true and not isSkill and not isArtifact and repeatLink==nil)
             or (not isSkill and posture=="discard")
             or (not isSkill and posture=="sideways" and not (cardCanPlaySideways(card)
@@ -120,8 +125,8 @@ return function(deps)
         end
 
         local rows,signatureParts,visibleAssets
-        if recountWounds and (choices==nil or #choices==0) then
-            -- Fixed Influence has no choice grid, only the explicit side action.
+        if (recountWounds or conversionControls) and (choices==nil or #choices==0) then
+            -- Side actions and conversion counters do not require a choice grid.
             rows,signatureParts,visibleAssets={},{},{}
         else
             rows,signatureParts,visibleAssets=trackerPrivate.cardControlOptions.buildRows(
@@ -156,8 +161,7 @@ return function(deps)
         local buttonDepth=isSkill and (card.is_face_down==true and "12" or "-12")
             or (card.is_face_down==true and "35" or "-35")
         local conversion,conversionBudget,conversionValid=nil,0,false
-        if rule~=nil and rule.combatConversion~=nil and combatCalcOn
-            and posture=="upright" and resources~=nil then
+        if conversionControls then
             conversion,conversionBudget,conversionValid=combatConfig.conversionFor(
                 combatAssignmentActiveSeat(),rule.combatConversion,true)
             -- The first scan has not stored its new records yet; the card itself
