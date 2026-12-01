@@ -27,6 +27,9 @@ local function readBasic(context)
         local objects=zone.getObjects()
         local unitState=nil
         local unitManaDeferred=false
+        local unitCounts,unitOwners=nil,nil
+        local observedMembers={}
+        for _,obj in ipairs(objects) do if obj.guid~=nil then observedMembers[obj.guid]=true end end
         if context.unitRead then
             unitState=unitLayoutResourceState(context.seat)
             -- No activation survives an observed turn/round change. This
@@ -35,6 +38,13 @@ local function readBasic(context)
             units.observe(context,unitState,epoch)
             local filtered={}
             local unitGUIDs,areas={},{}
+            if context.unitManaRead then
+                local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
+                local unitZone=unitGUID and getObjectFromGUID(unitGUID)
+                local unitObjects=unitZone and unitZone.getObjects() or {}
+                for _,obj in ipairs(unitObjects) do if obj.guid~=nil then observedMembers[obj.guid]=true end end
+                unitCounts,unitOwners=units.payments(unitState,objects,unitObjects,physical)
+            end
             for _,entry in ipairs(unitState and unitState.units or {}) do
                 unitGUIDs[entry.guid]=true
                 areas[#areas+1]=physical.footprint(entry.unit)
@@ -50,13 +60,16 @@ local function readBasic(context)
                             and math.abs((pos.z or pos[3])-area.z)<=area.halfZ then onUnit=true break end
                     end
                 end
-                if onUnit then unitManaDeferred=true
+                if context.unitManaRead then onUnit=unitOwners[obj.guid]~=nil end
+                if onUnit then
+                    if not context.unitManaRead then unitManaDeferred=true end
                 elseif not unitGUIDs[obj.guid] then filtered[#filtered+1]=obj end
             end
             objects=filtered
         end
-        context.members={}
-        for _,obj in ipairs(objects) do if obj.guid~=nil then context.members[obj.guid]=true end end
+        context.members=observedMembers
+        local playMembers={}
+        for _,obj in ipairs(objects) do if obj.guid~=nil then playMembers[obj.guid]=true end end
         context.inventoryRead=false
         local planning=nil
         if context.poweredRead then
@@ -89,7 +102,7 @@ local function readBasic(context)
                         local crystalGUID=playerCrystalAreas and playerCrystalAreas[context.seat]
                         local crystalZone=crystalGUID and getObjectFromGUID(crystalGUID)
                         if crystalZone~=nil then
-                            inventory=skills.inventory(crystalZone.getObjects(),context.members,isManaTokenFigurine,manaTokenColor)
+                            inventory=skills.inventory(crystalZone.getObjects(),playMembers,isManaTokenFigurine,manaTokenColor)
                         end
                     end
                     planning.skillEffect=skills.new(planning.choices,day,inventory,unitState)
@@ -106,7 +119,7 @@ local function readBasic(context)
             end
         },planning)
         if context.unitRead and unitState~=nil then
-            local records,rows=units.evaluate(context,unitState,unitResourceDefinitions or {},planning.day)
+            local records,rows=units.evaluate(context,unitState,unitResourceDefinitions or {},planning.day,unitCounts)
             units.append(result,records,rows,context.choiceControls)
         end
         context.move=reading.familyTotal(result,"move")
@@ -129,7 +142,7 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
             recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
             cards=table.concat(details,"; "),unsettled=result.unsettled,
-            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred}
+            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred,unitManaOwners=unitOwners}
         local cards={}
         for _,obj in ipairs(objects) do
             if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
@@ -235,6 +248,7 @@ function resourceTrackerExperimentStart(options)
         context.linkedRead=context.sharedRead and options.linkedRead==true
         context.skillRead=context.sharedRead and options.skillRead==true
         context.unitRead=context.sharedRead and options.unitRead==true
+        context.unitManaRead=context.unitRead and options.unitManaRead==true
         units.reset(context)
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
@@ -287,6 +301,13 @@ function resourceTrackerExperimentStart(options)
         }
     end
     return stats
+end
+
+-- Compact console entry point; add future implemented probe features here.
+function resourceTrackerExperimentStartAll()
+    return resourceTrackerExperimentStart({maxEnemyRows=1,showAllOnBlack=true,
+        poweredRead=true,autoRead=true,choiceControls=true,sharedRead=true,
+        linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true})
 end
 
 function resourceTrackerExperimentClick(player,button,id)
