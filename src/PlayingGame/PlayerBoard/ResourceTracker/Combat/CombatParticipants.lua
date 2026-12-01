@@ -4,14 +4,16 @@ local M={}
 local function validSeat(seat)
     return type(seat)=="number" and seat%1==0 and seat>=1 and seat<=4
 end
-local function heroAt(order,index,seat)
+local function heroAt(state,order,index,seat)
     local hero=type(order)=="table" and order[index] or nil
+    local dummy=state and state.positionMageKnight and state.positionMageKnight[5]
     return type(hero)=="table" and validSeat(seat)
         and hero.seatPos==seat and hero.mage~="Dummy"
+        and (dummy==nil or hero.mage~=dummy)
 end
 function M.activeIndex(state,order,seat)
     local index=state and state.turnNumber
-    if type(index)=="number" and heroAt(order,index,seat) then return index end
+    if type(index)=="number" and heroAt(state,order,index,seat) then return index end
     return nil
 end
 -- Initially support only ordinary distributed city combat. Shared leaders,
@@ -26,7 +28,7 @@ function M.pendingCoopIndex(state,order,seat,observe)
         or type(state.skipTurn)~="table" or type(observe)~="function" then return nil end
     for index,participant in pairs(state.coopAssaultParticipants) do
         if type(index)=="number" and index~=state.turnNumber
-            and type(participant)=="table" and heroAt(order,index,seat)
+            and type(participant)=="table" and heroAt(state,order,index,seat)
             and state.skipTurn[index]==nil then
             local observed=observe(index,order[index])
             -- Match the existing coopAssaultPendingCombat predicate:

@@ -55,4 +55,9 @@ state.coopAssaultCityGUID=nil
 assert(edit(1,"Blue",true)==nil)
 state.coopAssaultCityGUID="city"
 assert(edit(1,"Blue",true)==2)
+-- A dummy may use a real hero name and a physical mat numbered 1..4.
+state.positionMageKnight={[5]="Krang"}
+assert(edit(1,"Blue",true)==nil)
+state.turnNumber=2
+assert(M.activeIndex(state,order,1)==nil)
 print("Combat participant permissions passed")

@@ -1,6 +1,7 @@
 -- Damage drafts contain GUIDs and ordered choices only. The shared production
 -- resolver performs the arithmetic; this adapter never applies wounds.
 local damage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.DamageCalculation")
+local consequences=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConsequences")
 local M={}
 local resistKeys={Physical="P",Fire="F",Ice="I"}
 function M.heroArmour(level,nativeCommands)
@@ -91,8 +92,19 @@ function M.calculate(preview,draft,units,heroArmour,catalog)
             unitLabel=(assigned and "- " or "+ ")..selected.name.." (Armour "..selected.armour..")"
         elseif focused.assassination then unitLabel="Assassination: Hero only" end
     else text=text.."\nNo unblocked attacks" end
+    -- Use the same consequence accounting as Give Wounds, but only on a
+    -- disposable ledger. Never import this draft into saved combat state.
+    -- Knockout, prior self-wounds and staged hand-card discards are not
+    -- modeled here: this is intentionally not a complete commit plan.
+    local shadow={}
+    consequences.record(shadow,items,results,false,0,{})
+    local _,pendingHand,pendingDiscard,_,effects=consequences.pending(shadow)
     return {items=items,results=results,candidates=candidates,focused=focused and focused.key,
-        heroWounds=hero,unitWounds=unitWounds,discard=discard,paralyse=paralyse,partial=partial,text=text,unitLabel=unitLabel}
+        heroWounds=hero,unitWounds=unitWounds,discard=discard,paralyse=paralyse,partial=partial,text=text,unitLabel=unitLabel,
+        consequenceDraft={hand=pendingHand,discard=pendingDiscard,
+            unitAssignments=effects.unitAssignments,destroyCount=effects.destroyCount,
+            paralyseCount=effects.paralyseCount,handDiscard=effects.handDiscard,
+            complete=false}}
 end
 function M.click(preview,draft,action,button)
     if not preview then return false end
