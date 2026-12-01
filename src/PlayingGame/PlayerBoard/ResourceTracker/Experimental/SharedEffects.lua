@@ -2,6 +2,7 @@
 -- subset. The caller supplies observed mana and choice state. No live scan,
 -- payment reservation, target processing, UI, or game-action publication.
 local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.CardEffects")
+local applyLinkedResourceBonus=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus")
 local M={}
 local keys={move=true,influence=true,healing=true,attack=true,block=true,ranged=true,siege=true}
 for _,family in ipairs({"attack","block","ranged","siege"}) do
@@ -16,7 +17,16 @@ function M.ruleAllowed(rule)
     for key in pairs(rule) do if not allowed[key] then return false end end
     return true
 end
-function M.new(choices,physical,day)
+function M.linkedRuleAllowed(rule)
+    if type(rule)~="table" then return false end
+    for key in pairs(rule) do
+        if not allowed[key] and key~="poweredLink" and key~="requiredLink" then return false end
+    end
+    if rule.poweredLink~=nil and rule.poweredLink.mode~="stronger" then return false end
+    if rule.requiredLink~=nil and rule.requiredLink.mode~="discard" then return false end
+    return true
+end
+function M.new(choices,physical,day,allowLinks)
     local engine=factory({
         trackerPrivate={totalsKeys=keys,sidewaysChoices=sideOptions,
             bannerAttachedCardResult=function() return nil end},
@@ -29,8 +39,7 @@ function M.new(choices,physical,day)
         sideChoices=function(rule,powered) return choices.options(rule,powered,false) end,
         currentLandBlockValue=function() return nil end,
         resourceCardsUsesDayMana=function() return day end,
-        -- Links are explicitly out of scope. No linked resource boost.
-        applyLinkedResourceBonus=function(effect) return effect end,
+        applyLinkedResourceBonus=applyLinkedResourceBonus,
         effectHasTrackedResource=function(effect)
             for key,value in pairs(effect or {}) do
                 if keys[key] and type(value)=="number" and value~=0 then return true end
@@ -42,11 +51,24 @@ function M.new(choices,physical,day)
         choiceCategory=choices.category,
         resourceCardsMoveRole=function() return nil end
     })
-    return function(card,rule,powered,cast)
-        if not M.ruleAllowed(rule) then return false,{},false end
+    return function(card,rule,powered,cast,linkState)
+        local allowedRule=M.ruleAllowed
+        if allowLinks then allowedRule=M.linkedRuleAllowed end
+        if not allowedRule(rule) then return false,{},false end
+        local guid=card.guid
+        local boost,links,discarded,paid=nil,{},false,false
+        if allowLinks and linkState then
+            boost=linkState.boostBy[guid]
+            links=linkState.links[guid] or {}
+            discarded=linkState.discarded[guid]~=nil
+            paid=linkState.hasDiscard[guid]==true
+        end
         -- The live evaluator reads the canonical global catalog. This caller
         -- must supply real gameCards GUIDs, not a shadow catalog.
-        local result=engine.calculateCard(card,powered,nil,{},false,false,nil,nil,nil,nil,nil,nil,cast)
+        local result=engine.calculateCard(card,powered,boost,links,discarded,paid,nil,nil,nil,nil,nil,nil,cast)
+        -- A successfully linked neutral source or a consumed discard is
+        -- understood but does not contribute its own numeric resources.
+        if discarded or (rule.poweredLink~=nil and #links>0) then return true,{},false end
         -- Do not export rewards, conditional combat metadata, or terrain effects.
         local amounts,found={},false
         for key,value in pairs(result.resources or {}) do
