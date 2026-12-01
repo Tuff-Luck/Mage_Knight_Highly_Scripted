@@ -139,8 +139,16 @@ function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices,withCombat)
                 enemies={tag="Panel",attributes={id=M.id(seat,"CombatEnemyPanel"),active="false",visibility=visibility,
                     rectAlignment="UpperLeft",offsetXY="365 "..offset,width="360",height="130",color="rgb(0.24,0.2,0.15)"},
                     children={{tag="Text",attributes={id=M.id(seat,"ProbeCombatText"),visibility=visibility,
-                        color="White",fontSize="15",alignment="MiddleLeft",width="340",height="120",raycastTarget="false"}}}}
-                stats.nodes=stats.nodes+2
+                        color="White",fontSize="14",alignment="MiddleLeft",width="340",height="120",raycastTarget="false"}},
+                        {tag="Button",attributes={id=M.id(seat,"ProbeTarget"),visibility=visibility,active="false",
+                            rectAlignment="LowerCenter",offsetXY="0 3",width="340",height="23",fontSize="12",
+                            text="Target",onClick="resourceTrackerExperimentClick",
+                            tooltip="Left: cycle destination / Right: next resource"}},
+                        {tag="Button",attributes={id=M.id(seat,"ProbeEnemy"),visibility=visibility,active="false",
+                            rectAlignment="LowerCenter",offsetXY="0 29",width="340",height="22",fontSize="12",
+                            text="Next enemy",onClick="resourceTrackerExperimentClick",
+                            tooltip="Left: next enemy / Right: previous enemy"}}}}
+                stats.nodes=stats.nodes+4
             else enemies=clone(combat,seat,visibility,ids,stats,maxRows,offset) end
             revealPath(tracker,{[M.id(seat,"DisplayResourceTrackerDetails")]=true,[M.id(seat,"resourceTrackerText")]=true,
                 [M.id(seat,"MovemAmountPlainAdjust")]=true,[M.id(seat,"MovemAmountPlainText")]=true})
@@ -183,6 +191,10 @@ function M.click(contexts,color,button,id)
     elseif control=="ProbeChoice" and context.expanded and context.choiceControls
         and (button=="-1" or button=="-2") then
         return context,"choice"
+    elseif context.expanded and context.combatRead and (button=="-1" or button=="-2") then
+        if control=="ProbeTarget" then return context,"target" end
+        if control=="ProbeEnemy" then return context,"enemy" end
+        return nil
     else return nil end
     return context
 end
@@ -193,7 +205,18 @@ function M.render(ui,context)
     set("ResourceTracker","height",context.expanded and "140" or "35")
     set("ResourceTrackerDetail","active",context.expanded and "true" or "false")
     set("CombatEnemyPanel","active",context.expanded and (not context.basicRead or (context.combatRead and context.combatPreview~=nil)) and "true" or "false")
-    if context.combatRead then set("ProbeCombatText","text",context.combatPreview and context.combatPreview.text or "") end
+    if context.combatRead then
+        local preview=context.combatPreview
+        local multi=preview and preview.multi==true
+        set("ProbeCombatText","text",preview and preview.text or "")
+        set("ProbeCombatText","height",multi and "73" or "120")
+        set("ProbeCombatText","rectAlignment",multi and "UpperCenter" or "MiddleCenter")
+        set("ProbeTarget","active",multi and "true" or "false")
+        set("ProbeTarget","interactable",multi and #preview.rows>0 and "true" or "false")
+        set("ProbeTarget","text",multi and preview.targetLabel or "")
+        set("ProbeEnemy","active",multi and "true" or "false")
+        set("ProbeEnemy","text",multi and preview.enemyLabel or "")
+    end
     set("Canary","active",context.expanded and "true" or "false")
     if context.basicRead then
         set("resourceTrackerText","text","Seat "..context.seat.." / "..tostring(context.hero or "Unused"))
