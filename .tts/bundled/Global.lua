@@ -372,8 +372,6 @@ function onChat(message, player)
             if traceAction=="" then traceAction="status" end
             if resourceCardsTraceCommand(traceAction,player.color) then return false end
         end
-		if message=="!testerror" then testAutomaticLuaError() return false end
-		if message=="!testasyncerror" then testAutomaticLuaAsyncError() return false end
 	end
 end
 
@@ -2026,10 +2024,6 @@ function __onObjectDrop_raw(player_color, dropped_object)
 				local liveAvatar=getObjectFromGUID(droppedGUID)
 				if liveAvatar~=nil then
 					refreshAvatarLocationOnly(avatarPlayerIndex,liveAvatar)
-					--Do not infer off-map status from avatarLocation: featureless terrain legitimately has no
-					--location label. Record whether the physical figure is actually on a revealed map hex.
-					local proxyHexes,proxyMapObjects=runtimeMapHexesAndObjects()
-					gStates.proxyAvatarOffMap=runtimeMapHexForPosition(proxyHexes,liveAvatar.getPosition(),proxyMapObjects)==nil
 				end
 			end
 			safeWaitCondition("Events.proxyDrop",finishProxyManualDrop,function()
@@ -6111,14 +6105,6 @@ local RESOURCE_TRACKER_FIELDS={	["MovemAmountPlain"]={"move", "move", "{en}Move 
 					["InfluAmountReput"]={"influence", "reputation", "{en}Reputation : {it}Reputazione : {ru}Репутация: {zh-tw}聲譽：{zh-cn}声誉：{ko}평판 : {es}Reputación : {fr}Réputation : {pt-br}Reputação : {de}Reputation : "},
 					["InfluAmountCityS"]={"influence", "cityShields", "{en}City Shields : {it}Scudi nella Città : {ru}Щиты на городе: {zh-tw}城市的盾徽：{zh-cn}城市的盾徽：{ko}도시 방패 토큰 : {es}Escudos de la Ciudad : {fr}Boucliers de Ville : {pt-br}Escudos das Cidades : {de}Stadtschilde : "},
 					["HealiAmountPlain"]={"healing", "healing", "{en}Healing : {it}Guarigione : {ru}Лечение: {zh-tw}治療：{zh-cn}治疗：{ko}치유 : {es}Curación : {fr}Guérison : {pt-br}Cura : {de}Heilung : "}}
-local RESOURCE_TRACKER_TOTAL_FIELDS={
-	SiegeAmountPlain="siege",
-	RangeAmountPlain="ranged",
-	BlockAmountPlain="block",
-	AttacAmountPlain="attack",
-	InfluAmountPlain="influence"
-}
-
 local MOVE_COST_FIELDS={	["Plain"]={"plains", "{en}Plains : {it}Pianure : {ru}Равнины: {zh-tw}平原：{zh-cn}平原：{ko}평지 :{es}Llanuras : {fr}Plaines : {pt-br}Planícies : {de}Ebenen : "},
 				["Hills"]={"hills", "{en}Hills : {it}Colline : {ru}Холмы: {zh-tw}丘陵：{zh-cn}丘陵：{ko}언덕 : {es}Colinas : {fr}Collines : {pt-br}Colinas : {de}Hügel : "},
 				["Fores"]={"forest", "{en}Forests : {it}Foreste : {ru}Леса: {zh-tw}森林：{zh-cn}森林：{ko}숲 : {es}Bosques : {fr}Forêts : {pt-br}Florestas : {de}Wälder : "},
@@ -6129,6 +6115,7 @@ local MOVE_COST_FIELDS={	["Plain"]={"plains", "{en}Plains : {it}Pianure : {ru}Р
 				["Mount"]={"mountain", "{en}Mountains : {it}Montagne : {ru}Горы: {zh-tw}山脈：{zh-cn}山脉：{ko}산 : {es}Montañas : {fr}Montagnes : {pt-br}Montanhas : {de}Berge : "}}
 
 function resourceTracker(player, mouseButton, id)
+    if resourceTrackerToggleObserver~=nil and resourceTrackerToggleObserver(player,mouseButton,id) then return end
     if not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
     -- Full-row adjustment targets share the existing +/- paths and their guards.
     if id=="MovemAmountPlainAdjust" or id=="InfluAmountPlainAdjust" or id=="HealiAmountPlainAdjust" then
@@ -6164,14 +6151,6 @@ function resourceTracker(player, mouseButton, id)
             else
                 -- The OFF latch clears only when the expanded panel is actually ready.
                 resourceCardsOnLoad()
-            end
-            -- Combat resources are read from the play area; only Move, Influence and Heal stay adjustable.
-            for _,family in ipairs({"Siege","Range","Block","Attac"}) do
-                for _,element in ipairs({"Plain","Physi","Firex","Icexx","ColdF","Psych"}) do
-                    for _,direction in ipairs({"Up","Down"}) do
-                        UI.setAttribute(family.."Amount"..element..direction,"interactable","false")
-                    end
-                end
             end
             return
 		end
@@ -6250,7 +6229,6 @@ function resourceTracker(player, mouseButton, id)
 	end
 end
 
-local RESOURCE_TRACKER_ZERO_TEXT_COLOR="#555555" -- Adjust this shade to tune empty-resource contrast.
 local resourceTrackerDisplayCache={}
 local resourceTrackerTextInputs={}
 function invalidateResourceTrackerDisplayCache()
@@ -7537,7 +7515,7 @@ function councilApocalypseFactionKeepCount(seatPos)
     for _,obj in ipairs(map.getObjects()) do
         if isShieldObject(obj) and councilApocalypseFactionForMage(shieldOwner(obj))==side then
             local pos=obj.getPosition()
-            local tile,hex,sitePos,feature=terrainHexAtPosition(pos)
+            local tile,hex,_,feature=terrainHexAtPosition(pos)
             if feature=="keep" and tile~=nil then found[tile.guid..":"..tostring(hex)]=true end
         end
     end
@@ -12358,10 +12336,10 @@ function proxyProcessTurn(proxyIndex)
 	if avatar==nil or portal==nil then gStates.proxyTurnReport={moved=0,action="could not find their Hero or Portal",reason="Setup could not provide both required objects.",allowance=0} broadcastToAll("{en}Proxy Player could not find its Hero or Portal.{it}Il Giocatore Proxy non ha trovato il proprio Eroe o il Portale.{ru}Прокси-игрок не смог найти своего Героя или Портал.{zh-tw}代理玩家找不到英雄或傳送門。{zh-cn}代理玩家找不到英雄或传送门。{ko}프록시 플레이어가 영웅 또는 포털을 찾지 못했습니다.{es}El jugador Proxy no pudo encontrar su Héroe o Portal.{fr}Le joueur Proxy n’a pas pu trouver son Héros ou le Portail.{pt-br}O jogador Proxy não conseguiu encontrar seu Herói ou o Portal.{de}Der Proxy-Spieler konnte seinen Helden oder das Portal nicht finden.",{1,0.25,0.25}) proxyFinishTurn(hexes,mapObjects,proxyIndex) return end
 	local physicalStartHex=runtimeMapHexForPosition(hexes,avatar.getPosition(),mapObjects)
 	if physicalStartHex==nil then
-		avatar.unlock() avatar.setPosition({portal.position[1],1.5,portal.position[3]}) gStates.proxyAvatarOffMap=false
+		avatar.unlock() avatar.setPosition({portal.position[1],1.5,portal.position[3]})
 		stats.avatarLocation=gStates.gameScenario=="Against the Horsemen Blitz" and "glade" or "portal"
 		if gStates.gameScenario=="Against the Horsemen Blitz" then stats.avatarSharedHex=againstHorsemenSharedHexKey end
-	else gStates.proxyAvatarOffMap=false end
+	end
 	local crystals=proxySnapshotCrystals(stats)
 	local objective=proxyObjectiveObject()
 	local lastCard=nil
@@ -15079,7 +15057,6 @@ apocalypseDragonCheckAndResolveDefeat=function()
 	if apocalypseDragonColoredHeadsDefeated()~=true then return false end
 
 	gStates.apocalypseDragonDefeated=true
-	gStates.apocalypseDragonDefeatedRound=gStates.currentRound
 	gStates.apocalypseDragonLairAttacked=true
 	if tonumber(gStates.apocalypseDragonHeadLevels.Control)~=0 then apocalypseDragonSetHeadLevel("Control",0) end
 
@@ -15102,7 +15079,6 @@ apocalypseDragonCheckAndResolveDefeat=function()
 	end
 
 	if scenarioUsesApocalypseDragon()~=true and gStates.apocalypseDragonCityPlaced==true then
-		gStates.apocalypseDragonCityDefeated=true
 		broadcastToAll("{en}The Apocalypse Dragon replacing the City has been defeated.{it}Il Drago dell'Apocalisse che sostituiva la Città è stato sconfitto.{ru}Дракон Апокалипсиса, заменивший город, побеждён.{zh-tw}取代城市的末日巨龍已被擊敗。{zh-cn}取代城市的末日巨龙已被击败。{ko}도시를 대신한 아포칼립스 드래곤을 쓰러뜨렸습니다.{es}El Dragón del Apocalipsis que sustituyó a la Ciudad ha sido derrotado.{fr}Le Dragon de l’Apocalypse qui remplaçait la Cité a été vaincu.{pt-br}O Dragão do Apocalipse que substituiu a Cidade foi derrotado.{de}Der Apokalypse-Drache, der die Stadt ersetzt hat, wurde besiegt.",{1,1,0.5})
 		local completesScenario=cityConquestScenarioEndAchieved~=nil and cityConquestScenarioEndAchieved()==true
 		if completesScenario==true and gStates.endGameAchieved=="false" then
@@ -15686,6 +15662,37 @@ local apocalypseDragonCityTileGUIDs={
 	[GUID.tile.city05]=true,[GUID.tile.city06]=true,[GUID.tile.city07]=true,[GUID.tile.city08]=true
 }
 
+-- Shared landed City footprint. Scenario callers retain reveal, level and possession policy.
+function apocalypseDragonPrepareCityLair(tile)
+	local tilePos=tile.getPosition()
+	local tileRotation=tile.getRotation()
+	local tileYaw=tileRotation.y or tileRotation[2] or 180
+	local dragonRotation={0,tileYaw,180}
+	local positions={
+		{tilePos[1],0.97,tilePos[3]},
+		(function() local xy=angleToXY(tile,"240",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)(),
+		(function() local xy=angleToXY(tile,"300",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)()
+	}
+	local hexes={}
+	for index,pos in ipairs(positions) do
+		local bearing=terrainHexBearing(tile,pos)
+		hexes[#hexes+1]={bearing=bearing,position=pos,formerCity=index==1}
+		if bearing~=nil then
+			local feature=terrainTiles[tile.guid].hexFeature[bearing] or ""
+			--Sites under the figure are ignored; rampaging/draconum enemies are not sites and remain.
+			if feature~="rampaging" and feature~="draconum" then
+				gStates.hexOverideSave=gStates.hexOverideSave or {}
+				gStates.hexOverideSave[tile.guid]=gStates.hexOverideSave[tile.guid] or {}
+				gStates.hexOverideSave[tile.guid][bearing]=""
+				runtimeMapSetHexFeature(tile.guid,bearing,"")
+			end
+		end
+	end
+	local target={positions[1][1],1.18,positions[1][3]}
+	gStates.apocalypseDragonLair={tileGUID=tile.guid,hexes=hexes,position=target,rotation=dragonRotation,cityHexKey=tile.guid.."|"..tostring(hexes[1].bearing)}
+	return target,dragonRotation
+end
+
 function apocalypseDragonCityVariantApplyTerrainOverride()
 	if gStates==nil or gStates.apocalypseDragonCityPlaced~=true or gStates.apocalypseDragonLair==nil then return false end
 	local key=gStates.apocalypseDragonLair.cityHexKey
@@ -15739,37 +15746,10 @@ function apocalypseDragonCityVariantTerrainRevealed(tile)
 	end
 
 	gStates.apocalypseDragonCityPlaced=true
-	gStates.apocalypseDragonCityDefeated=false
 	gStates.apocalypseDragonDefeated=false
 	gStates.apocalypseDragonLairAttacked=false
 	gStates.apocalypseDragonLairRevealed=true
-	gStates.apocalypseDragonCity={tileGUID=tile.guid,order=order,baseLevel=cityLevel}
-	local tilePos=tile.getPosition()
-	local tileRotation=tile.getRotation()
-	local tileYaw=tileRotation.y or tileRotation[2] or 180
-	local dragonRotation={0,tileYaw,180}
-	local positions={
-		{tilePos[1],0.97,tilePos[3]},
-		(function() local xy=angleToXY(tile,"240",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)(),
-		(function() local xy=angleToXY(tile,"300",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)()
-	}
-	local hexes={}
-	for index,pos in ipairs(positions) do
-		local bearing=terrainHexBearing(tile,pos)
-		hexes[#hexes+1]={bearing=bearing,position=pos,formerCity=index==1}
-		if bearing~=nil then
-			local feature=terrainTiles[tile.guid].hexFeature[bearing] or ""
-			--Sites under the figure are ignored; rampaging/draconum enemies are not sites and remain.
-			if feature~="rampaging" and feature~="draconum" then
-				gStates.hexOverideSave=gStates.hexOverideSave or {}
-				gStates.hexOverideSave[tile.guid]=gStates.hexOverideSave[tile.guid] or {}
-				gStates.hexOverideSave[tile.guid][bearing]=""
-				runtimeMapSetHexFeature(tile.guid,bearing,"")
-			end
-		end
-	end
-	local target={positions[1][1],1.18,positions[1][3]}
-	gStates.apocalypseDragonLair={tileGUID=tile.guid,hexes=hexes,position=target,rotation=dragonRotation,cityHexKey=tile.guid.."|"..tostring(hexes[1].bearing)}
+	local target,dragonRotation=apocalypseDragonPrepareCityLair(tile)
 	apocalypseDragonCityVariantApplyTerrainOverride()
 
 	local dragon=getObjectFromGUID(apocalypseDragon.model)
@@ -17771,32 +17751,7 @@ apocalypseIsHereRevealDragonCity=function(tile)
 	if apocalypseIsHereActive()~=true or tile==nil or gStates.apocalypseHereDragonCityRevealed==true then return false end
 	gStates.apocalypseHereDragonCityRevealed=true
 	gStates.apocalypseDragonLairRevealed=true
-	local tilePos=tile.getPosition()
-	local tileRotation=tile.getRotation()
-	local tileYaw=tileRotation.y or tileRotation[2] or 180
-	local dragonRotation={0,tileYaw,180}
-	local positions={
-		{tilePos[1],0.97,tilePos[3]},
-		(function() local xy=angleToXY(tile,"240",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)(),
-		(function() local xy=angleToXY(tile,"300",tilePos,tileRotation) return {xy[1],0.97,xy[2]} end)()
-	}
-	local hexes={}
-	for i,pos in ipairs(positions) do
-		local bearing=terrainHexBearing(tile,pos)
-		hexes[#hexes+1]={bearing=bearing,position=pos,formerCity=i==1}
-		if bearing~=nil then
-			local feature=terrainTiles[tile.guid].hexFeature[bearing] or ""
-			--The three Dragon spaces ignore printed sites; printed rampaging enemies remain and become Possessed.
-			if feature~="rampaging" and feature~="draconum" then
-				gStates.hexOverideSave=gStates.hexOverideSave or {}
-				gStates.hexOverideSave[tile.guid]=gStates.hexOverideSave[tile.guid] or {}
-				gStates.hexOverideSave[tile.guid][bearing]=""
-				runtimeMapSetHexFeature(tile.guid,bearing,"")
-			end
-		end
-	end
-	local target={positions[1][1],1.18,positions[1][3]}
-	gStates.apocalypseDragonLair={tileGUID=tile.guid,hexes=hexes,position=target,rotation=dragonRotation,cityHexKey=tile.guid.."|"..tostring(hexes[1].bearing)}
+	local target,dragonRotation=apocalypseDragonPrepareCityLair(tile)
 	apocalypseIsHereApplyDragonCityTerrainOverride()
 	local dragon=getObjectFromGUID(apocalypseDragon.model)
 	local bag=getObjectFromGUID(GUID.bag.apocalypseDragon)
@@ -18539,7 +18494,6 @@ local function destroyRestoreLocationInternal(playerDud, mouseButton, id, type, 
 				for i=1, 7, 1 do
 					local hexFeature=terrainTiles[obj.guid].hexFeature[searchOrder[i]]:sub(1,4)
 					if gStates.againstTheApocSitePosition~=7 and hexFeature==featureSearch[gStates.againstTheApocSitePosition] then
-						local hexPos=angleToXY(obj, searchOrder[i])
 						local terrainGUID=obj.guid
 						local hexAngle=searchOrder[i]
 						local drawnToken=takeDestroyedSiteToken(getObjectFromGUID(terrainGUID),hexAngle)
@@ -21524,10 +21478,12 @@ function startOfTurn()
     -- A new turn starts a fresh, reversible play sequence for conditional
     -- starting-card effects. These tables remain in saved games mid-turn.
     gStates.startingCardSelections={}
+    gStates.tranquilityDrawn={}
     gStates.turnUnitRecruitments={}
     gStates.turnUnitRecruitmentAdjustment=0
     gStates.resourceCardPlayOrder={}
     gStates.resourceCardPlaySerial=0
+    gStates.resourceCardWoundSnapshots={}
     -- New turns start fresh; a save/reload within the turn preserves the ledger.
     gStates.combatWoundApplication=nil
     gStates.zigguratPyramidEncounter=nil
@@ -29116,8 +29072,10 @@ end
 
 -- Sequential trap encounters share a turn, not a damage ledger.
 function zigguratPyramidState()
-	local site=gStates~=nil and gStates.zigguratPyramidEncounter or nil
-	local hero=site~=nil and turnOrder[gStates.turnNumber] or nil
+	if gStates==nil then return nil end
+	local site=gStates.zigguratPyramidEncounter
+	if site==nil then return nil end
+	local hero=turnOrder[gStates.turnNumber]
 	if hero~=nil and site.turn==gStates.turnNumber and site.seat==hero.seatPos then return site end
 end
 
@@ -29153,6 +29111,8 @@ function zigguratPyramidRefresh()
 	local site=zigguratPyramidState()
 	if site==nil then return end
 	local floorText=joinLang({"{en}Floor {it}Piano {ru}Этаж {zh-tw}樓層 {zh-cn}楼层 {ko}층 {es}Piso {fr}Étage {pt-br}Andar {de}Etage ",site.floor,"\n"})
+	local ready=site.phase=="trap" and resourceCardsTrapCommitReady~=nil and resourceCardsTrapCommitReady()~=nil
+	local canContinue=site.phase=="resolved" or ready
 	local status
 	if site.phase=="resolved" then
 		status="{en}Trap resolved. Choose your next encounter.{it}Trappola risolta. Scegli il prossimo incontro.{ru}Ловушка пройдена. Выберите следующую встречу.{zh-tw}陷阱已處理。選擇下一場遭遇。{zh-cn}陷阱已处理。选择下一场遭遇。{ko}함정 해결. 다음 조우를 선택하세요.{es}Trampa resuelta. Elige el siguiente encuentro.{fr}Piège résolu. Choisissez la prochaine rencontre.{pt-br}Armadilha resolvida. Escolha o próximo encontro.{de}Falle abgehandelt. Wähle die nächste Begegnung."
@@ -29162,14 +29122,16 @@ function zigguratPyramidRefresh()
 		status="{en}Cleanup failed. Use TTS Rewind.{it}Pulizia fallita. Usa il riavvolgimento TTS.{ru}Ошибка очистки. Используйте перемотку TTS.{zh-tw}清理失敗。請使用 TTS 時間回溯。{zh-cn}清理失败。请使用 TTS 时间回溯。{ko}정리 실패. TTS 되감기를 사용하세요.{es}Error de limpieza. Usa el rebobinado de TTS.{fr}Échec du nettoyage. Utilisez le retour arrière TTS.{pt-br}Falha na limpeza. Use o retrocesso TTS.{de}Aufräumen fehlgeschlagen. Nutze TTS-Zeit zurückspulen."
 	elseif site.phase=="transition" or site.deploying then
 		status="{en}Preparing next encounter…{it}Preparazione del prossimo incontro…{ru}Подготовка следующей встречи…{zh-tw}準備下一場遭遇…{zh-cn}准备下一场遭遇…{ko}다음 조우 준비 중…{es}Preparando el siguiente encuentro…{fr}Préparation de la prochaine rencontre…{pt-br}Preparando o próximo encontro…{de}Nächste Begegnung wird vorbereitet…"
+	elseif ready then
+		status="{en}Set your Block and damage, then choose your next encounter.{it}Imposta Blocco e danni, poi scegli il prossimo incontro.{ru}Настройте блок и урон, затем выберите следующую встречу.{zh-tw}設定格擋與傷害，然後選擇下一場遭遇。{zh-cn}设置格挡与伤害，然后选择下一场遭遇。{ko}방어와 피해를 설정한 후 다음 조우를 선택하세요.{es}Ajusta el bloqueo y el daño, luego elige el siguiente encuentro.{fr}Réglez le blocage et les dégâts, puis choisissez la prochaine rencontre.{pt-br}Ajuste o bloqueio e o dano, depois escolha o próximo encontro.{de}Lege Block und Schaden fest und wähle die nächste Begegnung."
 	else
-		status="{en}Leave one trap face up. Resolve it in the calculator.{it}Lascia una trappola scoperta. Risolvila nel calcolatore.{ru}Оставьте одну ловушку лицом вверх. Разрешите её в калькуляторе.{zh-tw}保留一個正面朝上的陷阱。使用計算器處理。{zh-cn}保留一个正面朝上的陷阱。使用计算器处理。{ko}함정 하나를 앞면으로 남기고 계산기에서 해결하세요.{es}Deja una trampa boca arriba. Resuélvela en la calculadora.{fr}Laissez un piège visible. Résolvez-le dans le calculateur.{pt-br}Deixe uma armadilha virada para cima. Resolva-a na calculadora.{de}Lass eine Falle offen. Handle sie im Rechner ab."
+		status="{en}Leave one trap face up. Review it in the calculator.{it}Lascia una trappola scoperta. Risolvila nel calcolatore.{ru}Оставьте одну ловушку лицом вверх. Разрешите её в калькуляторе.{zh-tw}保留一個正面朝上的陷阱。使用計算器處理。{zh-cn}保留一个正面朝上的陷阱。使用计算器处理。{ko}함정 하나를 앞면으로 남기고 계산기에서 해결하세요.{es}Deja una trampa boca arriba. Resuélvela en la calculadora.{fr}Laissez un piège visible. Résolvez-le dans le calculateur.{pt-br}Deixe uma armadilha virada para cima. Resolva-a na calculadora.{de}Lass eine Falle offen. Handle sie im Rechner ab."
 	end
 	UI.setAttribute("zigguratPyramidInteractText2","text",joinLang({floorText,status}))
 	for floor=1,3 do
 		local claimed=site.claimed[tostring(floor)]==true
 		local fight="zigguratPyramidInteractFight"..floor
-		local enabled=site.phase=="resolved" and site.floor==floor and not claimed
+		local enabled=canContinue and site.floor==floor and not claimed
 		UI.setAttribute(fight,"interactable",enabled and "true" or "false")
 		UI.setAttribute(fight.."Image","color",claimed and "Red"
 			or (site.phase=="fight" and site.floor==floor and "Yellow")
@@ -29178,7 +29140,7 @@ function zigguratPyramidRefresh()
 			local higher=false
 			for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
 			local climb="zigguratPyramidInteractClimb"..floor
-			local canClimb=site.phase=="resolved" and site.floor==floor and higher
+			local canClimb=canContinue and site.floor==floor and higher
 			UI.setAttribute(climb,"interactable",canClimb and "true" or "false")
 			UI.setAttribute(climb.."Image","color",not higher and "Red" or canClimb and "White" or "Gray")
 		end
@@ -29211,6 +29173,22 @@ function zigguratPyramidTrapResolved(guid)
 	zigguratPyramidRefresh()
 end
 
+-- Keep the current transfer evidence until discard settlement succeeds. Only
+-- emit it on a failed transition; normal cleanup should not spam player chat.
+local function zigguratPyramidLogCleanupFailure(site)
+	if type(print)~="function" then return end
+	for _,data in ipairs(site.cleanupDiagnostics or {}) do
+		print("Site cleanup floor "..tostring(site.floor)..": "..tostring(data.guid)
+			.." "..tostring(data.name or "").." "..tostring(data.disposition).." ("..tostring(data.reason)..")"
+			.." zoneAtCommit="..tostring(data.inZoneAtCommit)
+			.." zoneAtCleanup="..tostring(data.inZoneAtCleanup)
+			.." committed="..tostring(data.inCommittedScan))
+	end
+	for guid in pairs(site.cleanupExpectedDiscards or {}) do
+		print("Site cleanup verification: expected discard GUID "..guid)
+	end
+end
+
 -- Do not return Source dice early or circulate other players' skills early.
 -- Round/Turn skills are cleaned once; Coop/Comp remain for actual turn cleanup.
 function zigguratPyramidCleanup(site,onComplete)
@@ -29232,13 +29210,6 @@ function zigguratPyramidCleanup(site,onComplete)
 			inZoneAtCleanup=zoneObjects[guid]==true,
 			inCommittedScan=(site.committedObjects or {})[guid]==true}
 		site.cleanupDiagnostics[#site.cleanupDiagnostics+1]=data
-		if type(print)=="function" then
-			print("Site cleanup floor "..tostring(site.floor)..": "..guid
-				.." "..tostring(data.name or "").." "..tostring(disposition).." ("..tostring(reason)..")"
-				.." zoneAtCommit="..tostring(data.inZoneAtCommit)
-				.." zoneAtCleanup="..tostring(data.inZoneAtCleanup)
-				.." committed="..tostring(data.inCommittedScan))
-		end
 	end
 	site.committedMana=site.committedMana or {}
 	for guid in pairs(site.previewMana or {}) do site.committedMana[guid]=true end
@@ -29320,7 +29291,7 @@ end
 
 function zigguratPyramidInteract(player,mouseButton,id)
 	local site=zigguratPyramidState()
-	if mouseButton~="-1" or site==nil or site.phase~="resolved"
+	if mouseButton~="-1" or site==nil or (site.phase~="resolved" and site.phase~="trap")
 		or player==nil or not resourceCardsPlayerCanEdit(player.color) then return end
 	local floor=site.floor
 	local climb=id=="zigguratPyramidInteractClimb"..floor and floor<3
@@ -29330,10 +29301,10 @@ function zigguratPyramidInteract(player,mouseButton,id)
 		for nextFloor=floor+1,3 do if not site.claimed[tostring(nextFloor)] then higher=true end end
 		if not higher then return end
 	elseif not fight then return end
-	if not rewindTransactionCanStartFresh() then return end
-	local owner="Ziggurat/Pyramid encounter"
-	rewindTransactionStart(function()
-		if zigguratPyramidState()~=site or site.phase~="resolved" then rewindTransactionFinish(owner) return end
+	-- A trap-only floor commits damage and continues within the same rewind
+	-- transaction. A previously resolved floor can still be continued safely.
+	local function advance(owner)
+		if zigguratPyramidState()~=site or site.phase~="resolved" or site.floor~=floor then rewindTransactionFinish(owner) return end
 		local guids={}
 		for _,obj in ipairs(playerCombatObjects(site.seat)) do guids[obj.guid]=true end
 		for guid in pairs(site.committedObjects or {}) do guids[guid]=true end
@@ -29355,12 +29326,12 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			zigguratPyramidRefresh()
 			rewindTransactionFinish(owner)
 			safeBroadcastToColor("Site cleanup failed: "..tostring(problem)..". Use TTS Rewind to recover.",player.color,warningColor)
+			zigguratPyramidLogCleanupFailure(site)
 			return
 		end
-		site.history[tostring(floor)]={trap=site.selected,resolved=true,cleanup=site.cleanupDiagnostics}
+		site.history[tostring(floor)]={trap=site.selected,resolved=true}
 		site.traps={} site.selected=nil site.previewMana={} site.previewObjects={}
 		site.committedMana={} site.committedObjects={} site.committedZoneObjects={}
-		site.cleanupDiagnostics=nil
 		local hero=turnOrder[gStates.turnNumber]
 		local ziggurat=hero.avatarLocation=="ziggurat"
 		local trapBag=ziggurat and monsterPiles.zigguratTrap or monsterPiles.pyramidTrap
@@ -29371,6 +29342,7 @@ function zigguratPyramidInteract(player,mouseButton,id)
 			if zigguratPyramidState()~=site or site.phase~="transition" then rewindTransactionFinish(owner) return end
 			site.cleanupPending=nil
 			site.cleanupExpectedDiscards=nil
+			site.cleanupDiagnostics=nil
 			site.deploying=true
 			site.deployed={}
 			if climb then
@@ -29419,17 +29391,22 @@ function zigguratPyramidInteract(player,mouseButton,id)
 				site.cleanupFailed=true
 				zigguratPyramidRefresh()
 				safeBroadcastToColor("Site cleanup did not settle or a card failed to reach discard. Use TTS Rewind to recover.",player.color,warningColor)
-				if type(print)=="function" then
-					for guid in pairs(site.cleanupExpectedDiscards or {}) do
-						print("Site cleanup verification: expected discard GUID "..guid)
-					end
-				end
+				zigguratPyramidLogCleanupFailure(site)
 			end)
 		end,2)
 		end
 		local ok,problem=pcall(zigguratPyramidCleanup,site,afterCleanup)
 		if not ok then afterCleanup(false,problem) end
-	end,owner)
+	end
+	if site.phase=="trap" then
+		if resourceCardsTrapCommitReady~=nil and resourceCardsTrapCommitReady()~=nil then
+			resourceCardsRequestCombatWounds(player,advance)
+		end
+		return
+	end
+	if not rewindTransactionCanStartFresh() then return end
+	local owner="Ziggurat/Pyramid encounter"
+	rewindTransactionStart(function() advance(owner) end,owner)
 end
 
 -- Public Fame/Reputation-integrated entry points. The cross-cutting accounting service is loaded
@@ -41534,10 +41511,20 @@ apocalypseQuestFinalizeEnemyFacing=function(enemy, faceUp)
 	end,2)
 end
 
+local apocalypseQuestEnemyDiscardByType={
+	gray=GUID.bag.discard.keepGarrison,
+	purple=GUID.bag.discard.towerGarrison,
+	white=GUID.bag.discard.cityGarrison,
+	red=GUID.bag.discard.draconum,
+	green=GUID.bag.discard.orcs,
+	tan=GUID.bag.discard.dungeon,
+	yellow=GUID.bag.discard.ruin
+}
+
 apocalypseQuestPlaceNamedEnemy=function(card, pileName, enemyName, faceUp, offsetX)
 	if card==nil or monsterPiles[pileName]==nil then return nil end
 	local bag=getObjectFromGUID(monsterPiles[pileName])
-	local discardGUID=({gray=GUID.bag.discard.keepGarrison, purple=GUID.bag.discard.towerGarrison, white=GUID.bag.discard.cityGarrison, tan=GUID.bag.discard.dungeon, red=GUID.bag.discard.draconum, green=GUID.bag.discard.orcs, yellow=GUID.bag.discard.ruin})[pileName]
+	local discardGUID=apocalypseQuestEnemyDiscardByType[pileName]
 	local discard=discardGUID~=nil and getObjectFromGUID(discardGUID) or nil
 	local wantedGUID=nil
 	local source=nil
@@ -43183,15 +43170,6 @@ function QuestPrivate.apocalypseQuestUnderSiegeFailure(card,playerIndex)
 	end
 end
 
-local apocalypseQuestEnemyDiscardByType={
-	gray=GUID.bag.discard.keepGarrison,
-	purple=GUID.bag.discard.towerGarrison,
-	white=GUID.bag.discard.cityGarrison,
-	red=GUID.bag.discard.draconum,
-	green=GUID.bag.discard.orcs,
-	tan=GUID.bag.discard.dungeon
-}
-
 local function apocalypseQuestDetachPossessedForDiscard(enemy)
 	if enemy==nil then return end
 	local detached=clearPossessedEnemy(enemy)
@@ -43203,7 +43181,10 @@ end
 
 local function apocalypseQuestEnemyDiscardDestination(enemy)
 	if enemy==nil or monsterPugs[enemy.guid]==nil then return nil end
-	local discardGUID=apocalypseQuestEnemyDiscardByType[monsterPugs[enemy.guid].pugType]
+	local pugType=monsterPugs[enemy.guid].pugType
+	-- Quest enemy cleanup does not discard Ruin site tokens.
+	if pugType=="yellow" then return nil end
+	local discardGUID=apocalypseQuestEnemyDiscardByType[pugType]
 	return discardGUID~=nil and getObjectFromGUID(discardGUID) or nil
 end
 
@@ -43666,7 +43647,6 @@ function apocalypseQuestEndRoundCleanup(onComplete)
 	local ready={}
 	local preparedCount=0
 	local settledCount=0
-	local reported={}
 	local function returnPrepared(entry,callback)
 		local card=entry.card
 		local deck=QuestPrivate.apocalypseQuestLiveDeck()
@@ -48011,8 +47991,6 @@ local function setupGameRaw(player, mouseButton, id, rewindReady)
 		gStates.hexOverideSave=gStates.hexOverideSave or {}
 		gStates.apocalypseDragonCityRevealCount=0
 		gStates.apocalypseDragonCityPlaced=false
-		gStates.apocalypseDragonCityDefeated=false
-		gStates.apocalypseDragonCity=nil
 
 		--Close the setup menu and update the Help button
 		UI.setAttribute("Setup", "active", "false")
@@ -50485,7 +50463,6 @@ local function playerSetupDeployUniqueComponents(orderIndex,position,offsetPosit
 					params.position=proxyPos
 					params.callback_function=function(obj)
 						obj.unlock()
-						gStates.proxyAvatarOffMap=(onPortal~=true)
 						local proxyIndex=proxyPlayerIndex()
 						if proxyIndex~=nil and turnOrder[proxyIndex]~=nil then
 							-- Off-map Proxy has no logical avatar location; nil removes the key.
@@ -51703,13 +51680,15 @@ function resourceCardsSeatEnabled(seat)
     return seat~=nil and (settings==nil or settings[seat]~=false)
 end
 
-function resourceCardsSetSeatEnabled(enabled)
+function resourceCardsSetSeatEnabled(enabled,seat)
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    if current==nil or current.seatPos==nil then return end
+    if gStates==nil then return end
+    seat=seat or (current~=nil and current.seatPos or nil)
+    if seat==nil then return end
     if type(gStates.resourceTrackerEnabledBySeat)~="table" then
         gStates.resourceTrackerEnabledBySeat={true,true,true,true}
     end
-    gStates.resourceTrackerEnabledBySeat[current.seatPos]=enabled==true
+    gStates.resourceTrackerEnabledBySeat[seat]=enabled==true
 end
 
 -- Observers cannot change resources, target arrows, damage allocations or layout.
@@ -52590,14 +52569,13 @@ local function combatPhaseLock(seat)
     return nil
 end
 
--- First Flexible Defense scope: ordinary, direct Deed resources only.
+-- Flexible Defense accepts ordinary, direct Deed resources only.
+-- Card draw timing is the player's responsibility; preserve the committed
+-- damage outcome, physical ownership and existing mana-payment constraints.
 -- A printed Block/Move/Influence choice has no hidden earlier-phase side
 -- effects. Linked, converted, repeated and conditional effects stay strict.
-combatConfig.directDefenseSource=function(source,scan,availableCards,availableMana,lock)
+combatConfig.directDefenseSource=function(source,scan,availableMana,lock)
     if source==nil then return false,"no recognized combat source" end
-    if not (availableCards or {})[source.guid] then
-        return false,"card was not recorded in hand or play before Damage ("..tostring(source.guid)..")"
-    end
     if source.kind~="card" or source.key~=source.guid or source.damagePhaseWound
         or (source.attack or 0)+(source.ranged or 0)+(source.siege or 0)>0
         or (source.block or 0)+(source.move or 0)+(source.psychicInfluence or 0)<=0
@@ -52635,9 +52613,9 @@ combatConfig.directDefenseSource=function(source,scan,availableCards,availableMa
     for _,guid in pairs(record.links or {}) do
         if payments[guid]~=source.guid then
             if not discardRule or discardGUID~=nil or guid==source.guid
-                or not (availableCards or {})[guid] or lock==nil
+                or lock==nil
                 or (lock.rangeObjectKeys or {})[guid] then return false end
-            -- Only a genuine pre-Damage Deed discard can pay Improvisation.
+            -- Only a genuine, uncommitted Deed discard can pay Improvisation.
             -- A reciprocal ActionLink is required; no wound or mana substitute.
             local cost=getObjectFromGUID(guid)
             local costData=gameCards[guid]
@@ -52789,7 +52767,7 @@ local function combatPhaseLockSources(lock,live)
             if flexible~=nil and not (lock.objectKeys or {})[source.guid]
                 and not (lock.rangeObjectKeys or {})[source.guid]
                 and combatConfig.directDefenseSource(source,scan,
-                lock.defenseAvailableCards,flexible.mana,lock) then
+                flexible.mana,lock) then
                 local current=combatFrozenCopy(source)
                 current.flexibleDefense=true
                 results[#results+1]=current
@@ -53194,7 +53172,7 @@ combatConfig.flexibleDefenseTargetRejection=function(sourceKey,targetGUID,knownS
             end
             if not source.flexibleDefense then
                 local eligible,reason=combatConfig.directDefenseSource(source,resourceCardScanBySeat[seat],
-                    lock.defenseAvailableCards,lock.flexibleDefense.mana,lock)
+                    lock.flexibleDefense.mana,lock)
                 if not eligible then return "Defense: "..tostring(reason or "card or linked payment is not eligible") end
             end
             if not combatConfig.flexibleDefenseTargetAllowed(lock,targetGUID) then
@@ -53702,20 +53680,14 @@ combatConfig.woundLedger=function(seat)
     if gStates==nil or seat==nil then return nil end
     local ledger=gStates.combatWoundApplication
     if type(ledger)~="table" or ledger.seat~=seat then
-        ledger={seat=seat,applied={},cards={},preview={},hasPreview=false}
+        ledger={seat=seat,applied={},cards={},preview={},hasPreview=false,playDiscardApplied={},handDiscardApplied=false}
         gStates.combatWoundApplication=ledger
     end
     ledger.applied=ledger.applied or {}
     ledger.cards=ledger.cards or {}
     ledger.preview=ledger.preview or {}
     ledger.playDiscardApplied=ledger.playDiscardApplied or {}
-    -- Legacy saves only tracked the individual Paralysis application.
-    if ledger.handDiscardApplied==nil then
-        ledger.handDiscardApplied=false
-        for _,applied in pairs(ledger.applied) do
-            if applied.paralyse==true then ledger.handDiscardApplied=true break end
-        end
-    end
+    if ledger.handDiscardApplied==nil then ledger.handDiscardApplied=false end
     return ledger
 end
 
@@ -54025,8 +53997,26 @@ function resourceCardsCombatWoundsSkipChanged(player,value,id)
     confirmation.skipNext=value=="True" or value==true
 end
 
--- The original wound button stays unchanged; it only opens the dialog.
-function resourceCardsRequestCombatWounds(player)
+-- A trap must have a current, single-enemy calculator preview before
+-- the site buttons can commit it. Keep this cheap for UI refreshes.
+function resourceCardsTrapCommitReady()
+    if not resourceCardsPanelOpen() or combatConfig.scanAwaitingRescan
+        or combatConfig.woundApplying or combatConfig.woundTransactionPending then return nil end
+    local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
+    if site==nil or site.phase~="trap" or site.deploying then return nil end
+    local guid=zigguratPyramidTrapReady()
+    local ledger=gStates.combatWoundApplication
+    local preview=ledger~=nil and (ledger.phaseLock or combatConfig.phasePreview) or nil
+    if guid==nil or ledger==nil or ledger.seat~=site.seat or not ledger.hasPreview
+        or preview==nil or preview.seat~=site.seat or preview.turn~=site.turn
+        or preview.damageResults==nil or #(preview.entries or {})~=1
+        or preview.entries[1].guid~=guid then return nil end
+    return guid
+end
+
+-- Ordinary combat opens the confirmation dialog. Trap continuation is
+-- already an explicit commitment and uses the same protected damage path.
+function resourceCardsRequestCombatWounds(player,onTrapResolved)
     local color=player~=nil and player.color or nil
     if not resourceCardsPanelOpen() or not resourceCardsPlayerCanEdit(color)
         or combatConfig.scanAwaitingRescan
@@ -54041,11 +54031,9 @@ function resourceCardsRequestCombatWounds(player)
     local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
     if site~=nil and site.deploying then return end
     if site~=nil and site.phase~="fight" then
-        trapGUID=zigguratPyramidTrapReady()
-        local preview=ledger.phaseLock or combatConfig.phasePreview
-        if trapGUID==nil or not ledger.hasPreview or preview==nil or #(preview.entries or {})~=1
-            or preview.entries[1].guid~=trapGUID then return end
-    end
+        trapGUID=resourceCardsTrapCommitReady()
+        if trapGUID==nil then return end
+    elseif onTrapResolved~=nil then return end
     if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return end
     local _,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if trapGUID==nil and hand+discard+effects.destroyCount+effects.stagedDiscardCount==0
@@ -54060,11 +54048,11 @@ function resourceCardsRequestCombatWounds(player)
     if signature==nil then return end
     combatConfig.woundConfirmation={
         seat=active.seatPos,turn=gStates.turnNumber,color=color,
-        ledger=ledger,signature=signature,skipNext=false,trapGUID=trapGUID}
-    -- This option is saved per player colour with the game. Skipping the
-    -- prompt still uses the exact validation and protected rewind transaction.
-    if gStates.combatDamageSkipConfirmationByColor~=nil
-        and gStates.combatDamageSkipConfirmationByColor[color]==true then
+        ledger=ledger,signature=signature,skipNext=false,trapGUID=trapGUID,onTrapResolved=onTrapResolved}
+    -- Trap continuation is the confirmation. Do not change the saved
+    -- ordinary-combat preference when skipping the trap dialog.
+    if trapGUID~=nil or (gStates.combatDamageSkipConfirmationByColor~=nil
+        and gStates.combatDamageSkipConfirmationByColor[color]==true) then
         combatConfig.woundConfirmChoice(player,"CombatDamageConfirmApply")
         return
     end
@@ -54101,26 +54089,6 @@ function resourceCardsRequestCombatWounds(player)
         "{en}Poison Wounds to discard: {it}Ferite da Veleno negli scarti: {ru}Ядовитые раны в сброс: {zh-tw}棄牌區的毒傷：{zh-cn}弃牌区的毒伤：{ko}버림더미 독 상처: {es}Heridas de Veneno al descarte: {fr}Blessures de poison en défausse : {pt-br}Ferimentos de Veneno no descarte: {de}Giftwunden in den Ablagestapel: ",
         discard
     }
-    if trapGUID~=nil then
-        summaryParts[1]="{en}Resolve this trap. Use TTS Rewind to undo."
-            .."{it}Risolvi questa trappola. Usa il riavvolgimento TTS per annullare."
-            .."{ru}Разрешите эту ловушку. Для отмены используйте перемотку TTS."
-            .."{zh-tw}處理此陷阱。使用 TTS 時間回溯復原。{zh-cn}处理此陷阱。使用 TTS 时间回溯复原。"
-            .."{ko}이 함정을 해결합니다. 취소하려면 TTS 되감기를 사용하세요."
-            .."{es}Resuelve esta trampa. Usa el rebobinado de TTS para deshacer."
-            .."{fr}Résolvez ce piège. Utilisez le retour arrière TTS pour annuler."
-            .."{pt-br}Resolva esta armadilha. Use o retrocesso TTS para desfazer."
-            .."{de}Handle diese Falle ab. Nutze TTS-Zeit zurückspulen zum Rückgängigmachen."
-        summaryParts[3]="{en}Confirm Block and damage before choosing the next encounter."
-            .."{it}Conferma Blocco e danni prima del prossimo incontro."
-            .."{ru}Подтвердите блок и урон перед следующей встречей."
-            .."{zh-tw}選擇下一場遭遇前確認格擋與傷害。{zh-cn}选择下一场遭遇前确认格挡与伤害。"
-            .."{ko}다음 조우 전에 방어와 피해를 확정하세요."
-            .."{es}Confirma bloqueo y daño antes del siguiente encuentro."
-            .."{fr}Confirmez le blocage et les dégâts avant la prochaine rencontre."
-            .."{pt-br}Confirme o bloqueio e os danos antes do próximo encontro."
-            .."{de}Bestätige Block und Schaden vor der nächsten Begegnung."
-    end
     local summaryHeight=154
     if effects.unitCommitPending then
         summaryParts[#summaryParts+1]="\n"
@@ -54187,62 +54155,6 @@ function resourceCardsRequestCombatWounds(player)
     UI.setAttribute("CombatDamageConfirm","active","true")
 end
 
--- Capture which physical Deed cards were available BEFORE any damage is
--- applied. Cards drawn after this boundary must never fund an earlier Block.
--- This is a one-time hand/play inspection, not a per-scan cost. A missing
--- or unreadable zone leaves the eligibility snapshot absent (strict lock).
-combatConfig.captureDefenseAvailability=function(seat,color)
-    local available={}
-    local function inspect(objects)
-        if type(objects)~="table" then return false end
-        for _,obj in ipairs(objects) do
-            if obj.type=="Card" then
-                if type(obj.guid)~="string" then return false end
-                available[obj.guid]=true
-            elseif obj.type=="Deck" then
-                if obj.getObjects==nil then return false end
-                local ok,cards=pcall(obj.getObjects)
-                if not ok or type(cards)~="table" then return false end
-                for _,card in ipairs(cards) do
-                    if type(card.guid)~="string" then return false end
-                    available[card.guid]=true
-                end
-            end
-        end
-        return true
-    end
-    local function inspectZone(guid)
-        if guid==nil or getObjectFromGUID==nil then return nil end
-        local zone=getObjectFromGUID(guid)
-        if zone==nil or zone.getObjects==nil then return nil end
-        -- Match combatDiscardParalyzedHand: tag-filtered scripting zones
-        -- can hide perfectly legitimate cards in the player's actual hand.
-        local ok,objects=pcall(zone.getObjects,true)
-        if not ok then ok,objects=pcall(zone.getObjects) end
-        if not ok then return false end
-        return inspect(objects)
-    end
-    local hand=inspectZone(handZones~=nil and handZones[seat] or nil)
-    if hand==false then return nil end
-    local player=Player~=nil and color~=nil and Player[color] or nil
-    if player~=nil and player.getHandObjects~=nil then
-        local ok,objects=pcall(player.getHandObjects)
-        if not ok or not inspect(objects) then return nil end
-        hand=true
-    end
-    if hand~=true then return nil end
-    if inspectZone(playerPlayAreas~=nil and playerPlayAreas[seat] or nil)~=true then return nil end
-    -- Include cards already recognized by the pre-Damage scan even when
-    -- they sit slightly above the shallow scripting zone.
-    local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[seat] or nil
-    for guid,record in pairs(scan~=nil and scan.cards or {}) do
-        if record.kind=="card" and gameCards~=nil and gameCards[guid]~=nil then
-            available[guid]=true
-        end
-    end
-    return available
-end
-
 -- Snapshot the mana that really existed before Damage. A die must retain
 -- its colour, and payments already consumed by nonrecoverable plays cannot
 -- be used to replace Block. No repeated global object scans are needed.
@@ -54270,7 +54182,6 @@ combatConfig.captureDefenseMana=function(seat)
 end
 
 combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
-    if type(lock.defenseAvailableCards)~="table" then return nil,"pre-Damage hand/play snapshot unavailable" end
     if type(lock.defenseOutcome)~="table" or type(lock.defenseSourceKeys)~="table"
         or type(lock.rangeSourceKeys)~="table" then return nil,"missing phase snapshot" end
     if ledger.previewKnockout or ledger.handDiscardApplied then return nil,"Knockout or hand discard" end
@@ -54306,7 +54217,7 @@ combatConfig.buildFlexibleDefensePlan=function(lock,ledger)
             or source.excessBlockArmour or source.flameWave or source.explosiveBolt
             or source.shieldWallBonus~=nil or source.ambushFirstBlockBonus~=nil then return nil,"conditional combat source: "..tostring(source.name) end
         if lock.defenseSourceKeys[source.key] then
-            local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,lock.defenseAvailableCards,mana,lock)
+            local eligible,discardGUID=combatConfig.directDefenseSource(source,scan,mana,lock)
             -- A split/mixed card (e.g. Tempered Steel) may stay committed
             -- while independent ordinary Block cards are rearranged. Do not
             -- disable flexibility for the whole encounter on its account.
@@ -54420,9 +54331,6 @@ combatConfig.woundConfirmChoice=function(player,id)
                 return
             end
             confirmation.ledger.phaseLock=combatFrozenCopy(preview)
-            local captured,available=pcall(combatConfig.captureDefenseAvailability,
-                confirmation.seat,confirmation.color)
-            if captured then confirmation.ledger.phaseLock.defenseAvailableCards=available end
             if confirmation.trapGUID==nil then
                 local planned,plan,reason=pcall(combatConfig.buildFlexibleDefensePlan,
                     confirmation.ledger.phaseLock,confirmation.ledger)
@@ -54455,6 +54363,15 @@ combatConfig.woundConfirmChoice=function(player,id)
                 if not success and not physicallyTouched and existingLock==nil then
                     confirmation.ledger.phaseLock=nil
                     resourceCardsSourceChanged()
+                end
+                -- On success, transfer the existing rewind owner to the
+                -- site continuation; it finishes after cleanup and deployment.
+                -- Never advance after a failed damage transfer.
+                if success and confirmation.onTrapResolved~=nil
+                    and (rewindTransactionOwnerActive==nil or rewindTransactionOwnerActive(owner)) then
+                    local continued,problem=pcall(confirmation.onTrapResolved,owner)
+                    if continued then return end
+                    safeBroadcastToColor("Could not continue site encounter: "..tostring(problem),color,warningColor)
                 end
                 rewindTransactionFinish(owner)
                 if enabled then resourceCardsSourceChanged()
@@ -55134,7 +55051,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if liveDefense~=nil then combatConfig.flexibleDefenseCheckedLock=nil end
     rowBlock=trackerPrivate.earlyCombatPhase.snapshot(
         entries,groups,groupOf,rowBlock,earlyLock,combatConfig.phasePreview)
-    if liveDefense~=nil then
+    if liveDefense~=nil and earlyLock~=nil then
         local _,candidate=trackerPrivate.damagePreparation.build(entries,groups,liveDefense,{}, {})
         local valid=trackerPrivate.damagePreparation.defenseOutcomeMatches(earlyLock.defenseOutcome,candidate)
         -- Identical unblocked inputs alone do not distinguish an attackless
@@ -55819,6 +55736,9 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         local settledKey=combatConfig.simpleScanKey(currentSeat,preview.entries,preview.sources,
             seatScan,otherWounds,observedDamageUnits,observedCommandCount)
         if settledKey==scanKey then combatConfig.lastSimpleScanKey=scanKey end
+    end
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil and zigguratPyramidRefresh~=nil then
+        zigguratPyramidRefresh()
     end
     if profile~=nil then trackerPrivate.profileFinish("combat.refresh",profile) end
 end
@@ -57358,12 +57278,6 @@ function resourceCardsThrowAwayReason(card)
         or (gStates.zigguratPyramidEncounter~=nil and gStates.zigguratPyramidEncounter.phase=="transition"))
         and gStates.throwAwayCleanupByGUID or nil
     if saved~=nil and saved[card.guid]~=nil then return saved[card.guid] end
-    -- Older saves taken midway through cleanup may have an X but no saved
-    -- verdict table. Only in that legacy recovery case is the physical
-    -- marker used as a migration fallback.
-    if gStates~=nil and gStates.preEndTurn==true
-        and gStates.throwAwayCleanupByGUID==nil
-        and resourceCardsMaximalEffectMarked(card) then return "maximalEffect" end
     return trackerPrivate.throwAwayLinksByGUID~=nil
         and trackerPrivate.throwAwayLinksByGUID[card.guid] or nil
 end
@@ -58143,7 +58057,8 @@ function resourceCardsReturnedToHand(card,seatPos)
         and not resourceCardsMaximalEffectMarked(card)
         and not (gStates.artifactBreaks~=nil and gStates.artifactBreaks[guid]~=nil)
         -- The scan may already have erased the X before settled hand entry.
-        and not (gStates.resourceCardPlayOrder~=nil and gStates.resourceCardPlayOrder[guid]~=nil) then return end
+        and not (gStates.resourceCardPlayOrder~=nil and gStates.resourceCardPlayOrder[guid]~=nil)
+        and not (gStates.resourceCardWoundSnapshots~=nil and gStates.resourceCardWoundSnapshots[guid]~=nil) then return end
     if linked~=nil then linked[guid]=nil end
     if trackerPrivate.throwAwaySourcesByGUID~=nil then trackerPrivate.throwAwaySourcesByGUID[guid]=nil end
     if gStates.throwAwayCleanupByGUID~=nil then gStates.throwAwayCleanupByGUID[guid]=nil end
@@ -58181,6 +58096,57 @@ end
 -- Wound tokens. The button is shown only for the broken side, and player
 -- action is required; scanning must NEVER delete a Wound just because an
 -- artifact briefly changed posture.
+function resourceCardsRecountWoundsClicked(player,value,id)
+    if player==nil or value~="-1" or not resourceCardsDetailsOpen()
+        or not resourceCardsPlayerCanEdit(player.color) or gStates==nil
+        or gStates.preEndTurn==true then return end
+    local guid=type(id)=="string" and id:match("^ResourceCardChoice_([0-9a-f]+)_recountWounds$")
+    local active=turnOrder[gStates.turnNumber]
+    if guid==nil or active==nil or not cardInSeatPlayArea(guid,active.seatPos)
+        or combatConfig.phaseObjectLocked(guid) then return end
+    local card=getObjectFromGUID(guid)
+    local data=gameCards[guid]
+    local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+    local snapshot=gStates.resourceCardWoundSnapshots~=nil
+        and gStates.resourceCardWoundSnapshots[guid] or nil
+    if card==nil or card.is_face_down or cardPosture(card)~="upright"
+        or rule==nil or rule.woundBonus==nil or snapshot==nil then return end
+    snapshot.recount=true
+    resourceCardsSourceChanged()
+end
+
+function resourceCardsTranquilityDrawClicked(player,value,id)
+    if player==nil or value~="-1" or not resourceCardsDetailsOpen()
+        or not resourceCardsPlayerCanEdit(player.color) or gStates==nil
+        or type(id)~="string" then return end
+    local guid=id:match("^ResourceCardChoice_([0-9a-f]+)_tranquilityDraw$")
+    if guid==nil then return end
+    local active=turnOrder[gStates.turnNumber]
+    if active==nil or not cardInSeatPlayArea(guid,active.seatPos)
+        or combatConfig.phaseObjectLocked(guid) then return end
+    local card=getObjectFromGUID(guid)
+    local data=gameCards[guid]
+    local scan=resourceCardScanBySeat[active.seatPos]
+    local record=scan~=nil and scan.cards[guid] or nil
+    if card==nil or card.is_face_down or cardPosture(card)~="upright"
+        or data==nil or data.resourceKey~="tranquility"
+        or record==nil or not record.complete or record.resources==nil then return end
+    local rule=cardResourceDefinitions[data.resourceKey]
+    local _,selected=currentChoice(guid,record.powered,sideChoices(rule,record.powered))
+    if selected~="draw" then return end
+    local amount=math.max(0,math.floor(tonumber(record.resources.draw) or 0))
+    gStates.tranquilityDrawn=gStates.tranquilityDrawn or {}
+    local used=gStates.tranquilityDrawn[guid] or 0
+    local remaining=amount-used
+    if remaining<=0 or deedTransferBusy(active.seatPos)
+        or (coralExternalDrawPending~=nil and coralExternalDrawPending({seatPos=active.seatPos})) then return end
+    -- Reserve the draw before requesting it to prevent rapid repeat clicks.
+    -- Use the shared exact-count engine, including Coral's Quick Witted flow.
+    gStates.tranquilityDrawn[guid]=amount
+    drawExactDeedCards(gStates.turnNumber,remaining,"TranquilityDraw")
+    resourceCardsSourceChanged()
+end
+
 function resourceCardsArtifactHealUnitsClicked(player,value,id)
     return trackerPrivate.cardInteraction.healUnits(player,value,id,combatCalcOn,combatEnemyInPlay,trackerPrivate,cardPosture,cardInSeatPlayArea)
 end
@@ -58394,6 +58360,7 @@ end
 
 -- The Global UI is shared, but its expanded/collapsed preference belongs to a seat.
 function resourceCardsAfterTurnHandoff(previousSeat)
+    if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.afterTurnHandoff(previousSeat)
 end
 
@@ -58401,6 +58368,7 @@ end
 -- Wait for the actual UI state rather than treating startup's collapsed XML
 -- defaults as a player pressing OFF. Explicit minimization cancels this wait.
 function resourceCardsOnLoad(restoringSave)
+    if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.onLoad(restoringSave,trackerPrivate)
 end
 
@@ -60835,7 +60803,17 @@ return function(deps)
             choiceButtonShown[card.guid]="artifact-break-only:"..tostring(resourceCardsArtifactBroken(card.guid,card))
             return
         end
-        if choices==nil or #choices==0
+        local recountWounds=cardData~=nil and rule~=nil and rule.woundBonus~=nil
+            and posture=="upright" and card.is_face_down~=true
+            and gStates~=nil and gStates.resourceCardWoundSnapshots~=nil
+            and gStates.resourceCardWoundSnapshots[card.guid]~=nil
+            and resources~=nil
+        -- Conversion counters are independent of ordinary targetable resources.
+        -- Diplomacy's fixed Influence has no combat choice grid against physical
+        -- enemies, but its Block counter must still be available.
+        local conversionControls=rule~=nil and rule.combatConversion~=nil and combatCalcOn
+            and posture=="upright" and card.is_face_down~=true and resources~=nil
+        if ((choices==nil or #choices==0) and not recountWounds and not conversionControls)
             or (card.is_face_down==true and not isSkill and not isArtifact and repeatLink==nil)
             or (not isSkill and posture=="discard")
             or (not isSkill and posture=="sideways" and not (cardCanPlaySideways(card)
@@ -60848,9 +60826,15 @@ return function(deps)
             return
         end
 
-        local rows,signatureParts,visibleAssets,assetSeen=trackerPrivate.cardControlOptions.buildRows(
-            card,cardData,rule,choices,powered,inventorySpec,inventorySets,repeatLink,
-            posture,isSkill,choiceExpandedByGUID[card.guid],shapeshiftField)
+        local rows,signatureParts,visibleAssets
+        if (recountWounds or conversionControls) and (choices==nil or #choices==0) then
+            -- Side actions and conversion counters do not require a choice grid.
+            rows,signatureParts,visibleAssets={},{},{}
+        else
+            rows,signatureParts,visibleAssets=trackerPrivate.cardControlOptions.buildRows(
+                card,cardData,rule,choices,powered,inventorySpec,inventorySets,repeatLink,
+                posture,isSkill,choiceExpandedByGUID[card.guid],shapeshiftField)
+        end
         if rows==nil then
             if choiceButtonShown[card.guid]~="hidden" then
                 removeChoiceButtons(card)
@@ -60879,8 +60863,7 @@ return function(deps)
         local buttonDepth=isSkill and (card.is_face_down==true and "12" or "-12")
             or (card.is_face_down==true and "35" or "-35")
         local conversion,conversionBudget,conversionValid=nil,0,false
-        if rule~=nil and rule.combatConversion~=nil and combatCalcOn
-            and posture=="upright" and resources~=nil then
+        if conversionControls then
             conversion,conversionBudget,conversionValid=combatConfig.conversionFor(
                 combatAssignmentActiveSeat(),rule.combatConversion,true)
             -- The first scan has not stored its new records yet; the card itself
@@ -60916,6 +60899,12 @@ return function(deps)
                 turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber]~=nil
                     and turnOrder[gStates.turnNumber].seatPos or nil,
                 rule.readyWithInfluence.maxLevel) or false
+        -- Tranquility's Draw is an explicit player action, never a scan side effect.
+        local tranquilityDraw=cardData~=nil and cardData.resourceKey=="tranquility"
+            and posture=="upright" and card.is_face_down~=true
+            and math.max(0,(tonumber(resources~=nil and resources.draw) or 0)
+                -(gStates~=nil and gStates.tranquilityDrawn~=nil
+                    and gStates.tranquilityDrawn[card.guid] or 0)) or 0
         local signature=(posture=="sideways" and "S" or (powered and "P" or "N"))
             ..":"..table.concat(signatureParts,";")..":"..uiRotation..":"..buttonDepth
             ..(combatCalcOn and (combatCumbersomeActive and ":CC" or ":C") or "")
@@ -60941,6 +60930,8 @@ return function(deps)
             ..":GRAIL:"..tostring(gStates~=nil and gStates.artifactGrailHealingUsed~=nil
                 and gStates.artifactGrailHealingUsed[card.guid] or 0)
             ..":TARGETS:"..tostring(trackerPrivate.singleAutoEnemyGUID)
+            ..":TRANQUILITY_DRAW:"..tostring(tranquilityDraw)
+            ..":RECOUNT_WOUNDS:"..tostring(recountWounds)
         if choiceButtonShown[card.guid]==signature
             and combatConfig.cardChoicesPresent(card) then return end
         local xml=resourceObjectUiXmlTable(card.UI)
@@ -61067,7 +61058,6 @@ return function(deps)
                     xml[#xml+1]=button
                 end
                 if not row.expanded and entry.targetResource~=nil then
-                    local resource=row.index>0 and ("set"..row.index..":"..entry.targetResource) or entry.targetResource
                     local targetX=x
                     if #row.entries>1 or (repeatLink~=nil and repeatLink.count>1) then
                         -- Skill tokens push the target button out a further half button width.
@@ -61334,6 +61324,16 @@ return function(deps)
         -- Lift only the artwork controls, before appending the fixed side slots.
         if isArtifact and posture=="upright" then
             trackerPrivate.raiseArtifactChoiceControls(xml,otherControlCount+1,card.guid)
+        end
+        if recountWounds then
+            xml[#xml+1]=createOutsideCardButton("ResourceCardChoice_"..card.guid.."_recountWounds",
+                "global/resourceCardsRecountWoundsClicked","Recount",
+                sideActionButtonPosition(1,buttonDepth),uiRotation)
+        end
+        if tranquilityDraw>0 then
+            xml[#xml+1]=createOutsideCardButton("ResourceCardChoice_"..card.guid.."_tranquilityDraw",
+                "global/resourceCardsTranquilityDrawClicked","Draw "..tostring(tranquilityDraw),
+                sideActionButtonPosition(1,buttonDepth),uiRotation)
         end
         if rule~=nil and rule.forkedLightning then
             local phase=gStates~=nil and gStates.forkedLightningPhase or "range"
@@ -62431,8 +62431,9 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
     local function woundSummary(totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
         -- Unit assignments need a phase commit even when no Wound is drawn.
         local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
-        local trap=site~=nil and site.phase~="fight"
-        local trapReady=trap and site.phase=="trap" and zigguratPyramidTrapReady()~=nil
+        local phase=site~=nil and site.phase or nil
+        local trap=site~=nil and phase~="fight"
+        local trapReady=trap and phase=="trap" and zigguratPyramidTrapReady()~=nil
         local showTotal=totalHeroWounds>0 or knockout or effects.destroyCount>0 or trap
             or effects.handDiscard or effects.stagedDiscardCount>0
             or (effects.unitAssignments or 0)>0 or effects.defenseInvalid
@@ -62442,6 +62443,7 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
         if effects.defenseCommitted then
             prompt=effects.defenseFlexible and "Defense adjustable →" or "Defense locked →"
         end
+        if trap then prompt="Trap damage on continuing →" end
         combatPanelSetAttribute("CombatDamagePhasePrompt","text",prompt)
         combatPanelSetAttribute("CombatDamagePhasePrompt","color",
             effects.defenseFlexible and "rgb(0.65,0.90,0.65)" or "White")
@@ -62461,9 +62463,11 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                             (effects.destroyCount==1 and " Unit" or " Units"))
                             or (effects.unitCommitPending and "Draw: 0 Wounds" or "Damage: Confirmed")))))
             if trap then
-                if site.phase=="resolved" then text="Trap resolved"
+                if phase=="resolved" then text="Trap resolved"
                 elseif not trapReady then text="Leave one Trap face up"
-                elseif totalHeroWounds+totalDiscardWounds==0 then text="Confirm Block / Resolve Trap" end
+                elseif totalHeroWounds+totalDiscardWounds==0 and not effects.unitCommitPending
+                    and not effects.handDiscard and effects.destroyCount==0 and effects.stagedDiscardCount==0
+                    then text="Draw: 0 Wounds" end
             end
             if effects.defenseInvalid then text="Restore committed defense" end
             combatPanelSetAttribute("CombatTotalDamage","text",text)
@@ -62472,7 +62476,7 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                 or effects.handDiscard or effects.destroyCount>0
                 or effects.stagedDiscardCount>0 or effects.unitCommitPending
             combatPanelSetAttribute("CombatApplyWounds","interactable",
-                not effects.defenseInvalid and (trap and trapReady or not trap and (pending or changed))
+                not trap and not effects.defenseInvalid and (pending or changed)
                     and not combatConfig.woundApplying and not combatConfig.woundTransactionPending and "true" or "false")
             combatPanelSetAttribute("CombatApplyWounds","color",
                 effects.defenseInvalid and "rgb(0.58,0.20,0.18)"
@@ -64454,7 +64458,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
                     assigned[#assigned+1]=source
                 end
             end
-            local total,armour,dead,fort=combatRangeResult(
+            local _,_,dead,fort=combatRangeResult(
                 combatRangeGroupEntry(members),assigned)
             if members[1].attackOnly then dead=false end
             return dead,fort,assigned
@@ -64554,7 +64558,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
         -- Report the earned amount, even if immunity or the Armour floor makes
         -- some of it ineffective. Effects retain a separate target/control.
         for _,source in ipairs(active) do
-            local target,key,locked=linkedTarget(source)
+            local target,key=linkedTarget(source)
             if target~=nil then
                 local amount=(earned[source.guid] or 0)*(source.explosiveBolt or 0)
                 local applied=appliedBySource[source.guid] or 0
@@ -65409,7 +65413,8 @@ return function(combatConfig)
     -- Chooses which Block resources and Move reductions stop which attacks of one enemy so the least damage
     -- is taken. Every Block resource is used by at most one attack. Move only reduces Cumbersome attacks,
     -- one point each, and the reduction stands even when the rest of the attack cannot be blocked.
-    -- Ties prefer fewer Block resources, then less Move. Returns one {mask,reduction,blocked} per attack.
+    -- Equal-damage plans prefer successful conditional Blocks, then fewer
+    -- committed Block resources and less Move. Ordinary allocation is unchanged.
     -- Exact Block allocation without the old 12-item/bitmask limit.
     -- States track each attack's useful contribution in half-points, so inefficient
     -- Blocks round down only once per attack. Matching states keep the fewest spent
@@ -65432,8 +65437,24 @@ return function(combatConfig)
         return (item.value+bonus)*(attack.swift and item.swiftDouble and 2 or 1)
     end
 
+    local function conditionalItem(item)
+        return (tonumber(item.source.conditionalFireAttack) or 0)>0
+            or item.conditionalDestroyOwners~=nil
+    end
+
+    local function conditionalOnAttack(item,attack)
+        return not attack.pending and attack.value>0
+            and ((tonumber(item.source.conditionalFireAttack) or 0)>0
+                or (item.conditionalDestroyOwners~=nil
+                    and item.conditionalDestroyOwners[attack.owner]==true))
+    end
+
     local function sortItems(items)
         table.sort(items,function(a,b)
+            -- Consider special Blocks before ordinary ones so they may take
+            -- part in a successful Block even when ordinary Block alone suffices.
+            local ap,bp=conditionalItem(a),conditionalItem(b)
+            if ap~=bp then return ap end
             if a.value~=b.value then return a.value>b.value end
             if a.source.key~=b.source.key then return a.source.key<b.source.key end
             if a.key~=b.key then return a.key<b.key end
@@ -65449,7 +65470,13 @@ return function(combatConfig)
             targets[index]=2*attack.value*(attack.swift and 2 or 1)
             initial[index]=0
         end
-        local states={["0"]={points=initial,spent=0,route=""}}
+        local hasConditional=false
+        for _,item in ipairs(items) do
+            if conditionalItem(item) then hasConditional=true break end
+        end
+        -- Capped totals alone would merge paths that used different conditional
+        -- Blocks. Keep their per-attack contributions in the state key.
+        local states={["0"]={points=initial,conditional=hasConditional and initial or nil,spent=0,route=""}}
         for _,item in ipairs(items) do
             -- Type efficiency and Swiftness are constant for this item, not per DP state.
             local options={}
@@ -65459,27 +65486,39 @@ return function(combatConfig)
                     local amount=itemAmount(attack,item)
                     local efficient=combatBlockEfficient(attack,item)
                     local contribution=amount*(efficient and 2 or 1)
-                    if contribution>0 then options[#options+1]={index=index,points=contribution} end
+                    if contribution>0 then
+                        options[#options+1]={index=index,points=contribution,
+                            conditional=hasConditional and conditionalOnAttack(item,attack)}
+                    end
                 end
             end
             local nextStates={}
-            local function retain(points,spent,route)
+            local function retain(points,conditional,spent,route)
                 local key=table.concat(points,",")
+                if hasConditional then key=key..":"..table.concat(conditional,",") end
                 local prior=nextStates[key]
                 if prior==nil or spent<prior.spent
                     or (spent==prior.spent and route<prior.route) then
-                    nextStates[key]={points=points,spent=spent,route=route}
+                    nextStates[key]={points=points,conditional=conditional,spent=spent,route=route}
                 end
             end
             for _,state in pairs(states) do
-                if item.fixedAttack==nil then retain(state.points,state.spent,state.route..string.char(64)) end
+                if item.fixedAttack==nil then
+                    retain(state.points,state.conditional,state.spent,state.route..string.char(64))
+                end
                 for _,option in ipairs(options) do
                     local index=option.index
                     if state.points[index]<targets[index] or item.fixedAttack==index then
                         local points={}
                         for j=1,#attacks do points[j]=state.points[j] end
                         points[index]=math.min(targets[index],points[index]+option.points)
-                        retain(points,state.spent+1,state.route..string.char(64+index))
+                        local conditional=state.conditional
+                        if option.conditional then
+                            conditional={}
+                            for j=1,#attacks do conditional[j]=state.conditional[j] end
+                            conditional[index]=conditional[index]+1
+                        end
+                        retain(points,conditional,state.spent+1,state.route..string.char(64+index))
                     end
                 end
             end
@@ -65493,19 +65532,31 @@ return function(combatConfig)
             if attack.cumbersome then usefulMove=usefulMove+attack.value end
         end
         local cap=math.min(math.max(0,movePool),usefulMove)
+        -- Bounded weights enforce the same priority at every input size:
+        -- one point of damage outweighs all conditional rewards, and one
+        -- successful special Block outweighs all ordinary resource costs.
+        local conditionalWeight=#items*100+cap+1
+        local damageWeight=(#items+1)*conditionalWeight
         local noReductions={}
         for _,state in pairs(states) do
+            local function reward(index,remaining,blocked)
+                return hasConditional and blocked and remaining>0
+                    and state.conditional[index]*conditionalWeight or 0
+            end
             local score,reductions
             if cap==0 then
                 -- No Move allocated: score Block totals directly without a per-state knapsack.
-                local damage=0
+                local damage,earned=0,0
                 for index,attack in ipairs(attacks) do
-                    if state.points[index]<targets[index] then
+                    local blocked=state.points[index]>=targets[index]
+                    if not blocked then
                         damage=damage+(attack.damageValue or attack.value)*(attack.brutal and 2 or 1)
+                    else
+                        earned=earned+reward(index,attack.value,true)
                     end
                 end
                 score=anchorIndex~=nil and state.points[anchorIndex]<targets[anchorIndex]
-                    and math.huge or damage*1000000
+                    and math.huge or damage*damageWeight-earned
                 reductions=noReductions
             else
                 local memo,chosen={},{}
@@ -65522,7 +65573,8 @@ return function(combatConfig)
                         local blocked=leftover<=0 or state.points[index]>=threshold
                         local damage=blocked and 0 or math.max(0,(attack.damageValue or attack.value)-reduction)*(attack.brutal and 2 or 1)
                         local optionScore=(index==anchorIndex and not blocked) and math.huge
-                            or damage*1000000+reduction+scoreMoves(index+1,remaining-reduction)
+                            or damage*damageWeight+reduction-reward(index,leftover,blocked)
+                                +scoreMoves(index+1,remaining-reduction)
                         if optionScore<best then best,bestReduction=optionScore,reduction end
                     end
                     memo[key]=best
@@ -65669,6 +65721,34 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
                 end
             end
         end
+        -- Exploding Shield only earns its effect on a successful Block of an
+        -- actual non-immune attack owner. Match the applied effect to its source;
+        -- never promote ordinary Block or a cancelled/pending attack.
+        local destroySources={}
+        for _,applied in ipairs(entry.effect~=nil and entry.effect.applied or {}) do
+            if applied.source~=nil and applied.effective~=nil
+                and applied.effective.destroyIfBlocked==true then
+                destroySources[applied.source]=true
+            end
+        end
+        if next(destroySources)~=nil then
+            local eligible={}
+            local function consider(guid,data,perks)
+                if guid~=nil and data~=nil and not data.arcaneImmunity and not data.fResist
+                    and not (perks~=nil and (perks.arcaneImmunity or perks.fResist)) then
+                    eligible[guid]=true
+                end
+            end
+            consider(entry.guid,entry.data,entry.perks)
+            for _,summoned in ipairs(entry.summoned or {}) do
+                consider(summoned.guid,summoned.data,summoned.perks)
+            end
+            if next(eligible)~=nil then
+                for _,item in ipairs(items) do
+                    if destroySources[item.source.guid] then item.conditionalDestroyOwners=eligible end
+                end
+            end
+        end
         -- Canonicalize the same resource set before keying the exact solver.
         solver.sortItems(items)
         local parts={tostring(movePool),tostring(#attacks),tostring(#items)}
@@ -65682,11 +65762,17 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
                 tostring(attack.block),tostring(attack.abilitiesStripped)},":")
         end
         for _,item in ipairs(items) do
+            local conditionalOwners={}
+            for owner in pairs(item.conditionalDestroyOwners or {}) do
+                conditionalOwners[#conditionalOwners+1]=owner
+            end
+            table.sort(conditionalOwners)
             parts[#parts+1]=table.concat({
                 tostring(item.source.key),tostring(item.source.guid),tostring(item.key),tostring(item.value),
                 tostring(item.swiftDouble),tostring(item.part),
                 tostring(item.source.heroPsychicBlock),
-                tostring(item.source.excessBlockArmour),tostring(item.source.shieldWallBonus)},":")
+                tostring(item.source.excessBlockArmour),tostring(item.source.shieldWallBonus),
+                tostring(item.source.conditionalFireAttack),table.concat(conditionalOwners,",")},":")
         end
         -- Move-source identity matters to the committed phase even when its
         -- total reduction is unchanged (e.g. swapping Move 2 cards).
@@ -67424,6 +67510,9 @@ function M.resetDepartedCard(guid,seatPos,getChoices,getExpanded)
     if gStates~=nil and gStates.resourceCardPlayOrder~=nil then
         gStates.resourceCardPlayOrder[guid]=nil
     end
+    if gStates~=nil and gStates.resourceCardWoundSnapshots~=nil then
+        gStates.resourceCardWoundSnapshots[guid]=nil
+    end
     getChoices()[guid]=nil
     if gStates~=nil and gStates.resourceCardMoveRoles~=nil then
         gStates.resourceCardMoveRoles[guid]=nil
@@ -67454,7 +67543,9 @@ function M.scheduleChoiceReset(guid,seatPos,getChoices,getExpanded,trackerPrivat
             and (gStates.resourceCardPlayOrder==nil
                 or gStates.resourceCardPlayOrder[guid]==nil)
             and (gStates.resourceCardMoveRoles==nil
-                or gStates.resourceCardMoveRoles[guid]==nil))) then return end
+                or gStates.resourceCardMoveRoles[guid]==nil)
+            and (gStates.resourceCardWoundSnapshots==nil
+                or gStates.resourceCardWoundSnapshots[guid]==nil))) then return end
     trackerPrivate.choiceResetGenerationByGUID[guid]=(trackerPrivate.choiceResetGenerationByGUID[guid] or 0)+1
     local serial=trackerPrivate.choiceResetGenerationByGUID[guid]
     -- On release, check X/Z instead of waiting for the shallow zone's Y
@@ -68180,6 +68271,7 @@ function M.beforeTurnHandoff(nextSeat,resetChoices)
     resetChoices()
     if gStates~=nil then
         gStates.resourceCardMoveRoles={}
+        gStates.resourceCardWoundSnapshots={}
         gStates.resourceCardSelectedChoices={}
         gStates.resourceCardConversions={}
         gStates.resourceCardPrimaryTargets={}
@@ -71629,6 +71721,20 @@ local terrainPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.Terra
 local highlightPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
 local effectRecords=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyEffectRecords")
 
+-- Capture observed state once per genuine play. An explicit Recount is
+-- consumed only when a fresh observation is available (zero is valid).
+function M.woundCountForPlay(state,guid,observed,eligible)
+    local snapshots=state.resourceCardWoundSnapshots
+    local snapshot=snapshots~=nil and snapshots[guid] or nil
+    if eligible and observed~=nil and (snapshot==nil or snapshot.recount==true) then
+        snapshots=snapshots or {}
+        state.resourceCardWoundSnapshots=snapshots
+        snapshot={count=observed}
+        snapshots[guid]=snapshot
+    end
+    return snapshot~=nil and snapshot.count or nil
+end
+
 function M.process(context)
     local seatPos, cards, powered = context.seatPos, context.cards, context.powered
     local boostBy, repeatByTarget, linkedCardBySource = context.boostBy, context.repeatByTarget, context.linkedCardBySource
@@ -71741,10 +71847,17 @@ function M.process(context)
             guessInitialCardChoice(card,choices,seatPos,rule,cardPosture(card)=="sideways",
                 cards,footprints,records)
         end
+        local cardWoundCount=woundCount
+        if rule~=nil and rule.woundBonus~=nil then
+            cardWoundCount=M.woundCountForPlay(gStates,card.guid,woundCount,
+                cardPosture(card)=="upright"
+                and (card.is_face_down~=true or repeatByTarget[card.guid]~=nil)
+                and (discarded[card.guid]==nil or repeatByTarget[card.guid]~=nil))
+        end
         local result=calculateCard(card,powered[card.guid]==true or artifactBreak,boostBy[card.guid],
             links[card.guid],discarded[card.guid]~=nil,hasDiscard[card.guid]==true,
             skillLinksByTarget[card.guid],linkedChoices,repeatByTarget[card.guid],
-            discardBoostBySource[card.guid],woundCount,enemyBonus,
+            discardBoostBySource[card.guid],cardWoundCount,enemyBonus,
             spellCastingPaid[card.guid]==true)
         -- A separate Action (Peaceful Moment) spends generated Influence, not
         -- the interaction modifiers. A sideways or unpaid card cannot authorise it.
@@ -77162,21 +77275,7 @@ function cleanupPlayedCardAtEndTurn(card, playerIndex, cardDestination, intermed
 		or (magicTalentReservedCard~=nil and magicTalentReservedCard(card.guid)) then return cardDestination,"retained","offerReserved" end
 	local keepInPlay=false
 	-- The decision belongs to the card state/link resolver, not its red X.
-	-- Keep a fallback for independently loaded older Global scripts.
-	local throwReason=resourceCardsThrowAwayReason~=nil
-		and resourceCardsThrowAwayReason(card) or nil
-	if resourceCardsThrowAwayReason==nil then
-		local legacyMarked=resourceCardsMaximalEffectMarked~=nil
-			and resourceCardsMaximalEffectMarked(card)
-		local data=gameCards[card.guid]
-		local artifact=data~=nil and data.cardType=="Artifact" and data.full==nil
-		if legacyMarked then throwReason="maximalEffect"
-		elseif artifact and resourceCardsArtifactBroken~=nil
-			and resourceCardsArtifactBroken(card.guid,card) then throwReason="artifact"
-		elseif card.is_face_down==true and not (data~=nil and data.full~=nil) then
-			throwReason="manual"
-		end
-	end
+	local throwReason=resourceCardsThrowAwayReason(card)
 	local linkedThrown=throwReason=="maximalEffect" or throwReason=="ritualAttack"
 
 	--Banner cards remain attached/available for their own banner handling.
@@ -81029,11 +81128,12 @@ end
 --string means "visible to everyone".
 local GLOBAL_UI_PUBLIC_VISIBILITY_IDS={
 	"MainGame","NoticeBoard","topButtons","Mage1LevelBoard","Mage2LevelBoard","Mage3LevelBoard","Mage4LevelBoard",
-	"LevelUpRules","PlayerSeating","ObjectRotating","ResourceTracker","CombatCalculatorHelp","Setup","GameReminder","EndReminder","welcome",
+	"LevelUpRules","PlayerSeating","ObjectRotating","Setup","GameReminder","EndReminder","welcome",
 	"CoopAssault","cameraControl","zigguratPyramidInteract",
 }
 local GLOBAL_UI_RUNTIME_VISIBILITY_IDS={
 	"ScoreBoard","ExtraTurnChoice","WallAssaultChoice","CoralDrawChoice","MineClaimChoice","CombatDamageConfirm","cameraControlDetail",
+	"ResourceTracker","CombatEnemyPanel","CombatCalculatorHelp","ResourceTrackerObserverHeader",
 }
 
 function setUIVisibility(id,viewers)
@@ -81072,6 +81172,7 @@ function reassertGlobalUIVisibility()
 		local visibility=UI.getAttribute(id,"visibility")
 		UI.setAttribute(id,"visibility",visibility or "")
 	end
+	if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
 end
 
 --Used to join a table of strings with translation brackets
@@ -81261,6 +81362,75 @@ function positionToColor(turnNumber)
 		end
 	end
 	return color
+end
+
+-- A seat owns its preference, while the current turn still owns the single
+-- calculation engine. Only visibility changes when an observer clicks.
+-- Keep this routing separate from tracker state so independent seat panels
+-- can replace the shared viewer later without changing game permissions.
+local function resourceTrackerViewerSeat(color)
+    if gStates==nil or gStates.firstStarted~=true or (gStates.playerCount or 0)<2
+        or color==nil or color=="Black" or color=="Grey" then return nil end
+    for index,entry in ipairs(turnOrder or {}) do
+        if entry.seatPos~=nil and entry.seatPos>=1 and entry.seatPos<=4
+            and positionToColor(index)==color then return entry.seatPos end
+    end
+    return nil
+end
+
+function resourceTrackerRefreshViewerVisibility()
+    if gStates==nil or gStates.firstStarted~=true then return end
+    local current=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
+    if current==nil then return end
+    local hidden,shown,hiddenSet={},{"Black","Grey"},{}
+    if (gStates.playerCount or 0)>1 then
+        for index,entry in ipairs(turnOrder) do
+            local seat=entry.seatPos
+            if seat~=nil and seat~=current.seatPos and seat>=1 and seat<=4
+                and not resourceCardsSeatEnabled(seat) then
+                local color=positionToColor(index)
+                if color~="Black" and color~="Grey" and not hiddenSet[color] then
+                    hiddenSet[color]=true
+                    hidden[#hidden+1]=color
+                end
+            end
+        end
+    end
+    if #hidden==0 then
+        UI.setAttribute("ResourceTrackerObserverHeader","active","false")
+        for _,id in ipairs({"ResourceTracker","CombatEnemyPanel","CombatCalculatorHelp"}) do
+            setUIVisibility(id)
+        end
+        return
+    end
+    for _,color in ipairs(Player.getAvailableColors()) do
+        if not hiddenSet[color] then shown[#shown+1]=color end
+    end
+    -- Never pass an empty visibility list: TTS interprets that as public.
+    for _,id in ipairs({"ResourceTracker","CombatEnemyPanel","CombatCalculatorHelp"}) do
+        setUIVisibility(id,shown)
+    end
+    setUIVisibility("ResourceTrackerObserverHeader",hidden)
+    UI.setAttribute("ResourceTrackerObserverHeader","active","true")
+end
+
+function resourceTrackerToggleObserver(player,mouseButton,id)
+    if id~="DisplayResourceTrackerDetails" and id~="ResourceTrackerObserverRestore" then return false end
+    if mouseButton~="-1" then return id=="ResourceTrackerObserverRestore" end
+    local color=player~=nil and player.color or nil
+    local seat=resourceTrackerViewerSeat(color)
+    local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    if seat==nil or current==nil or seat==current.seatPos then
+        return id=="ResourceTrackerObserverRestore" -- stale observer click: never change the active seat
+    end
+    if Player[color]==nil or Player[color].seated~=true then return true end
+    -- Explicit open/close rather than invert: repeated/stale UI clicks are idempotent.
+    local enabled=id=="ResourceTrackerObserverRestore"
+    if resourceCardsSeatEnabled(seat)~=enabled then
+        resourceCardsSetSeatEnabled(enabled,seat)
+        resourceTrackerRefreshViewerVisibility()
+    end
+    return true
 end
 
 --TTS team assignments are the source of truth. Do not mirror them into gStates: players may
@@ -82318,7 +82488,7 @@ local automaticLuaErrorSignatures={}
 local automaticLuaErrorBreadcrumbs={}
 local automaticLuaErrorBreadcrumbLimit=10
 local automaticLuaErrorURL="https://script.google.com/macros/s/AKfycbzU1dSg2mafsUbUTNqOHce0cdWId2I8fkYiNO1JUgG73wtV9E2DCvm7uZ02bXviO-vnFw/exec"
-local automaticLuaErrorReporterVersion="474"
+local automaticLuaErrorReporterVersion="475"
 
 -- Per-script-session wall-clock timestamps. They are deliberately not saved:
 -- onLoad / rewind creates a new TTS script session. Keep these helpers together
@@ -82727,28 +82897,6 @@ function safeDirectCallback(functionName, callback, first, second)
 		return false
 	end
 	return result
-end
-
--- Temporary test hook: type !testerror in chat as an admin.
--- Reports the captured traceback, then rethrows the same error so TTS also shows the player-facing error.
-function testAutomaticLuaError()
-	local rawError=nil
-	local ok, err=xpcall(function()
-		error("Intentional automatic Lua error reporting test", 0)
-	end, function(e)
-		rawError=tostring(e)
-		if debug and debug.traceback then return debug.traceback(rawError, 2) end
-		return rawError
-	end)
-	if ok==true then return end
-	automaticLuaErrorSignatures={}
-	reportAutomaticLuaError("TEST - automatic Lua error reporting", err, "Intentional test error triggered with !testerror")
-	error(rawError or "Intentional automatic Lua error reporting test", 0)
-end
-
-function testAutomaticLuaAsyncError()
-	automaticLuaErrorSignatures={}
-	safeWaitFrames("TEST async",function() error("Intentional asynchronous automatic Lua error reporting test",0) end,1)
 end
 
 automaticLuaZoneContext=function(zone, obj)

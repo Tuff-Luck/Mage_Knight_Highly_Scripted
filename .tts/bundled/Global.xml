@@ -905,7 +905,6 @@ Klicke auf die Einheit, die du ersetzen möchtest.</Text>
 				<Image image="Sliced Button/Title Border Tan" type="Sliced" width="480" height="30" rectAlignment="MiddleCenter"/>
 				<Text id="StartingAtAHigherLevelTitle" alignment="MiddleCenter" offsetXY="0 -1" class="Title18">{en}Starting at a Higher Level{it}Iniziare a un Livello Superiore{ru}Старт с высоким уровнем{zh-tw}從較高等級開始遊戲{zh-cn}从较高等级开始游戏{ko}높은 레벨로 시작{es}Empezar en Nivel Más Alto{fr}Commencer à un Niveau Supérieur{pt-br}Iniciar em um Nível mais Alto{de}Start auf höherem Level</Text>
 			</Row>
-			<!-- <Row preferredHeight="25"><Text id="StartingAtAHigherLevelTitle" alignment="UpperCenter" class="Title22">{en}Starting at a Higher Level{it}Iniziare a un Livello Superiore{ru}Старт с высоким уровнем{zh-cn}从更高的等级开始{ko}높은 레벨로 시작{es}Empezar en Nivel Más Alto{fr}Commencer à un Niveau Supérieur{pt-br}Iniciar em um Nível mais Alto{de}Start auf höherem Niveau</Text></Row> -->
 			<Row><Text id="StartingAtAHigherLevelRules1" class="Text14" alignment="MiddleLeft">{en}1) Select the desired Starting level in your Mage Knight's panel.
 2) Optionaly, adjust the Influence per Level value. Increasing makes things easier.
 3) Click the 'Create Card Pool' button to fill your hand with Cards you can choose from.
@@ -1275,6 +1274,10 @@ Einheiten</Text></Cell>
 			</Panel>
 </VerticalLayout></Panel>
 <Panel height="35" rectAlignment="UpperCenter" outlineSize="0 0" color="rgba(0,0,0,0)"><HorizontalLayout childForceExpandWidth="false" spacing="0"><Button id="DisplayResourceTrackerDetails" preferredWidth="193" onClick="resourceTracker"><Image id="DisplayResourceTrackerDetailsImage" image="Sliced Button/Button New Active" type="Sliced"/><Text class="Title20" alignment="MiddleCenter" id="resourceTrackerText">{en}Resource Tracker{it}Contatore Risorse{ru}Трекер Ресурсов{zh-tw}資源追蹤器{zh-cn}资源追踪器{ko}자원 추적표{es}Rastreador de Recursos{fr}Suivi des Ressources{pt-br}Rastreador de Recursos{de}Ressourcen-Tracker</Text></Button><Button id="DisplayCombatCalculatorHelp" preferredWidth="32" onClick="resourceTracker" class="ShortButton" tooltip="Combat calculator help"><Image image="Sliced Button/Button New Active" type="Sliced"/><Text class="Text24" alignment="MiddleCenter">?</Text></Button></HorizontalLayout></Panel>
+</Panel>
+<!-- A small alternate header for observers who hide the shared calculator. -->
+<Panel id="ResourceTrackerObserverHeader" active="false" class="Floating" rectAlignment="UpperLeft" offsetXY="135 -80" width="225" height="35" color="rgb(0.24,0.2,0.15)" outlineSize="1 -1">
+    <Button id="ResourceTrackerObserverRestore" onClick="resourceTracker"><Image image="Sliced Button/Button New Active" type="Sliced"/><Text id="ResourceTrackerObserverText" class="Title20" alignment="MiddleCenter">{en}Resource Tracker{it}Contatore Risorse{ru}Трекер Ресурсов{zh-tw}資源追蹤器{zh-cn}资源追踪器{ko}자원 추적표{es}Rastreador de Recursos{fr}Suivi des Ressources{pt-br}Rastreador de Recursos{de}Ressourcen-Tracker</Text></Button>
 </Panel>
 
 <!-- include UI/ResourceTracker.xml -->

@@ -382,9 +382,12 @@ function resourceTrackerExperimentStart(options)
     return stats
 end
 
--- Compact console entry point; add future implemented probe features here.
-function resourceTrackerExperimentStartAll()
-    return resourceTrackerExperimentStart({maxEnemyRows=1,showAllOnBlack=true,
+-- Compact opt-in entry point. Default is the single-machine Black test.
+-- Separate-client tests can pass {showAllOnBlack=false}; neither mode
+-- grants game-action authority or makes an experimental draft authoritative.
+function resourceTrackerExperimentStartAll(options)
+    local showAllOnBlack=type(options)~="table" or options.showAllOnBlack~=false
+    return resourceTrackerExperimentStart({maxEnemyRows=1,showAllOnBlack=showAllOnBlack,
         poweredRead=true,autoRead=true,choiceControls=true,sharedRead=true,
         linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true,skillLinkRead=true,combatRead=true})
 end

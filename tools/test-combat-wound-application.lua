@@ -1341,7 +1341,8 @@ end)()
     eq(prep.defenseOutcomeMatches({},{attacks[1]}),false,"Unexpected damage rejected")
     assert(recognition:find("phasePreview.defenseOutcome=trackerPrivate.damagePreparation.defenseOutcome(damageItems)",1,true),
         "Damage preview must capture the incoming outcome")
-    assert(recognition:find("defenseOutcome=phase.defenseOutcome",1,true),
+    assert(fileText("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/WoundConfirmation.lua")
+        :find("defenseOutcome=phase.defenseOutcome",1,true),
         "Damage confirmation must fingerprint the incoming outcome")
     print("Flexible Defense incoming outcome regressions passed")
 end)()

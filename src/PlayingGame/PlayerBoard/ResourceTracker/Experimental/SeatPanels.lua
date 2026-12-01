@@ -164,7 +164,7 @@ function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices,withCombat)
             -- from a broader UI rebuild/render problem. No custom image/font.
             tracker.children=tracker.children or {}
             tracker.children[#tracker.children+1]={tag="Text",attributes={id=M.id(seat,"Canary"),active="true",visibility=visibility,
-                text="Probe "..seat.." / "..color,color="White",fontSize="13",rectAlignment="LowerCenter",height="20",width="220",raycastTarget="false"}}
+                text=(withCombat and "Planning only - " or "Probe ")..seat.." / "..color,color="White",fontSize="13",rectAlignment="LowerCenter",height="20",width="220",raycastTarget="false"}}
             stats.nodes=stats.nodes+1
             if withChoices then
                 tracker.children[#tracker.children+1]={tag="Button",attributes={id=M.id(seat,"ProbeChoice"),
