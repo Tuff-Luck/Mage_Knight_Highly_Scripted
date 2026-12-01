@@ -8,8 +8,14 @@
     ],
     "Lua.diagnostics.ignoredFiles": "Disable",
     "Lua.workspace.ignoreDir": [
-        ".tts/bundled"
+        "/.tts/bundled/"
     ],
+    "files.exclude": {
+        "**/.tts/bundled": true
+    },
+    "files.associations": {
+        "**/.tts/bundled/**/*.lua": "plaintext"
+    },
     "search.exclude": {
         "**/.tts/bundled/**": true
     },
