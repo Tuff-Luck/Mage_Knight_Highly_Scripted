@@ -30,4 +30,42 @@ M.observe(a,state(false,true),"turn2")
 assert(not a.unitActive[guid])
 assert(#M.options(unitResourceDefinitions["c10664"])==2,"Self-wounding ability excluded")
 assert(#M.options(unitResourceDefinitions["84e5d3"])==2,"Paid abilities excluded")
-print("Independent Unit observation and numeric choices passed")
+local golem="84e5d3"
+local function golemState(ready)
+    local e=entry(golem,ready,true)
+    e.unit.guid=golem
+    e.unit.getPosition=function() return {0,1,0} end
+    return {units={e},bannersByUnit={}}
+end
+local c=context()
+M.observe(c,golemState(true),"turn1")
+M.observe(c,golemState(false),"turn1")
+local state=golemState(false)
+local red={guid="red",getPosition=function() return {0,2,0} end,color="Red"}
+local blue={guid="blue",getPosition=function() return {0,2,0} end,color="Blue"}
+local physical={readyForXZ=function() return true end,manaColor=function(o) return o.color end,
+    footprint=function() return {x=0,z=0,halfX=1,halfZ=1} end}
+local counts,owners=M.payments(state,{red},{red},physical)
+assert(counts[golem].Red==1 and owners.red==golem)
+local r=M.evaluate(c,state,unitResourceDefinitions,true,counts)
+assert(r[1].resources.blockFire==4)
+counts=M.payments(state,{red,blue},{blue},physical)
+r=M.evaluate(c,state,unitResourceDefinitions,true,counts)
+assert(r[1].resources.blockFire==4,"Preserve the previous paid effect")
+c.selections[golem]={effect="unit:4"}
+r=M.evaluate(c,state,unitResourceDefinitions,true,counts)
+assert(r[1].resources.blockIce==4)
+r=M.evaluate(c,state,unitResourceDefinitions,true,{})
+assert(r[1].resources.attack==2)
+local goldCounts={[golem]={Gold=1}}
+local fresh=context()
+M.observe(fresh,golemState(true),"turn1")
+M.observe(fresh,golemState(false),"turn1")
+local rr,choiceRows=M.evaluate(fresh,state,unitResourceDefinitions,true,goldCounts)
+assert(rr[1].resources==nil and #choiceRows[1].options==2,"Ambiguous Gold needs choice")
+fresh.selections[golem]={effect="unit:3"}
+rr=M.evaluate(fresh,state,unitResourceDefinitions,true,goldCounts)
+assert(rr[1].resources.blockFire==4)
+rr=M.evaluate(fresh,state,unitResourceDefinitions,false,goldCounts)
+assert(rr[1].resources.attack==2,"Night Gold cannot pay")
+print("Independent Unit observation, numeric choices and ordinary mana passed")
