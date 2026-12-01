@@ -92,7 +92,7 @@ function M.calculate(preview,draft,units,heroArmour,catalog)
         elseif focused.assassination then unitLabel="Assassination: Hero only" end
     else text=text.."\nNo unblocked attacks" end
     return {items=items,results=results,candidates=candidates,focused=focused and focused.key,
-        heroWounds=hero,unitWounds=unitWounds,discard=discard,paralyse=paralyse,text=text,unitLabel=unitLabel}
+        heroWounds=hero,unitWounds=unitWounds,discard=discard,paralyse=paralyse,partial=partial,text=text,unitLabel=unitLabel}
 end
 function M.click(preview,draft,action,button)
     if not preview then return false end
