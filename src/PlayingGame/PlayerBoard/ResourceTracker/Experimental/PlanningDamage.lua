@@ -72,8 +72,10 @@ function M.calculate(preview,draft,units,heroArmour,catalog)
     for _,unit in ipairs(candidates) do if unit.guid==draft.unit then selected=unit break end end
     selected=selected or candidates[1]
     draft.unit=selected and selected.guid or nil
+    local partial=preview.incomplete==true
+    for _,enemy in ipairs(preview.enemies or {}) do if enemy.incomplete then partial=true end end
     local text="Hero Armour "..heroArmour.." | Wounds "..hero.." | Unit Wounds "..unitWounds
-        .."\nDiscard "..discard..(paralyse and " | Paralyse" or "")
+        .."\nDiscard "..discard..(paralyse and " | Paralyse" or "")..(partial and " | Partial" or "")
     local unitLabel="No eligible Unit"
     if focused then
         local r=results[focused.key]
