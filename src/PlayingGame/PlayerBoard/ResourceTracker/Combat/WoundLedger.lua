@@ -18,6 +18,16 @@ function M.peek(state,seat)
     if type(ledger)=="table" and ledger.seat==seat then return ledger end
     return nil
 end
+-- The confirmed transaction owns an exact ledger, not just a seat number.
+-- For now this deliberately authorizes only the active seat. A future co-op
+-- authorization policy can replace that gate without reselecting the ledger.
+function M.matchesActiveTransaction(state,order,transaction)
+    if type(transaction)~="table" or not state or not valid(transaction.seat)
+        or type(transaction.ledger)~="table" then return false end
+    return transaction.turn==state.turnNumber
+        and M.activeSeat(state,order)==transaction.seat
+        and M.peek(state,transaction.seat)==transaction.ledger
+end
 local function new(seat)
     return {seat=seat,applied={},cards={},preview={},hasPreview=false,
         playDiscardApplied={},handDiscardApplied=false}

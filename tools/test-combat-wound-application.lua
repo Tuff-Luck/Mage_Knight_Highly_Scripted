@@ -80,7 +80,15 @@ eq(#allocations,2,"two distinct attacks")
 eq(h,3,"three Wounds to hand")
 eq(d,2,"two Poison Wounds to discard")
 eq(changed,false,"no discrepancy yet")
-resourceCardsApplyCombatWounds({color="Red"})
+local transaction={seat=1,turn=1,color="Red",ledger=ledger}
+eq(resourceCardsApplyCombatWounds({color="Blue"},nil,transaction),false,
+    "Wrong confirmation color cannot transfer wounds")
+eq(resourceCardsApplyCombatWounds({color="Red"},nil,{seat=1,turn=2,color="Red",ledger=ledger}),false,
+    "Stale turn cannot transfer wounds")
+eq(resourceCardsApplyCombatWounds({color="Red"},nil,{seat=1,turn=1,color="Red",ledger=other}),false,
+    "Mismatched ledger cannot transfer wounds")
+eq(#dealt,0,"Rejected transactions do not move cards")
+resourceCardsApplyCombatWounds({color="Red"},nil,transaction)
 eq(#dealt,5,"five physical cards delivered")
 eq(#(function() local t={} for guid in pairs(ledger.cards) do t[#t+1]=guid end return t end)(),
     3,"only hand cards are eligible post-Damage sources")

@@ -2728,12 +2728,8 @@ combatConfig.woundConfirmChoice=function(player,id)
     if id~="CombatDamageConfirmApply"
         or combatConfig.woundApplying or combatConfig.woundTransactionPending then return end
     local function stillCurrent()
-        local current=turnOrder~=nil and gStates~=nil
-            and turnOrder[gStates.turnNumber] or nil
-        return resourceCardsPanelOpen() and current~=nil
-            and current.seatPos==confirmation.seat
-            and gStates.turnNumber==confirmation.turn
-            and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,confirmation.seat)==confirmation.ledger
+        return resourceCardsPanelOpen() and resourceCardsPlayerCanEdit(color)
+            and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").matchesActiveTransaction(gStates,turnOrder,confirmation)
             and (confirmation.trapGUID==nil or zigguratPyramidTrapReady()==confirmation.trapGUID)
             and combatConfig.woundCommitSignature(confirmation.ledger)==confirmation.signature
     end
@@ -2830,7 +2826,7 @@ combatConfig.woundConfirmChoice=function(player,id)
                         safeBroadcastToColor("Defense locked: "..reason,color,warningColor)
                     end
                 end
-            end)
+            end,confirmation)
         if not ok or startedOrError~=true then
             -- A synchronous exception can bypass the normal finish callback.
             -- Release the busy flag while retaining the idempotent ledger.
@@ -2861,13 +2857,24 @@ function resourceCardsConfirmCombatWounds(player,id)
     combatConfig.woundConfirmChoice(player,id)
 end
 
-function resourceCardsApplyCombatWounds(player,onComplete)
+function resourceCardsApplyCombatWounds(player,onComplete,transaction)
     if not resourceCardsPanelOpen() or not resourceCardsPlayerCanEdit(player and player.color or nil)
         or combatConfig.scanAwaitingRescan or combatConfig.woundApplying then return false end
-    local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    local ledger=current~=nil and combatConfig.woundLedger(current.seatPos) or nil
+    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+    local seat,ledger
+    if transaction~=nil then
+        -- Use the exact ledger confirmed before the rewind checkpoint.
+        -- Do not silently select/create a different active player's ledger.
+        if player==nil or transaction.color~=player.color
+            or not storage.matchesActiveTransaction(gStates,turnOrder,transaction) then return false end
+        seat,ledger=transaction.seat,transaction.ledger
+    else
+        -- Compatibility for the original direct active-player entry point.
+        seat=storage.activeSeat(gStates,turnOrder)
+        ledger=seat~=nil and combatConfig.woundLedger(seat) or nil
+    end
+    if seat==nil or ledger==nil then return false end
     local allocations,hand,discard,changed,effects=combatConfig.woundPending(ledger)
-    if current==nil or ledger==nil then return false end
     if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return false end
     if hand+discard==0 and not effects.handDiscard
         and effects.destroyCount+effects.stagedDiscardCount==0
@@ -2887,7 +2894,6 @@ function resourceCardsApplyCombatWounds(player,onComplete)
     end
     ledger.warned=nil
     combatConfig.woundApplying=true
-    local seat=current.seatPos
     local function record(key)
         local applied=ledger.applied[key]
         if applied==nil then
