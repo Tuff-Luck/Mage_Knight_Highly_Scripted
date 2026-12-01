@@ -17,9 +17,11 @@ local function amounts(effect)
     end
     return found,out
 end
-function M.allowed(rule)
+function M.allowed(rule,allowUnits)
     if type(rule)~="table" then return false end
-    for key in pairs(rule) do if not allowed[key] then return false end end
+    for key in pairs(rule) do
+        if not allowed[key] and not (allowUnits and key=="unitCondition") then return false end
+    end
     -- Exclude entire choices with unresolved non-resource effects.
     for _,effect in ipairs(rule.choices or {}) do
         if not amounts(effect) then return false end
@@ -46,7 +48,7 @@ function M.inventory(objects,playMembers,isCrystal,colorOf)
     end
     return counts
 end
-function M.new(choices,day,inventory)
+function M.new(choices,day,inventory,unitState)
     local engine=factory({
         skillChoicesForCurrentTurn=function(rule) return rule.choices end,
         chosenEffect=choices.choose,
@@ -54,8 +56,8 @@ function M.new(choices,day,inventory)
         effectHasTrackedResource=function(effect) return amounts(effect) end
     })
     return function(obj,rule)
-        if not M.allowed(rule) then return false,{},nil end
-        local record=engine(obj,nil,nil,inventory)
+        if not M.allowed(rule,unitState~=nil) then return false,{},nil end
+        local record=engine(obj,nil,unitState,inventory)
         local accepted,resources=amounts(record.resources)
         -- A known empty flipped side is a valid zero-resource result.
         if type(record.resources)=="table" and next(record.resources)==nil then accepted=true end
