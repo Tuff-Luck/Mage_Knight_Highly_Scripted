@@ -145,14 +145,17 @@ function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices,withCombat)
                             text="Target",onClick="resourceTrackerExperimentClick",
                             tooltip="Left: cycle destination / Right: next resource"}},
                         {tag="Button",attributes={id=M.id(seat,"ProbeEnemy"),visibility=visibility,active="false",
-                            rectAlignment="LowerCenter",offsetXY="-86 29",width="168",height="22",fontSize="12",
+                            rectAlignment="LowerCenter",offsetXY="-114 29",width="110",height="22",fontSize="12",
                             text="Next enemy",onClick="resourceTrackerExperimentClick",
                             tooltip="Left: next enemy / Right: previous enemy"}},
                         {tag="Button",attributes={id=M.id(seat,"ProbeGroup"),visibility=visibility,active="false",
-                            rectAlignment="LowerCenter",offsetXY="86 29",width="168",height="22",fontSize="12",
+                            rectAlignment="LowerCenter",offsetXY="0 29",width="110",height="22",fontSize="12",
                             text="+ Group",onClick="resourceTrackerExperimentClick",
-                            tooltip="Left: toggle focused enemy in group / Right: clear group"}}}}
-                stats.nodes=stats.nodes+5
+                            tooltip="Left: toggle focused enemy in group / Right: clear group"}},
+                        {tag="Button",attributes={id=M.id(seat,"ProbeDamage"),visibility=visibility,active="false",
+                            rectAlignment="LowerCenter",offsetXY="114 29",width="110",height="22",fontSize="12",
+                            text="Damage",onClick="resourceTrackerExperimentClick"}}}}
+                stats.nodes=stats.nodes+6
             else enemies=clone(combat,seat,visibility,ids,stats,maxRows,offset) end
             revealPath(tracker,{[M.id(seat,"DisplayResourceTrackerDetails")]=true,[M.id(seat,"resourceTrackerText")]=true,
                 [M.id(seat,"MovemAmountPlainAdjust")]=true,[M.id(seat,"MovemAmountPlainText")]=true})
@@ -196,8 +199,10 @@ function M.click(contexts,color,button,id)
         and (button=="-1" or button=="-2") then
         return context,"choice"
     elseif context.expanded and context.combatRead and (button=="-1" or button=="-2") then
-        if control=="ProbeTarget" then return context,"target" end
-        if control=="ProbeEnemy" then return context,"enemy" end
+        if control=="ProbeDamage" then return context,"damageMode" end
+        local mode=context.combatPreview and context.combatPreview.damageMode
+        if control=="ProbeTarget" then return context,mode and "damageUnit" or "target" end
+        if control=="ProbeEnemy" then return context,mode and "damageAttack" or "enemy" end
         if control=="ProbeGroup" then return context,"group" end
         return nil
     else return nil end
@@ -213,17 +218,25 @@ function M.render(ui,context)
     if context.combatRead then
         local preview=context.combatPreview
         local multi=preview and preview.multi==true
-        set("ProbeCombatText","text",preview and preview.text or "")
-        set("ProbeCombatText","height",multi and "73" or "120")
-        set("ProbeCombatText","rectAlignment",multi and "UpperCenter" or "MiddleCenter")
-        set("ProbeTarget","active",multi and "true" or "false")
-        set("ProbeTarget","interactable",multi and #preview.rows>0 and "true" or "false")
-        set("ProbeTarget","text",multi and preview.targetLabel or "")
-        set("ProbeEnemy","active",multi and "true" or "false")
-        set("ProbeEnemy","text",multi and preview.enemyLabel or "")
-        set("ProbeGroup","active",multi and "true" or "false")
+        local damage=preview and preview.damagePreview
+        local mode=damage and preview.damageMode
+        local targetActive=mode or multi
+        local controls=damage~=nil or multi
+        set("ProbeCombatText","text",mode and damage.text or preview and preview.text or "")
+        set("ProbeCombatText","height",controls and "73" or "120")
+        set("ProbeCombatText","rectAlignment",controls and "UpperCenter" or "MiddleCenter")
+        set("ProbeTarget","active",targetActive and "true" or "false")
+        set("ProbeTarget","interactable",((mode and #damage.candidates>0) or (not mode and multi and #preview.rows>0)) and "true" or "false")
+        set("ProbeTarget","text",mode and damage.unitLabel or multi and preview.targetLabel or "")
+        set("ProbeTarget","tooltip",mode and "Left: add/remove Unit / Right: next Unit" or "Left: cycle destination / Right: next resource")
+        set("ProbeEnemy","active",targetActive and "true" or "false")
+        set("ProbeEnemy","text",mode and "Next attack" or multi and preview.enemyLabel or "")
+        set("ProbeEnemy","tooltip",mode and "Left: next attack / Right: previous attack" or "Left: next enemy / Right: previous enemy")
+        set("ProbeGroup","active",multi and not mode and "true" or "false")
+        set("ProbeDamage","active",damage and "true" or "false")
+        set("ProbeDamage","text",mode and "Combat" or "Damage")
         set("ProbeGroup","text",multi and preview.groupLabel or "")
-        set("ProbeCombatText","fontSize",multi and preview.group and "12" or "14")
+        set("ProbeCombatText","fontSize",(mode or multi and preview.group) and "12" or "14")
     end
     set("Canary","active",context.expanded and "true" or "false")
     if context.basicRead then
