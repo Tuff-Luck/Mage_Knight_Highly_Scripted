@@ -145,10 +145,14 @@ function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices,withCombat)
                             text="Target",onClick="resourceTrackerExperimentClick",
                             tooltip="Left: cycle destination / Right: next resource"}},
                         {tag="Button",attributes={id=M.id(seat,"ProbeEnemy"),visibility=visibility,active="false",
-                            rectAlignment="LowerCenter",offsetXY="0 29",width="340",height="22",fontSize="12",
+                            rectAlignment="LowerCenter",offsetXY="-86 29",width="168",height="22",fontSize="12",
                             text="Next enemy",onClick="resourceTrackerExperimentClick",
-                            tooltip="Left: next enemy / Right: previous enemy"}}}}
-                stats.nodes=stats.nodes+4
+                            tooltip="Left: next enemy / Right: previous enemy"}},
+                        {tag="Button",attributes={id=M.id(seat,"ProbeGroup"),visibility=visibility,active="false",
+                            rectAlignment="LowerCenter",offsetXY="86 29",width="168",height="22",fontSize="12",
+                            text="+ Group",onClick="resourceTrackerExperimentClick",
+                            tooltip="Left: toggle focused enemy in group / Right: clear group"}}}}
+                stats.nodes=stats.nodes+5
             else enemies=clone(combat,seat,visibility,ids,stats,maxRows,offset) end
             revealPath(tracker,{[M.id(seat,"DisplayResourceTrackerDetails")]=true,[M.id(seat,"resourceTrackerText")]=true,
                 [M.id(seat,"MovemAmountPlainAdjust")]=true,[M.id(seat,"MovemAmountPlainText")]=true})
@@ -194,6 +198,7 @@ function M.click(contexts,color,button,id)
     elseif context.expanded and context.combatRead and (button=="-1" or button=="-2") then
         if control=="ProbeTarget" then return context,"target" end
         if control=="ProbeEnemy" then return context,"enemy" end
+        if control=="ProbeGroup" then return context,"group" end
         return nil
     else return nil end
     return context
@@ -216,6 +221,9 @@ function M.render(ui,context)
         set("ProbeTarget","text",multi and preview.targetLabel or "")
         set("ProbeEnemy","active",multi and "true" or "false")
         set("ProbeEnemy","text",multi and preview.enemyLabel or "")
+        set("ProbeGroup","active",multi and "true" or "false")
+        set("ProbeGroup","text",multi and preview.groupLabel or "")
+        set("ProbeCombatText","fontSize",multi and preview.group and "12" or "14")
     end
     set("Canary","active",context.expanded and "true" or "false")
     if context.basicRead then
