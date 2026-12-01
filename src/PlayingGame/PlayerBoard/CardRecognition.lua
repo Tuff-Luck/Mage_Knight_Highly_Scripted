@@ -617,6 +617,7 @@ combatConfig.conversionFor=function(seat,kind,preview)
 end
 
 local function combatAssignmentSources(seat)
+    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,seat)
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
     local transform=scan~=nil and scan.attackTransforms or nil
     local sources={}
@@ -670,9 +671,7 @@ local function combatAssignmentSources(seat)
                         phaseAttackBoosts=combatConfig.resourceOperations.effectivePhaseAttackBoosts(record,transform),
                         possessExclude=record.possessEnemyGUID,
                         dueling=guid=="7d1c32",
-                        damagePhaseWound=gStates~=nil and gStates.combatWoundApplication~=nil
-                            and gStates.combatWoundApplication.cards~=nil
-                            and gStates.combatWoundApplication.cards[physicalGUID]==true}
+                        damagePhaseWound=ledger~=nil and ledger.cards~=nil and ledger.cards[physicalGUID]==true}
                     parts[slot]=source
                     sources[#sources+1]=source
                 end
@@ -942,7 +941,6 @@ local function combatAssignmentSources(seat)
     -- Paralyzed Units disappear physically in the Damage phase. Keep only
     -- their ALREADY resolved Ranged/Siege and Block/Move contributions until
     -- turn end. Their Attack-phase ability cannot be used after destruction.
-    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
     if ledger~=nil and ledger.seat==seat then
         local active={}
         for _,source in ipairs(sources) do active[source.key]=true end
@@ -1019,7 +1017,7 @@ end
 -- to hand, or re-enter the play area. Keep the snapshot in gStates so it
 -- survives ordinary TTS save/reload and is reverted by the pre-commit rewind.
 local function combatPhaseLock(seat)
-    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
+    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,seat)
     local lock=ledger~=nil and ledger.phaseLock or nil
     if ledger~=nil and lock~=nil and gStates~=nil
         and ledger.seat==seat and lock.turn==gStates.turnNumber then
@@ -2138,18 +2136,8 @@ end
 -- Physical Wounds can leave the Hero's hand after being used. Persist their
 -- source and every confirmed consequence per printed attack, not hand contents.
 combatConfig.woundLedger=function(seat)
-    if gStates==nil or seat==nil then return nil end
-    local ledger=gStates.combatWoundApplication
-    if type(ledger)~="table" or ledger.seat~=seat then
-        ledger={seat=seat,applied={},cards={},preview={},hasPreview=false,playDiscardApplied={},handDiscardApplied=false}
-        gStates.combatWoundApplication=ledger
-    end
-    ledger.applied=ledger.applied or {}
-    ledger.cards=ledger.cards or {}
-    ledger.preview=ledger.preview or {}
-    ledger.playDiscardApplied=ledger.playDiscardApplied or {}
-    if ledger.handDiscardApplied==nil then ledger.handDiscardApplied=false end
-    return ledger
+    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+    return storage.ensure(gStates,seat,storage.activeSeat(gStates,turnOrder))
 end
 
 -- Extra Wounds from "take a Wound" card effects count toward Knockout.
@@ -2466,7 +2454,7 @@ function resourceCardsTrapCommitReady()
     local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
     if site==nil or site.phase~="trap" or site.deploying then return nil end
     local guid=zigguratPyramidTrapReady()
-    local ledger=gStates.combatWoundApplication
+    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,site.seat)
     local preview=ledger~=nil and (ledger.phaseLock or combatConfig.phasePreview) or nil
     if guid==nil or ledger==nil or ledger.seat~=site.seat or not ledger.hasPreview
         or preview==nil or preview.seat~=site.seat or preview.turn~=site.turn
@@ -2745,7 +2733,7 @@ combatConfig.woundConfirmChoice=function(player,id)
         return resourceCardsPanelOpen() and current~=nil
             and current.seatPos==confirmation.seat
             and gStates.turnNumber==confirmation.turn
-            and gStates.combatWoundApplication==confirmation.ledger
+            and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,confirmation.seat)==confirmation.ledger
             and (confirmation.trapGUID==nil or zigguratPyramidTrapReady()==confirmation.trapGUID)
             and combatConfig.woundCommitSignature(confirmation.ledger)==confirmation.signature
     end
@@ -3119,7 +3107,7 @@ function combatWoundsEndTurnReminder(color)
         return true
     end
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    local ledger=current~=nil and gStates.combatWoundApplication or nil
+    local ledger=current~=nil and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,current.seatPos) or nil
     if current==nil or ledger==nil or ledger.seat~=current.seatPos then return false end
     if combatConfig.woundApplying then
         safeBroadcastToColor("Combat consequences are still being applied. Finish before ending combat.",
@@ -3560,12 +3548,11 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         trackerPrivate.damagePreparation.restoreMitigations(damageResults,mitigation,elementMitigation)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.frozen") end
     else
+        local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,damageSeat)
         damageResults=combatDamageResolve(damageItems,damageUnits,
             combatHeroArmour(nativeCommandCount),attackAssignmentsDamageTargetsOf,
             mitigation,elementMitigation,seatScan~=nil and seatScan.heroFirstWoundIgnored,
-            gStates~=nil and gStates.combatWoundApplication~=nil
-                and gStates.combatWoundApplication.seat==damageSeat
-                and gStates.combatWoundApplication.applied or nil)
+            ledger~=nil and ledger.applied or nil)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.resolved") end
         if combatConfig.phasePreview~=nil then
             combatConfig.phasePreview.damageResults=combatFrozenCopy(damageResults)
@@ -3904,7 +3891,9 @@ end
 -- advancing the actual turn. Other multi-encounter callers can use this.
 function resourceCardsResetEncounter(seat)
     resourceCardScanBySeat[seat]=nil
-    gStates.combatWoundApplication=nil
+    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+    storage.clearSeat(gStates,seat)
+    if seat~=storage.activeSeat(gStates,turnOrder) then return end
     gStates.battleHardenedAttackKey=nil
     gStates.elementalResistanceAttackKey=nil
     gStates.forkedLightningPhase=nil
@@ -3980,7 +3969,7 @@ combatConfig.simpleScanKey=function(seat,entries,sources,scan,otherWounds,units,
     local damage=attackAssignmentsDamageSnapshot()
     if next(damage.targets or {})~=nil then return nil end
     local player=turnOrder[gStates.turnNumber]
-    local ledger=gStates.combatWoundApplication or {}
+    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,seat) or {}
     return combatConfig.decisionFingerprint({
         seat=seat,turn=gStates.turnNumber,round=gStates.currentRound,day=gStates.dayRound,
         level=player.level,hand=player.baseHand,location=player.avatarLocation,
