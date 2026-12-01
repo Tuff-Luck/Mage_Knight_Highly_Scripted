@@ -79,6 +79,9 @@ function M.scan(objects,catalog,rules,physical,planning)
         result.manaEvaluated=true
         result.powered,result.manaAssigned,result.manaDeferred,result.spellCast=planning.powered(objects,catalog,rules,physical,planning.day,ruleAllowed,planning.sharedEffects~=nil)
     end
+    if planning and planning.resolveLinks and not result.manaDeferred then
+        result.linkState=planning.resolveLinks(objects,catalog,rules,physical,result.powered,ruleAllowed)
+    end
     for _,obj in ipairs(objects or {}) do
         if obj.guid~=nil and not seen[obj.guid] then
             seen[obj.guid]=true
@@ -102,7 +105,10 @@ function M.scan(objects,catalog,rules,physical,planning)
                     -- Explicit false/table defaults avoid using an unset local
                     -- as the success sentinel in the TTS interpreter.
                     local accepted,amount=false,{}
-                    if posture=="sideways" then
+                    if result.linkState and result.linkState.discarded[obj.guid]~=nil then
+                        observation.consumedBy=result.linkState.discarded[obj.guid]
+                        accepted=true
+                    elseif posture=="sideways" then
                         -- The ordinary tracker defaults to a resource based on
                         -- context; the probe intentionally uses Move 1 only.
                         if data.resourceTracked~=false then
@@ -119,12 +125,16 @@ function M.scan(objects,catalog,rules,physical,planning)
                             if type(rule.normalChoices)=="table" then effect=rule.normalChoices[1] end
                             if planning~=nil then
                                 observation.powered=result.powered[obj.guid]==true
+                                if result.linkState then
+                                    observation.linkedBy=result.linkState.boostSource[obj.guid]
+                                    if observation.linkedBy then observation.powered=true end
+                                end
                                 effect=planning.choices.effect(obj.guid,rule,observation.powered,false)
                                 collectChoices(result,planning,observation,data,rule,false)
                             end
                             if planning and planning.sharedEffects then
                                 local cast=result.spellCast and result.spellCast[obj.guid]==true
-                                accepted,amount,observation.partial=planning.sharedEffects(obj,rule,observation.powered,cast)
+                                accepted,amount,observation.partial=planning.sharedEffects(obj,rule,observation.powered,cast,result.linkState)
                                 if data.cardType=="Spell" and not cast then observation.uncast=true end
                             else accepted,amount=printedAmounts(effect) end
                         end
