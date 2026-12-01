@@ -57,7 +57,7 @@ end
 function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatEnemyData,combatConfig,combatAssignmentSources,combatAssignmentState,selectedResourceByGUID)
     -- Committed pre-Damage Unit resources are historical. Keep the enemy
     -- originally attacked, but never let a destroyed Unit retarget them.
-    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
+    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,combatAssignmentActiveSeat())
     for _,sources in pairs(ledger~=nil and ledger.retiredUnitSources or {}) do
         for _,source in ipairs(sources) do
             if source.key==sourceKey then
