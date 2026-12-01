@@ -147,6 +147,19 @@ assert(geometry()[4]==damage[4],"Headless damage geometry reused")
 geomEnv.damageTargets={}
 registry.a=nil
 assert(#geometry()==0,"Removed assignments produce no stale lines")
+geomEnv.attackAssignmentsKindFor=function(resource) return resource=="block" and "attack" or "other" end
+geomEnv.resourceTrackerExperimentVisualSpecs={
+    [1]={{sourceGUID="card",targetGUID="enemy",resource="block"}},
+    [2]={{sourceGUID="other",targetGUID="enemy",resource="attack"}}}
+local probe=geometry()
+assert(#probe==6,"Both seats publish through the shared renderer")
+registry.a={sourceGUID="card",targetGUID="enemy",kind="attack"}
+assert(#geometry()==6,"Identical live and draft arrows are deduplicated")
+registry.a=nil
+geomEnv.resourceTrackerExperimentVisualSpecs[1]=nil
+assert(#geometry()==3,"Clearing one probe seat preserves the other")
+geomEnv.resourceTrackerExperimentVisualSpecs=nil
+assert(#geometry()==0,"Stopping probe clears its geometry")
 -- Verify recovery after another vector owner removes, duplicates or recolours an arrow.
 local helperStart=assert(code:find("local function assignmentLinesIntact(",1,true))
 local helperEnd=assert(code:find("function attackAssignmentsRefreshReadyUI()",helperStart,true))
