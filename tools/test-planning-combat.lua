@@ -52,4 +52,25 @@ M.calculate(enemies,records,draft)
 assert(draft.assignments["a#attack"]==nil)
 M.calculate({enemies[1]},records,draft)
 assert(next(draft.assignments)==nil)
-print("Independent single and multiple enemy combat preview passed")
+local groupDraft={assignments={},group={a=true,b=true}}
+local grouped={observed={{guid="siege",resources={siege=6}},{guid="attack",resources={attack=6}},
+    {guid="block",resources={block=4}}},unsupported=0}
+local group=M.calculate(enemies,grouped,groupDraft)
+assert(group.group.armour==6 and group.group.rangeArmour==6)
+groupDraft.assignments["siege#siege"]="group:a,b#range"
+group=M.calculate(enemies,grouped,groupDraft)
+assert(group.group.rangeDefeat and group.damage==0 and group.enemies[1].rangeDefeat and group.enemies[2].rangeDefeat)
+groupDraft.assignments["attack#attack"]="group:a,b#attack"
+group=M.calculate(enemies,grouped,groupDraft)
+assert(group.group.attackConflict and not group.group.attackDefeat)
+groupDraft.assignments["siege#siege"]=nil
+groupDraft.assignments["block#block"]="a#block"
+group=M.calculate(enemies,grouped,groupDraft)
+assert(group.group.attackDefeat and group.damage==4 and group.enemies[2].attackSufficient)
+local resisted={{guid="a",data=plain,settled=true,perks={pResist=true}},{guid="b",data=second,settled=true}}
+group=M.calculate(resisted,grouped,groupDraft)
+assert(group.group.attack==3 and not group.group.attackDefeat)
+assert(M.click(group,groupDraft,"group","-2")=="changed")
+group=M.calculate(enemies,grouped,groupDraft)
+assert(group.group==nil and groupDraft.assignments["attack#attack"]==nil)
+print("Independent combat and group targeting passed")
