@@ -77,7 +77,7 @@ function M.scan(objects,catalog,rules,physical,planning)
     if planning and planning.ruleAllowed then ruleAllowed=planning.ruleAllowed end
     if planning~=nil then
         result.manaEvaluated=true
-        result.powered,result.manaAssigned,result.manaDeferred,result.spellCast=planning.powered(objects,catalog,rules,physical,planning.day,ruleAllowed,planning.sharedEffects~=nil)
+        result.powered,result.manaAssigned,result.manaDeferred,result.spellCast=planning.powered(objects,catalog,rules,physical,planning.day,ruleAllowed,planning.sharedEffects~=nil,planning.passiveSkill)
     end
     if planning and planning.resolveLinks and not result.manaDeferred then
         result.linkState=planning.resolveLinks(objects,catalog,rules,physical,result.powered,ruleAllowed)
@@ -88,10 +88,32 @@ function M.scan(objects,catalog,rules,physical,planning)
             ordered[#ordered+1]=obj
         end
     end
+    local function accumulate(amount)
+        for key in pairs(keys) do
+            local value=amount[key]
+            if type(value)=="number" then
+                local previous=result.totals[key]
+                if type(previous)=="number" then result.totals[key]=previous+value
+                else result.totals[key]=value end
+            end
+        end
+    end
     -- Stable order for the deliberately simple first-option preview.
     table.sort(ordered,function(a,b) return a.guid<b.guid end)
     for _,obj in ipairs(ordered) do
-        if obj.type=="Card" then
+        if planning and planning.passiveSkill and planning.passiveSkill(obj) then
+            local observation={guid=obj.guid,rule="skill",posture=obj.is_face_down==true and "flipped" or "face up"}
+            result.observed[#result.observed+1]=observation
+            if physical.readyForXZ(obj) then
+                local accepted,amount,row=planning.skillEffect(obj,planning.skillRules[obj.guid])
+                if accepted then
+                    result.recognized=result.recognized+1
+                    observation.resources=amount
+                    accumulate(amount)
+                    if row and planning.choiceControls then result.choiceRows[#result.choiceRows+1]=row end
+                else result.unsupported=result.unsupported+1 observation.skipped=true end
+            else result.unsettled=true observation.posture="moving" end
+        elseif obj.type=="Card" then
             local data=catalog[obj.guid]
             local observation={guid=tostring(obj.guid),rule=data~=nil and tostring(data.resourceKey) or "unknown"}
             result.observed[#result.observed+1]=observation
@@ -147,17 +169,7 @@ function M.scan(objects,catalog,rules,physical,planning)
                         -- Check both operands at the point of use. Avoid
                         -- compact and/or arithmetic or rawset with a missing
                         -- value; TTS previously raised userdata arithmetic.
-                        for key in pairs(keys) do
-                            local value=amount[key]
-                            if type(value)=="number" then
-                                local previous=result.totals[key]
-                                if type(previous)=="number" then
-                                    result.totals[key]=previous+value
-                                else
-                                    result.totals[key]=value
-                                end
-                            end
-                        end
+                        accumulate(amount)
                     elseif posture~="discard" then result.unsupported=result.unsupported+1 observation.skipped=true end
                 else result.unsupported=result.unsupported+1 observation.skipped=true end
             else observation.posture="face down" end
