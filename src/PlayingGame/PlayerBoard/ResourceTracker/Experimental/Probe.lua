@@ -7,6 +7,7 @@ local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Plann
 local shared=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SharedEffects")
 local links=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningLinks")
 local skills=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills")
+local units=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningUnits")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
@@ -24,6 +25,36 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
         local objects=zone.getObjects()
+        local unitState=nil
+        local unitManaDeferred=false
+        if context.unitRead then
+            unitState=unitLayoutResourceState(context.seat)
+            -- No activation survives an observed turn/round change. This
+            -- probe is not yet a replacement for the saved Unit history.
+            local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.roundNumber)..":"..tostring(gStates.dayRound)
+            units.observe(context,unitState,epoch)
+            local filtered={}
+            local unitGUIDs,areas={},{}
+            for _,entry in ipairs(unitState and unitState.units or {}) do
+                unitGUIDs[entry.guid]=true
+                areas[#areas+1]=physical.footprint(entry.unit)
+            end
+            -- A Unit-area card is never an ordinary Action. Mana directly
+            -- over a Unit is reserved out of this unpaid-ability slice.
+            for _,obj in ipairs(objects) do
+                local onUnit=false
+                if physical.manaColor(obj)~=nil then
+                    local pos=obj.getPosition()
+                    for _,area in ipairs(areas) do
+                        if math.abs((pos.x or pos[1])-area.x)<=area.halfX
+                            and math.abs((pos.z or pos[3])-area.z)<=area.halfZ then onUnit=true break end
+                    end
+                end
+                if onUnit then unitManaDeferred=true
+                elseif not unitGUIDs[obj.guid] then filtered[#filtered+1]=obj end
+            end
+            objects=filtered
+        end
         context.members={}
         for _,obj in ipairs(objects) do if obj.guid~=nil then context.members[obj.guid]=true end end
         context.inventoryRead=false
@@ -46,7 +77,7 @@ local function readBasic(context)
                     local rules=skillResourceDefinitions or {}
                     planning.skillRules=rules
                     planning.passiveSkill=function(obj)
-                        return physical.resourceObjectKind(obj)=="skill" and skills.allowed(rules[obj.guid])
+                        return physical.resourceObjectKind(obj)=="skill" and skills.allowed(rules[obj.guid],unitState~=nil)
                     end
                     for _,obj in ipairs(objects) do
                         if planning.passiveSkill(obj) and rules[obj.guid].inventoryDistinctColors~=nil then
@@ -61,7 +92,7 @@ local function readBasic(context)
                             inventory=skills.inventory(crystalZone.getObjects(),context.members,isManaTokenFigurine,manaTokenColor)
                         end
                     end
-                    planning.skillEffect=skills.new(planning.choices,day,inventory)
+                    planning.skillEffect=skills.new(planning.choices,day,inventory,unitState)
                 end
             end
         end
@@ -74,8 +105,12 @@ local function readBasic(context)
                 return kind=="skill" or kind=="factionReward" or kind=="unit" or kind=="puppet"
             end
         },planning)
+        if context.unitRead and unitState~=nil then
+            local records,rows=units.evaluate(context,unitState,unitResourceDefinitions or {},planning.day)
+            units.append(result,records,rows,context.choiceControls)
+        end
         context.move=reading.familyTotal(result,"move")
-        context.readingText=reading.summary(result)
+        context.readingText=reading.summary(result)..(unitManaDeferred and " / unit mana deferred" or "")
         choices.setRows(context,result.choiceRows)
         context.choiceLabel=choices.label(context)
         -- The TTS console abbreviates deeply nested report tables. Flatten
@@ -94,7 +129,7 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
             recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
             cards=table.concat(details,"; "),unsettled=result.unsettled,
-            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned}
+            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred}
         local cards={}
         for _,obj in ipairs(objects) do
             if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
@@ -130,16 +165,27 @@ local eventDeps={
     ready=physical.readyForXZ,
     wait=function(callback,frames) safeWaitFrames("MultiplayerCalculatorProbe",callback,frames) end,
     refresh=refreshBasic,
+    unitRelevant=function(context,obj)
+        return context.unitRead==true and (unitLayoutIsUnit(obj) or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj)
+            or physical.manaColor(obj)~=nil)
+    end,
     inventoryRelevant=function(context,obj)
         return context.inventoryRead==true and isManaTokenFigurine(obj)
     end,
     relevant=function(obj)
         return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil
+            or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj)
     end,
     inside=function(context,obj)
         local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
         local zone=guid~=nil and getObjectFromGUID(guid) or nil
         if zone~=nil and physical.zoneFootprintContainsXZ(obj,zone) then return true end
+        if context.unitRead and (unitLayoutIsUnit(obj) or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj)
+            or physical.manaColor(obj)~=nil) then
+            local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
+            local unitZone=unitGUID and getObjectFromGUID(unitGUID)
+            if unitZone~=nil and physical.zoneFootprintContainsXZ(obj,unitZone) then return true end
+        end
         if context.inventoryRead and isManaTokenFigurine(obj) then
             local crystalGUID=playerCrystalAreas and playerCrystalAreas[context.seat]
             local crystalZone=crystalGUID and getObjectFromGUID(crystalGUID)
@@ -188,6 +234,8 @@ function resourceTrackerExperimentStart(options)
         context.sharedRead=context.poweredRead and options.sharedRead==true
         context.linkedRead=context.sharedRead and options.linkedRead==true
         context.skillRead=context.sharedRead and options.skillRead==true
+        context.unitRead=context.sharedRead and options.unitRead==true
+        units.reset(context)
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
         context.selections={}
@@ -247,6 +295,14 @@ function resourceTrackerExperimentClick(player,button,id)
     if context~=nil then
         if action=="choice" then
             local function valid(row)
+                if row.kind=="unit" then
+                    if not context.unitRead or not context.unitActive[row.guid] then return false end
+                    local state=unitLayoutResourceState(context.seat)
+                    for _,entry in ipairs(state and state.units or {}) do
+                        if entry.guid==row.guid then return not entry.ready and entry.unwounded end
+                    end
+                    return false
+                end
                 local guid=playerPlayAreas[context.seat]
                 local zone=guid~=nil and getObjectFromGUID(guid) or nil
                 if zone==nil then return false end
@@ -254,7 +310,7 @@ function resourceTrackerExperimentClick(player,button,id)
                     if obj.guid==row.guid and physical.readyForXZ(obj) then
                         if row.kind=="skill" then
                             return context.skillRead and physical.resourceObjectKind(obj)=="skill"
-                                and skills.allowed(skillResourceDefinitions[obj.guid])
+                                and skills.allowed(skillResourceDefinitions[obj.guid],context.unitRead)
                                 and (obj.is_face_down==true)==row.faceDown
                         end
                         if obj.type=="Card" and obj.is_face_down~=true then
@@ -274,7 +330,10 @@ function resourceTrackerExperimentClick(player,button,id)
         end
         scheduler.cancel(context)
         if context.basicRead and context.expanded then refreshBasic(context)
-        else panels.render(UI,context) end
+        else
+            if context.unitRead and not context.expanded then units.reset(context) end
+            panels.render(UI,context)
+        end
     end
 end
 
