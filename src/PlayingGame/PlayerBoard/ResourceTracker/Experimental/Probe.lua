@@ -6,6 +6,7 @@ local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.Physica
 local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
 local shared=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SharedEffects")
 local links=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningLinks")
+local skills=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
@@ -25,6 +26,7 @@ local function readBasic(context)
         local objects=zone.getObjects()
         context.members={}
         for _,obj in ipairs(objects) do if obj.guid~=nil then context.members[obj.guid]=true end end
+        context.inventoryRead=false
         local planning=nil
         if context.poweredRead then
             local day=gStates~=nil and gStates.dayRound==true
@@ -40,6 +42,27 @@ local function readBasic(context)
                     planning.resolveLinks=links.resolve
                 end
                 planning.sharedEffects=shared.new(planning.choices,physical,day,context.linkedRead)
+                if context.skillRead then
+                    local rules=skillResourceDefinitions or {}
+                    planning.skillRules=rules
+                    planning.passiveSkill=function(obj)
+                        return physical.resourceObjectKind(obj)=="skill" and skills.allowed(rules[obj.guid])
+                    end
+                    for _,obj in ipairs(objects) do
+                        if planning.passiveSkill(obj) and rules[obj.guid].inventoryDistinctColors~=nil then
+                            context.inventoryRead=true break
+                        end
+                    end
+                    local inventory={}
+                    if context.inventoryRead then
+                        local crystalGUID=playerCrystalAreas and playerCrystalAreas[context.seat]
+                        local crystalZone=crystalGUID and getObjectFromGUID(crystalGUID)
+                        if crystalZone~=nil then
+                            inventory=skills.inventory(crystalZone.getObjects(),context.members,isManaTokenFigurine,manaTokenColor)
+                        end
+                    end
+                    planning.skillEffect=skills.new(planning.choices,day,inventory)
+                end
             end
         end
         local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
@@ -107,13 +130,22 @@ local eventDeps={
     ready=physical.readyForXZ,
     wait=function(callback,frames) safeWaitFrames("MultiplayerCalculatorProbe",callback,frames) end,
     refresh=refreshBasic,
+    inventoryRelevant=function(context,obj)
+        return context.inventoryRead==true and isManaTokenFigurine(obj)
+    end,
     relevant=function(obj)
         return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil
     end,
     inside=function(context,obj)
         local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
         local zone=guid~=nil and getObjectFromGUID(guid) or nil
-        return zone~=nil and physical.zoneFootprintContainsXZ(obj,zone)
+        if zone~=nil and physical.zoneFootprintContainsXZ(obj,zone) then return true end
+        if context.inventoryRead and isManaTokenFigurine(obj) then
+            local crystalGUID=playerCrystalAreas and playerCrystalAreas[context.seat]
+            local crystalZone=crystalGUID and getObjectFromGUID(crystalGUID)
+            return crystalZone~=nil and physical.zoneFootprintContainsXZ(obj,crystalZone)
+        end
+        return false
     end
 }
 
@@ -155,6 +187,7 @@ function resourceTrackerExperimentStart(options)
         context.poweredRead=options.poweredRead==true
         context.sharedRead=context.poweredRead and options.sharedRead==true
         context.linkedRead=context.sharedRead and options.linkedRead==true
+        context.skillRead=context.sharedRead and options.skillRead==true
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
         context.selections={}
@@ -218,9 +251,15 @@ function resourceTrackerExperimentClick(player,button,id)
                 local zone=guid~=nil and getObjectFromGUID(guid) or nil
                 if zone==nil then return false end
                 for _,obj in ipairs(zone.getObjects()) do
-                    if obj.guid==row.guid and obj.type=="Card" and obj.is_face_down~=true
-                        and physical.readyForXZ(obj) then
-                        return physical.cardPosture(obj)==(row.sideways and "sideways" or "upright")
+                    if obj.guid==row.guid and physical.readyForXZ(obj) then
+                        if row.kind=="skill" then
+                            return context.skillRead and physical.resourceObjectKind(obj)=="skill"
+                                and skills.allowed(skillResourceDefinitions[obj.guid])
+                                and (obj.is_face_down==true)==row.faceDown
+                        end
+                        if obj.type=="Card" and obj.is_face_down~=true then
+                            return physical.cardPosture(obj)==(row.sideways and "sideways" or "upright")
+                        end
                     end
                 end
                 return false
