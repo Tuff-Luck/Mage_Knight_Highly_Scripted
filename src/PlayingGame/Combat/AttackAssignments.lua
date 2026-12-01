@@ -365,8 +365,9 @@ local function activeVisualLines()
     if resourceTrackerExperimentVisualSpecs~=nil then
         for seat=1,4 do
             for _,spec in ipairs(resourceTrackerExperimentVisualSpecs[seat] or {}) do
+                local damage=spec.resource=="damage"
                 appendStatic(spec.sourceGUID,spec.targetGUID,
-                    assignmentColorFor(attackAssignmentsKindFor(spec.resource)),false,nil,true)
+                    damage and assignmentColors.damage or assignmentColorFor(attackAssignmentsKindFor(spec.resource)),damage,nil,true)
             end
         end
     end
