@@ -77,10 +77,14 @@ function M.scan(objects,catalog,rules,physical,planning)
     if planning and planning.ruleAllowed then ruleAllowed=planning.ruleAllowed end
     if planning~=nil then
         result.manaEvaluated=true
-        result.powered,result.manaAssigned,result.manaDeferred,result.spellCast=planning.powered(objects,catalog,rules,physical,planning.day,ruleAllowed,planning.sharedEffects~=nil,planning.passiveSkill)
+        result.powered,result.manaAssigned,result.manaDeferred,result.spellCast=planning.powered(objects,catalog,rules,physical,planning.day,ruleAllowed,planning.sharedEffects~=nil,planning.passiveSkill,planning.linkedSkill)
     end
     if planning and planning.resolveLinks and not result.manaDeferred then
         result.linkState=planning.resolveLinks(objects,catalog,rules,physical,result.powered,ruleAllowed)
+    end
+    if planning and planning.resolveSkillLinks and not result.manaDeferred then
+        result.skillLinks=planning.resolveSkillLinks(objects,catalog,result.manaAssigned)
+        for guid,link in pairs(result.skillLinks.byMana) do result.manaAssigned[guid]=link.targetGUID end
     end
     for _,obj in ipairs(objects or {}) do
         if obj.guid~=nil and not seen[obj.guid] then
@@ -101,7 +105,14 @@ function M.scan(objects,catalog,rules,physical,planning)
     -- Stable order for the deliberately simple first-option preview.
     table.sort(ordered,function(a,b) return a.guid<b.guid end)
     for _,obj in ipairs(ordered) do
-        if planning and planning.passiveSkill and planning.passiveSkill(obj) then
+        if planning and planning.linkedSkill and planning.linkedSkill(obj) then
+            local target=result.skillLinks and result.skillLinks.bySkill[obj.guid]
+            local observation={guid=obj.guid,rule="linked skill",posture="skill",linkedTarget=target}
+            result.observed[#result.observed+1]=observation
+            if not physical.readyForXZ(obj) then result.unsettled=true observation.posture="moving"
+            elseif target then result.recognized=result.recognized+1
+            else result.unsupported=result.unsupported+1 observation.skipped=true end
+        elseif planning and planning.passiveSkill and planning.passiveSkill(obj) then
             local observation={guid=obj.guid,rule="skill",posture=obj.is_face_down==true and "flipped" or "face up"}
             result.observed[#result.observed+1]=observation
             if physical.readyForXZ(obj) then
@@ -117,7 +128,9 @@ function M.scan(objects,catalog,rules,physical,planning)
             local data=catalog[obj.guid]
             local observation={guid=tostring(obj.guid),rule=data~=nil and tostring(data.resourceKey) or "unknown"}
             result.observed[#result.observed+1]=observation
-            local action=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
+            local skillLink=result.skillLinks and result.skillLinks.byTarget[obj.guid]
+            local linkedWound=skillLink~=nil and physical.resourceObjectKind and physical.resourceObjectKind(obj)=="wound"
+            local action=linkedWound or data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
                 or (planning~=nil and planning.sharedEffects~=nil and data.cardType=="Spell"))
             if obj.is_face_down~=true then
                 if not physical.readyForXZ(obj) then result.unsettled=true observation.posture="moving"
@@ -133,10 +146,18 @@ function M.scan(objects,catalog,rules,physical,planning)
                     elseif posture=="sideways" then
                         -- The ordinary tracker defaults to a resource based on
                         -- context; the probe intentionally uses Move 1 only.
-                        if data.resourceTracked~=false then
+                        if linkedWound or data.resourceTracked~=false then
                             if planning~=nil then
                                 accepted,amount=printedAmounts(planning.choices.effect(obj.guid,nil,false,true))
-                                collectChoices(result,planning,observation,data,nil,true)
+                                if skillLink then
+                                    for key,value in pairs(amount) do amount[key]=value*skillLink.sidewaysValue end
+                                    observation.linkedBy=skillLink.skillGUID
+                                end
+                                collectChoices(result,planning,observation,data or {name={"Wound"}},nil,true)
+                                if skillLink and result.choiceRows[#result.choiceRows] and result.choiceRows[#result.choiceRows].guid==obj.guid then
+                                    local row=result.choiceRows[#result.choiceRows]
+                                    for _,option in ipairs(row.options) do option.label=option.label:gsub(" 1$"," "..skillLink.sidewaysValue) end
+                                end
                             else accepted=true amount={move=1} end
                         end
                     elseif posture=="upright" then
