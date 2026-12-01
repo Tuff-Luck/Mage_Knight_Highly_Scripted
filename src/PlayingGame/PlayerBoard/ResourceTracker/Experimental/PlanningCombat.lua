@@ -54,7 +54,7 @@ local function supported(entry)
     if perks and perks.cumbersome then return false,"Cumbersome Move deferred" end
     return true
 end
-local function calculateEnemy(e,result,assigned)
+local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefeat)
     local ok,reason=supported(e)
     if not ok then return {text=reason,deferred=true} end
     local data,perks=e.data,e.perks
@@ -89,7 +89,7 @@ local function calculateEnemy(e,result,assigned)
     local range=forts==0 and total({"ranged","siege"},"range")
         or forts==1 and total({"siege"},"range") or 0
     local attack=total({"attack","ranged","siege"},"attack")
-    local killed=range>=armour
+    local killed=groupRangeDefeat==true or range>=armour
     local damage,blocked,lines=0,true,{}
     if not killed then
         local plan,solved=solver.solve(enemyAttacks,items,0)
@@ -110,13 +110,13 @@ local function calculateEnemy(e,result,assigned)
     else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,range=range,attack=attack,damage=damage,
-        blocked=blocked,rangeDefeat=killed,attackSufficient=attack>=armour,incomplete=incomplete,text=text}
+        blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text}
 end
 -- Keep the established single-enemy preview; multi-enemy planning requires
 -- explicit phase assignments so a Ranged source cannot be spent twice.
 function M.calculate(entries,result,draft)
     if #entries<=1 then
-        if draft then draft.assignments={} draft.cursor=nil draft.enemy=nil end
+        if draft then draft.assignments={} draft.cursor=nil draft.enemy=nil draft.group={} end
         if #entries==0 then return nil end
         return calculateEnemy(entries[1],result)
     end
@@ -126,7 +126,8 @@ function M.calculate(entries,result,draft)
         if not ok then return {text=reason,deferred=true} end
     end
     draft.assignments=draft.assignments or {}
-    local rows=targeting.rows(entries,result.observed,draft)
+    local members,groupKey=targeting.group(entries,draft)
+    local rows=targeting.rows(entries,result.observed,draft,groupKey)
     local recordsByEnemy,unassigned={},0
     for _,row in ipairs(rows) do
         if row.target then
@@ -135,9 +136,68 @@ function M.calculate(entries,result,draft)
             recordsByEnemy[row.target.enemy]=records
         else unassigned=unassigned+1 end
     end
+    local group=nil
+    if groupKey then
+        local memberSet,groupEntries={},{}
+        for _,e in ipairs(members) do
+            memberSet[e.guid]=true
+            local base=e.data.armour+(tonumber(e.perks and e.perks.armour) or 0)
+            groupEntries[#groupEntries+1]={guid=e.guid,data=e.data,perks=e.perks,
+                baseArmour=base,elusiveArmour=base*2}
+        end
+        local shared=defence.groupEntry(groupEntries,{},false)
+        local rangeEntry=defence.rangeGroupEntry(groupEntries)
+        local fort=defence.fortificationCount(rangeEntry.data,rangeEntry.perks)
+        local groupRecords=recordsByEnemy[groupKey] or {}
+        local function phaseGroups(phase)
+            local groups={}
+            local categories=phase=="range" and {"ranged","siege"} or {"attack","ranged","siege"}
+            for _,category in ipairs(categories) do
+                if phase~="range" or (fort<2 and (category~="ranged" or fort==0)) then
+                    local sources={}
+                    for _,record in ipairs(groupRecords) do
+                        if record.phase==phase then
+                            sources[#sources+1]={key=record.guid,resources=record.resources}
+                        end
+                    end
+                    groups[#groups+1]={category=category,sources=sources}
+                end
+            end
+            return groups
+        end
+        group={members=memberSet,count=#members,armour=shared.baseArmour,
+            rangeArmour=rangeEntry.fullLevelArmour,rangeAssigned=false,attackAssigned=false}
+        for _,record in ipairs(groupRecords) do
+            if record.phase=="range" then group.rangeAssigned=true
+            elseif record.phase=="attack" then group.attackAssigned=true end
+        end
+        for _,e in ipairs(members) do
+            for _,record in ipairs(recordsByEnemy[e.guid] or {}) do
+                if record.phase=="range" and group.rangeAssigned then group.rangeConflict=true end
+                if record.phase=="attack" and group.attackAssigned then group.attackConflict=true end
+            end
+        end
+        group.range=defence.attackTotal(phaseGroups("range"),rangeEntry.data,rangeEntry.perks,"range")
+        group.attack=defence.attackTotal(phaseGroups("attack"),shared.data,shared.perks,"attack")
+        group.rangeDefeat=group.rangeAssigned and not group.rangeConflict and group.range>=group.rangeArmour
+        -- If a member is defeated in range, a later group attack containing
+        -- that member is stale. Do not silently shrink the declared group.
+        if group.attackAssigned and group.rangeDefeat then group.attackConflict=true end
+        if group.attackAssigned and not group.rangeDefeat then
+            for _,e in ipairs(members) do
+                local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {})
+                if r.rangeDefeat then group.attackConflict=true end
+            end
+        end
+        group.attackDefeat=group.attackAssigned and not group.attackConflict and group.attack>=group.armour
+    end
     local results,totalDamage={},0
     for _,e in ipairs(entries) do
-        local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {})
+        local member=group and group.members[e.guid]
+        local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},
+            member and group.rangeDefeat,member and group.attackDefeat)
+        r.groupRange=member and group.rangeDefeat or false
+        r.groupAttack=member and group.attackDefeat or false
         results[#results+1]=r
         totalDamage=totalDamage+r.damage
     end
@@ -145,15 +205,31 @@ function M.calculate(entries,result,draft)
     for i,r in ipairs(results) do if r.guid==draft.enemy then focus=i break end end
     draft.enemy=results[focus].guid
     local row=results[focus]
-    local status=row.rangeDefeat and "R/S defeat" or ("Damage "..row.damage..(row.attackSufficient and " | Attack sufficient" or " | Attack short"))
+    local status=row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
+        or ("Damage "..row.damage..(row.groupAttack and " | Group Attack sufficient" or row.attackSufficient and " | Attack sufficient" or " | Attack short"))
     local text=focus.."/"..#results.." "..row.name.." | Armour "..row.armour.."\nR/S "..row.range.." | Attack "..row.attack.." | "..status
         .."\nTotal damage "..totalDamage.." | "..unassigned.." unassigned"..(row.incomplete and " | Partial" or "")
-    return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,
-        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results}
+    if group then
+        local rangeStatus=group.rangeConflict and "conflict" or (group.range.."/"..group.rangeArmour)
+        local attackStatus=group.attackConflict and "conflict" or (group.attack.."/"..group.armour)
+        text=text.."\nGroup R/S "..rangeStatus.." | A "..attackStatus
+    end
+    local selected=draft.group and draft.group[row.guid]==true
+    return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,group=group,
+        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,
+        groupLabel=(selected and "- Group" or "+ Group").." ("..#members..")"}
 end
 function M.click(preview,draft,action,button)
     if not preview or not preview.multi then return false end
     if action=="target" then return targeting.click(preview.rows,draft,button) end
+    if action=="group" then
+        draft.group=draft.group or {}
+        if button=="-2" then draft.group={}
+        elseif button=="-1" and draft.enemy~=nil then
+            draft.group[draft.enemy]=not draft.group[draft.enemy] or nil
+        else return false end
+        return "changed"
+    end
     if action=="enemy" then
         local index=1
         for i,e in ipairs(preview.enemies) do if e.guid==draft.enemy then index=i break end end
