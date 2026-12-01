@@ -1,0 +1,74 @@
+-- One indivisible resource family of one physical source can have at most
+-- one destination. All state belongs to the calling planning seat.
+local M={}
+local families={"ranged","siege","block","attack"}
+local function amountFor(resources,family)
+    local out,sum={},0
+    for _,suffix in ipairs({"","Fire","Ice","ColdFire","Psychic"}) do
+        local field=family..suffix
+        local value=resources[field]
+        if type(value)=="number" and value>0 then out[field]=value sum=sum+value end
+    end
+    return out,sum
+end
+function M.rows(entries,records,draft)
+    local rows,seen={},{}
+    for _,record in ipairs(records or {}) do
+        if type(record.resources)=="table" and not record.skipped then
+            for _,family in ipairs(families) do
+                local resources,sum=amountFor(record.resources,family)
+                local key=record.guid.."#"..family
+                if sum>0 and not seen[key] then
+                    seen[key]=true
+                    local row={key=key,guid=record.guid,family=family,resources=resources,
+                        label=(record.label or record.rule or record.guid).." "..family.." "..sum,options={{key="none",label="Unassigned"}}}
+                    for index,e in ipairs(entries) do
+                        local name=index..". "..e.data.name
+                        if family=="ranged" or family=="siege" then
+                            row.options[#row.options+1]={key=e.guid.."#range",enemy=e.guid,phase="range",label=name.." R/S"}
+                            row.options[#row.options+1]={key=e.guid.."#attack",enemy=e.guid,phase="attack",label=name.." Attack"}
+                        else
+                            row.options[#row.options+1]={key=e.guid.."#"..family,enemy=e.guid,phase=family,label=name}
+                        end
+                    end
+                    local selected=draft.assignments[key]
+                    for _,option in ipairs(row.options) do
+                        if option.key==selected and option.enemy then row.target=option break end
+                    end
+                    if not row.target then draft.assignments[key]=nil end
+                    rows[#rows+1]=row
+                end
+            end
+        end
+    end
+    for key in pairs(draft.assignments) do if not seen[key] then draft.assignments[key]=nil end end
+    table.sort(rows,function(a,b) return a.key<b.key end)
+    return rows
+end
+function M.current(rows,draft)
+    for i,row in ipairs(rows or {}) do if row.key==draft.cursor then return row,i end end
+    return (rows or {})[1],1
+end
+function M.label(rows,draft)
+    local row,index=M.current(rows,draft)
+    if not row then return "No combat resources" end
+    return index.."/"..#rows.." "..row.label.." > "..(row.target and row.target.label or "Unassigned")
+end
+function M.click(rows,draft,button)
+    local row,index=M.current(rows,draft)
+    if not row then return false end
+    if button=="-2" then
+        draft.cursor=rows[index%#rows+1].key
+        return "navigate"
+    end
+    if button~="-1" then return false end
+    local current=1
+    for i,option in ipairs(row.options) do
+        if row.target and option.key==row.target.key then current=i break end
+    end
+    local option=row.options[current%#row.options+1]
+    draft.assignments[row.key]=option.enemy and option.key or nil
+    draft.cursor=row.key
+    return "changed"
+end
+return M
