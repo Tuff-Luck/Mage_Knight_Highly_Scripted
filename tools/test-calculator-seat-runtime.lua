@@ -34,6 +34,14 @@ assert(next(two.combatTrackedEnemies)==nil and two.combatDefeatFameRep.fame==0)
 one.calculation.config.amuletMana.gold=true
 one.calculation.config.bowSourceModes.rage="double"
 one.calculation.private.combatBlockResultCache.orc={blocked=true}
+one.calculation.config.phasePreview={seat=1,turn=1,damageResults={orc={heroWounds=2}}}
+two.calculation.config.phasePreview={seat=2,turn=1,damageResults={orc={heroWounds=5}}}
+assert(tracker.seatPhasePreview(1,1).damageResults.orc.heroWounds==2)
+assert(tracker.seatPhasePreview(2,1).damageResults.orc.heroWounds==5)
+assert(tracker.seatPhasePreview(1,2)==nil and tracker.seatPhasePreview(3,1)==nil)
+assert(tracker.runtimeBySeat[3]==nil,"Snapshot read must not allocate a seat")
+tracker.clearSeatPhasePreview(2)
+assert(tracker.seatPhasePreview(2,1)==nil and tracker.seatPhasePreview(1,1)~=nil)
 assert(not two.calculation.config.amuletMana.gold and next(two.calculation.config.bowSourceModes)==nil)
 assert(next(two.calculation.private.combatBlockResultCache)==nil)
 assert(tracker.seatRuntimeAt(5)~=tracker.seatRuntimeAt(5),"Dummy must not acquire a persistent hero draft")
@@ -72,6 +80,8 @@ return {
         combatEnemyPage=3
         combatConfig.amuletMana={gold=true,black=false}
         combatConfig.lastSimpleScanKey="old-seat"
+        combatConfig.phasePreview={seat=1,turn=1,damageResults={orc={heroWounds=2}}}
+        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
         combatConfig.bowSourceModes.rage="double"
         trackerPrivate.combatBlockResultCache={orc={blocked=true}}
         trackerPrivate.syncSeatRuntime()
@@ -102,6 +112,9 @@ assert(env.gStates.turnNumber==2,"Binding must never change the authoritative tu
 local config,blockCache=fixture.calculation()
 assert(config.amuletMana==incoming.calculation.config.amuletMana and not config.amuletMana.gold)
 assert(config.lastSimpleScanKey==nil and next(config.bowSourceModes)==nil)
+assert(config.phasePreview==nil,"New active hero must not inherit previous phase snapshot")
+assert(activeOne.calculation.config.phasePreview.seat==1)
+assert(env.trackerPrivate.seatPhasePreview(1,1)==nil,"Retired seat snapshot is unavailable")
 assert(blockCache==incoming.calculation.private.combatBlockResultCache and next(blockCache)==nil)
 assert(activeOne.calculation.config.lastSimpleScanKey=="old-seat")
 assert(activeOne.calculation.private.combatBlockResultCache.orc.blocked)

@@ -32,7 +32,7 @@ return function()
     -- would fail to clear a previous seat's nil/default cache on activation.
     trackerPrivate.seatCalculationConfigKeys={"amuletMana","artifactCombat","bowSourceModes",
         "slotBowFamilies","effectSources","blockedEnemyCounts","resultRowCache",
-        "slotSelection","lastSimpleScanKey","scanAwaitingRescan"}
+        "slotSelection","lastSimpleScanKey","scanAwaitingRescan","phasePreview"}
     trackerPrivate.seatCalculationPrivateKeys={"combatBlockResultCache","singleAutoEnemyGUID","renderCombatNight"}
     trackerPrivate.captureSeatCalculation=function(runtime,config)
         if runtime==nil then return end
@@ -85,6 +85,18 @@ return function()
             trackerPrivate.runtimeBySeat[seat]=runtime
         end
         return runtime
+    end
+    -- Read without allocating a draft for absent or dummy seats. A phase
+    -- from an earlier turn must not become a new combat confirmation.
+    trackerPrivate.seatPhasePreview=function(seat,turn)
+        local runtime=trackerPrivate.runtimeBySeat[seat]
+        local phase=runtime~=nil and runtime.calculation.config.phasePreview or nil
+        if type(phase)~="table" or phase.seat~=seat or phase.turn~=turn then return nil end
+        return phase
+    end
+    trackerPrivate.clearSeatPhasePreview=function(seat)
+        local runtime=trackerPrivate.runtimeBySeat[seat]
+        if runtime~=nil then runtime.calculation.config.phasePreview=nil end
     end
     trackerPrivate.retireSeatRuntime=function(seat)
         if type(seat)=="number" and seat>=1 and seat<=4 then

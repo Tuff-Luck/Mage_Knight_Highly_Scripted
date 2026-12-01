@@ -3742,14 +3742,14 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if stageProfile~=nil then trackerPrivate.profileFinish("rows.finalLayout",stageProfile) end
     if defenseValid then combatConfig.flexibleDefenseCheckedLock=earlyLock end
     if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
-    if trackerPrivate.captureSeatCalculation~=nil then
-        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
-    end
     return totalRowHeight+(pages>1 and 22 or 0)+(overflow>0 and 18 or 0)
 end
 
 local function combatCalcShutdown()
     combatConfig.scanAwaitingRescan=false
+    -- Uncommitted phase observations belong to the visible encounter.
+    -- The saved wound ledger retains any genuinely committed phase lock.
+    combatConfig.phasePreview=nil
     combatConfig.shutdownClean=true
     combatConfig.flexibleDefenseCheckedLock=nil
     combatConfig.lastSimpleScanKey=nil
@@ -3808,6 +3808,7 @@ function resourceCardsResetEncounter(seat)
     resourceCardScanBySeat[seat]=nil
     local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
     storage.clearSeat(gStates,seat)
+    if trackerPrivate.clearSeatPhasePreview~=nil then trackerPrivate.clearSeatPhasePreview(seat) end
     if seat~=storage.activeSeat(gStates,turnOrder) then return end
     gStates.battleHardenedAttackKey=nil
     gStates.elementalResistanceAttackKey=nil
@@ -4103,6 +4104,13 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         local buttonProfile=trackerPrivate.traceEnabled and (trackerPrivate.profileStart() or true) or nil
         attackAssignmentsRefreshTargetButtons(monsters)
         if buttonProfile~=nil then trackerPrivate.profileFinish("combat.targetButtons",buttonProfile) end
+    end
+    -- Publish the seat calculation only after the final automatic targets
+    -- and target controls have been reconciled. The next refresh may reuse
+    -- the phase tables; do not create a second deep copy on every solo scan.
+    if trackerPrivate.captureSeatCalculation~=nil
+        and trackerPrivate.runtimeSeat==currentSeat then
+        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
     end
     combatConfig.panelHeight=combatConfig.panelBaseHeight+rowHeight
     combatPanelSetAttribute("CombatEnemyPanel","height",tostring(combatConfig.panelHeight))
@@ -6753,6 +6761,11 @@ trackerPrivate.bindSeatRuntime=function()
     trackerPrivate.activeSeatRuntime=runtime
     if previous==nil then
         -- Adopt any initial choices created before the first setup/load bind.
+        if combatConfig.phasePreview~=nil
+            and (combatConfig.phasePreview.seat~=seat or gStates==nil
+                or combatConfig.phasePreview.turn~=gStates.turnNumber) then
+            combatConfig.phasePreview=nil
+        end
         trackerPrivate.syncSeatRuntime()
         trackerPrivate.captureSeatCalculation(runtime,combatConfig)
         return
