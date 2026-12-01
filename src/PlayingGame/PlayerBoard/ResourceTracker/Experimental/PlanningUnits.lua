@@ -1,13 +1,15 @@
 -- Read-only Unit planning. A spent command at startup is NOT evidence of a
 -- new activation. Observe transitions in this seat's own physical snapshot.
 local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitEffects")
+local choiceFactory=require("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitChoices")
+local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
 local M={}
 local keys={move=true,attack=true,block=true,ranged=true,siege=true,influence=true,healing=true}
 for _,family in ipairs({"attack","block","ranged","siege"}) do
     for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do keys[family..suffix]=true end
 end
 local display={row=true,key=true,tooltip=true,icon=true,iconOverlay=true,iconOverlayColor=true,buttonLabel=true}
-function M.options(abilities)
+function M.options(abilities,allowPaid)
     local options={}
     if type(abilities)~="table" or abilities.multi then return options end
     for index,ability in ipairs(abilities) do
@@ -15,11 +17,12 @@ function M.options(abilities)
         for key,value in pairs(ability) do
             if keys[key] and type(value)=="number" and value>=0 then
                 labels[#labels+1]=key:sub(1,1):upper()..key:sub(2).." "..value
-            elseif not display[key] then valid=false end
+            elseif not display[key] and not (allowPaid and key=="manaCost" and type(value)=="string") then valid=false end
         end
         if valid and #labels>0 then
             table.sort(labels)
-            options[#options+1]={key="unit:"..index,label=table.concat(labels,"+"),index=index}
+            options[#options+1]={key="unit:"..index,label=table.concat(labels,"+")
+                ..(ability.manaCost and " ("..ability.manaCost..")" or ""),index=index}
         end
     end
     return options
@@ -29,6 +32,7 @@ function M.observe(context,state,epoch)
         context.unitEpoch=epoch
         context.unitPrevious={}
         context.unitActive={}
+        context.unitDecisions={}
     end
     local previous=context.unitPrevious or {}
     local active=context.unitActive or {}
@@ -43,34 +47,114 @@ function M.observe(context,state,epoch)
     for guid in pairs(active) do if now[guid]==nil then active[guid]=nil end end
     context.unitPrevious=now
     context.unitActive=active
+    context.unitDecisions=context.unitDecisions or {}
+    for guid in pairs(context.unitDecisions) do if not active[guid] then context.unitDecisions[guid]=nil end end
 end
 function M.reset(context)
     context.unitPrevious={}
     context.unitActive={}
     context.unitEpoch=nil
+    context.unitDecisions={}
 end
-function M.evaluate(context,state,definitions,day)
+-- Resolve physical ownership once across both overlapping zones. No token
+-- may power two Units, or a Unit and an Action in the same planning scan.
+function M.payments(state,playObjects,unitObjects,physical)
+    local cards,areas,seen,owners,counts={},{},{},{},{}
+    for _,entry in ipairs(state and state.units or {}) do
+        cards[#cards+1]=entry.unit
+        areas[entry.guid]=physical.footprint(entry.unit)
+    end
+    for _,objects in ipairs({playObjects or {},unitObjects or {}}) do
+        for _,obj in ipairs(objects) do
+            if not seen[obj.guid] then
+                seen[obj.guid]=true
+                if physical.readyForXZ(obj) then
+                    local color=physical.manaColor(obj)
+                    if color~=nil then
+                        local owner=payment.bestManaCard(obj,cards,areas,function() return true end)
+                        if owner~=nil then
+                            owners[obj.guid]=owner.guid
+                            local c=counts[owner.guid] or {}
+                            c[color]=(c[color] or 0)+1
+                            counts[owner.guid]=c
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return counts,owners
+end
+function M.evaluate(context,state,definitions,day,countsByUnit)
     local rows,records={},{}
-    local evaluator=factory({totalsKeys=keys},function(ability) return ability.manaCost==nil end,function() return day end)
+    local gold=function() return day end
+    local black=function() return not day end
+    local function paid(ability,counts)
+        return payment.unitAbilityPaid(ability,counts,gold,black)
+    end
+    local evaluator=factory({totalsKeys=keys},paid,gold)
+    local decide=choiceFactory({
+        unitManaCounts=function() return {} end,
+        unitManaSignature=function(counts) return payment.unitManaSignature(counts,gold,black) end,
+        unitAbilityPaid=paid,resourceCardsGoldAllowed=gold
+    })
+    context.unitDecisions=context.unitDecisions or {}
     for _,entry in ipairs(state and state.units or {}) do
         if context.unitActive[entry.guid] and entry.ready==false and entry.unwounded then
-            local options=M.options(definitions[entry.guid])
+            local abilities=definitions[entry.guid]
+            local counts=countsByUnit and countsByUnit[entry.guid] or {}
+            local options=M.options(abilities,countsByUnit~=nil)
             local selected=context.selections[entry.guid]
             local selectedKey=selected and selected.effect or nil
             local option=options[1]
             for _,candidate in ipairs(options) do if candidate.key==selectedKey then option=candidate break end end
-            -- Attached Banners are not yet evaluated. Do not claim an exact
-            -- numeric ability when an active banner changes its calculation.
             local banners=state.bannersByUnit and state.bannersByUnit[entry.guid]
             local resources=nil
-            if option and (banners==nil or next(banners)==nil) then
-                resources=evaluator.unitAbilityResources(definitions[entry.guid][option.index],{},{},0,false)
-                if #options>1 then
+            local shown=options
+            local ambiguous=false
+            if countsByUnit~=nil and abilities~=nil and not abilities.multi then
+                local state=context.unitDecisions[entry.guid] or {}
+                context.unitDecisions[entry.guid]=state
+                -- Only consume a new click once. A free choice supplies the
+                -- family hint when multiple paid options become available.
+                if state.selectionKey~=selectedKey then
+                    state.selectionKey=selectedKey
+                    for _,candidate in ipairs(options) do
+                        if candidate.key==selectedKey then
+                            if abilities[candidate.index].manaCost then state.manaChoice=candidate.index
+                            else state.choice=candidate.index end
+                            break
+                        end
+                    end
+                end
+                if state.choice==nil then
+                    for _,candidate in ipairs(options) do
+                        if abilities[candidate.index].manaCost==nil then state.choice=candidate.index break end
+                    end
+                end
+                local decision=decide(entry.unit,abilities,state,counts)
+                ambiguous=decision.ambiguous and decision.index==nil
+                shown={}
+                option=nil
+                for _,candidate in ipairs(options) do
+                    if candidate.index==decision.index then option=candidate end
+                    for _,index in ipairs(decision.display) do
+                        if candidate.index==index then shown[#shown+1]=candidate break end
+                    end
+                end
+                -- Unsupported paid abilities are not silently replaced with
+                -- free abilities. The decision remains visibly unresolved.
+            end
+            if banners==nil or next(banners)==nil then
+                if option then
+                    resources=evaluator.unitAbilityResources(abilities[option.index],counts,{},0,false)
+                end
+                if #shown>1 or (not option and #shown>0) then
                     rows[#rows+1]={guid=entry.guid,kind="unit",name=entry.unit.getName(),
-                        selected=option.key,options=options}
+                        selected=option and option.key or nil,options=shown}
                 end
             end
-            records[#records+1]={guid=entry.guid,rule="unit",posture="activated",
+            records[#records+1]={guid=entry.guid,rule="unit",posture=ambiguous and "choose paid ability" or "activated",
                 resources=resources,skipped=resources==nil}
         end
     end
