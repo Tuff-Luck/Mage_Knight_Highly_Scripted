@@ -108,7 +108,7 @@ local function count(nodes)
     end
     return total
 end
-function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices)
+function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices,withCombat)
     assert(type(xml)=="table" and type(seatColors)=="table","Missing XML or seats")
     if maxRows~=nil then
         assert(type(maxRows)=="number" and maxRows>=1 and maxRows==math.floor(maxRows),"Invalid enemy row limit")
@@ -132,7 +132,16 @@ function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices)
             local offset=showAllOnBlack==true and tostring(-210-stats.seats*145) or "-355"
             contexts[seat]={seat=seat,color=color,visibility=visibility,allowBlack=showAllOnBlack==true,expanded=true,move=seat}
             local tracker=clone(resource,seat,visibility,ids,stats,maxRows,offset)
-            local enemies=clone(combat,seat,visibility,ids,stats,maxRows,offset)
+            local enemies
+            if withCombat then
+                -- A minimal read-only enemy summary uses far fewer XML nodes
+                -- than a cloned interactive calculator. Never rebuild on scan.
+                enemies={tag="Panel",attributes={id=M.id(seat,"CombatEnemyPanel"),active="false",visibility=visibility,
+                    rectAlignment="UpperLeft",offsetXY="365 "..offset,width="360",height="130",color="rgb(0.24,0.2,0.15)"},
+                    children={{tag="Text",attributes={id=M.id(seat,"ProbeCombatText"),visibility=visibility,
+                        color="White",fontSize="15",alignment="MiddleLeft",width="340",height="120",raycastTarget="false"}}}}
+                stats.nodes=stats.nodes+2
+            else enemies=clone(combat,seat,visibility,ids,stats,maxRows,offset) end
             revealPath(tracker,{[M.id(seat,"DisplayResourceTrackerDetails")]=true,[M.id(seat,"resourceTrackerText")]=true,
                 [M.id(seat,"MovemAmountPlainAdjust")]=true,[M.id(seat,"MovemAmountPlainText")]=true})
             revealPath(enemies,{[M.id(seat,"CombatEnemyRow1Name")]=true,[M.id(seat,"CombatEnemyRow1Armour")]=true})
@@ -183,7 +192,8 @@ function M.render(ui,context)
     end
     set("ResourceTracker","height",context.expanded and "140" or "35")
     set("ResourceTrackerDetail","active",context.expanded and "true" or "false")
-    set("CombatEnemyPanel","active",context.expanded and not context.basicRead and "true" or "false")
+    set("CombatEnemyPanel","active",context.expanded and (not context.basicRead or (context.combatRead and context.combatPreview~=nil)) and "true" or "false")
+    if context.combatRead then set("ProbeCombatText","text",context.combatPreview and context.combatPreview.text or "") end
     set("Canary","active",context.expanded and "true" or "false")
     if context.basicRead then
         set("resourceTrackerText","text","Seat "..context.seat.." / "..tostring(context.hero or "Unused"))
@@ -206,13 +216,15 @@ end
 function M.initialize(ui,context)
     local function set(id,field,value) ui.setAttribute(M.id(context.seat,id),field,value) end
     for _,id in ipairs({"ResourceTracker","DisplayResourceTrackerDetails","resourceTrackerText",
-        "MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText",
-        "CombatEnemyRow1","CombatEnemyRow1Name","CombatEnemyRow1Armour"}) do
+        "MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText"}) do
         set(id,"active","true")
     end
     set("resourceTrackerText","text","Seat "..context.seat.." probe")
-    set("CombatEnemyRow1Name","text","Probe seat "..context.seat)
-    set("CombatEnemyRow1Armour","text",tostring(context.seat+2))
+    if not context.combatRead then
+        for _,id in ipairs({"CombatEnemyRow1","CombatEnemyRow1Name","CombatEnemyRow1Armour"}) do set(id,"active","true") end
+        set("CombatEnemyRow1Name","text","Probe seat "..context.seat)
+        set("CombatEnemyRow1Armour","text",tostring(context.seat+2))
+    end
     M.render(ui,context)
 end
 return M
