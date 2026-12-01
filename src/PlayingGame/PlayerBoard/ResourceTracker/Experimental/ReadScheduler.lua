@@ -36,9 +36,16 @@ function M.queue(context,guid,waitForDie,deps)
     deps.wait(sample,6)
 end
 function M.zone(contexts,ctx,deps)
-    if ctx==nil or ctx.zoneInfo==nil or ctx.zoneInfo.kind~="play" or ctx.obj==nil then return end
+    if ctx==nil or ctx.zoneInfo==nil or ctx.obj==nil then return end
     local context=contexts[ctx.zoneInfo.seatPos]
-    if context==nil or not deps.valid(context) or not deps.relevant(ctx.obj) then return end
+    if context==nil or not deps.valid(context) then return end
+    if ctx.zoneInfo.kind=="crystal" then
+        if deps.inventoryRelevant and deps.inventoryRelevant(context,ctx.obj) then
+            M.queue(context,ctx.objGUID,false,deps)
+        end
+        return
+    end
+    if ctx.zoneInfo.kind~="play" or not deps.relevant(ctx.obj) then return end
     context.members=context.members or {}
     context.members[ctx.objGUID]=true
     M.queue(context,ctx.objGUID,ctx.obj.type=="Dice",deps)
