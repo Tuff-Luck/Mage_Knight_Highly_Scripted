@@ -17,4 +17,7 @@ assert(#M.specs(preview)==1)
 assert(#M.specs(nil)==0 and #M.specs({multi=false})==0)
 assert(#M.specs({multi=true,rows={row("other","attack","c","attack")}})==1)
 assert(#M.specs(preview)==1)
+local damage={items={{key="a:1",owner="a"}},results={["a:1"]={units={{unit={guid="u"}}}}}}
+local arrows=M.specs({damagePreview=damage})
+assert(#arrows==1 and arrows[1].sourceGUID=="a" and arrows[1].targetGUID=="u" and arrows[1].resource=="damage")
 print("Independent planning visual projection passed")
