@@ -224,8 +224,9 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
     local function woundSummary(totalHeroWounds,totalDiscardWounds,knockout,pendingHand,pendingDiscard,changed,effects)
         -- Unit assignments need a phase commit even when no Wound is drawn.
         local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
-        local trap=site~=nil and site.phase~="fight"
-        local trapReady=trap and site.phase=="trap" and zigguratPyramidTrapReady()~=nil
+        local phase=site~=nil and site.phase or nil
+        local trap=site~=nil and phase~="fight"
+        local trapReady=trap and phase=="trap" and zigguratPyramidTrapReady()~=nil
         local showTotal=totalHeroWounds>0 or knockout or effects.destroyCount>0 or trap
             or effects.handDiscard or effects.stagedDiscardCount>0
             or (effects.unitAssignments or 0)>0 or effects.defenseInvalid
@@ -255,7 +256,7 @@ return function(combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText
                             (effects.destroyCount==1 and " Unit" or " Units"))
                             or (effects.unitCommitPending and "Draw: 0 Wounds" or "Damage: Confirmed")))))
             if trap then
-                if site.phase=="resolved" then text="Trap resolved"
+                if phase=="resolved" then text="Trap resolved"
                 elseif not trapReady then text="Leave one Trap face up"
                 elseif totalHeroWounds+totalDiscardWounds==0 and not effects.unitCommitPending
                     and not effects.handDiscard and effects.destroyCount==0 and effects.stagedDiscardCount==0
