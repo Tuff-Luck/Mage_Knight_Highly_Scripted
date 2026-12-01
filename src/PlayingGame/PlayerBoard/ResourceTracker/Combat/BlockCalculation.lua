@@ -8,7 +8,8 @@ return function(combatConfig)
     -- Chooses which Block resources and Move reductions stop which attacks of one enemy so the least damage
     -- is taken. Every Block resource is used by at most one attack. Move only reduces Cumbersome attacks,
     -- one point each, and the reduction stands even when the rest of the attack cannot be blocked.
-    -- Ties prefer fewer Block resources, then less Move. Returns one {mask,reduction,blocked} per attack.
+    -- Equal-damage plans prefer successful conditional Blocks, then fewer
+    -- committed Block resources and less Move. Ordinary allocation is unchanged.
     -- Exact Block allocation without the old 12-item/bitmask limit.
     -- States track each attack's useful contribution in half-points, so inefficient
     -- Blocks round down only once per attack. Matching states keep the fewest spent
@@ -31,8 +32,24 @@ return function(combatConfig)
         return (item.value+bonus)*(attack.swift and item.swiftDouble and 2 or 1)
     end
 
+    local function conditionalItem(item)
+        return (tonumber(item.source.conditionalFireAttack) or 0)>0
+            or item.conditionalDestroyOwners~=nil
+    end
+
+    local function conditionalOnAttack(item,attack)
+        return not attack.pending and attack.value>0
+            and ((tonumber(item.source.conditionalFireAttack) or 0)>0
+                or (item.conditionalDestroyOwners~=nil
+                    and item.conditionalDestroyOwners[attack.owner]==true))
+    end
+
     local function sortItems(items)
         table.sort(items,function(a,b)
+            -- Consider special Blocks before ordinary ones so they may take
+            -- part in a successful Block even when ordinary Block alone suffices.
+            local ap,bp=conditionalItem(a),conditionalItem(b)
+            if ap~=bp then return ap end
             if a.value~=b.value then return a.value>b.value end
             if a.source.key~=b.source.key then return a.source.key<b.source.key end
             if a.key~=b.key then return a.key<b.key end
@@ -48,7 +65,13 @@ return function(combatConfig)
             targets[index]=2*attack.value*(attack.swift and 2 or 1)
             initial[index]=0
         end
-        local states={["0"]={points=initial,spent=0,route=""}}
+        local hasConditional=false
+        for _,item in ipairs(items) do
+            if conditionalItem(item) then hasConditional=true break end
+        end
+        -- Capped totals alone would merge paths that used different conditional
+        -- Blocks. Keep their per-attack contributions in the state key.
+        local states={["0"]={points=initial,conditional=hasConditional and initial or nil,spent=0,route=""}}
         for _,item in ipairs(items) do
             -- Type efficiency and Swiftness are constant for this item, not per DP state.
             local options={}
@@ -58,27 +81,39 @@ return function(combatConfig)
                     local amount=itemAmount(attack,item)
                     local efficient=combatBlockEfficient(attack,item)
                     local contribution=amount*(efficient and 2 or 1)
-                    if contribution>0 then options[#options+1]={index=index,points=contribution} end
+                    if contribution>0 then
+                        options[#options+1]={index=index,points=contribution,
+                            conditional=hasConditional and conditionalOnAttack(item,attack)}
+                    end
                 end
             end
             local nextStates={}
-            local function retain(points,spent,route)
+            local function retain(points,conditional,spent,route)
                 local key=table.concat(points,",")
+                if hasConditional then key=key..":"..table.concat(conditional,",") end
                 local prior=nextStates[key]
                 if prior==nil or spent<prior.spent
                     or (spent==prior.spent and route<prior.route) then
-                    nextStates[key]={points=points,spent=spent,route=route}
+                    nextStates[key]={points=points,conditional=conditional,spent=spent,route=route}
                 end
             end
             for _,state in pairs(states) do
-                if item.fixedAttack==nil then retain(state.points,state.spent,state.route..string.char(64)) end
+                if item.fixedAttack==nil then
+                    retain(state.points,state.conditional,state.spent,state.route..string.char(64))
+                end
                 for _,option in ipairs(options) do
                     local index=option.index
                     if state.points[index]<targets[index] or item.fixedAttack==index then
                         local points={}
                         for j=1,#attacks do points[j]=state.points[j] end
                         points[index]=math.min(targets[index],points[index]+option.points)
-                        retain(points,state.spent+1,state.route..string.char(64+index))
+                        local conditional=state.conditional
+                        if option.conditional then
+                            conditional={}
+                            for j=1,#attacks do conditional[j]=state.conditional[j] end
+                            conditional[index]=conditional[index]+1
+                        end
+                        retain(points,conditional,state.spent+1,state.route..string.char(64+index))
                     end
                 end
             end
@@ -92,19 +127,31 @@ return function(combatConfig)
             if attack.cumbersome then usefulMove=usefulMove+attack.value end
         end
         local cap=math.min(math.max(0,movePool),usefulMove)
+        -- Bounded weights enforce the same priority at every input size:
+        -- one point of damage outweighs all conditional rewards, and one
+        -- successful special Block outweighs all ordinary resource costs.
+        local conditionalWeight=#items*100+cap+1
+        local damageWeight=(#items+1)*conditionalWeight
         local noReductions={}
         for _,state in pairs(states) do
+            local function reward(index,remaining,blocked)
+                return hasConditional and blocked and remaining>0
+                    and state.conditional[index]*conditionalWeight or 0
+            end
             local score,reductions
             if cap==0 then
                 -- No Move allocated: score Block totals directly without a per-state knapsack.
-                local damage=0
+                local damage,earned=0,0
                 for index,attack in ipairs(attacks) do
-                    if state.points[index]<targets[index] then
+                    local blocked=state.points[index]>=targets[index]
+                    if not blocked then
                         damage=damage+(attack.damageValue or attack.value)*(attack.brutal and 2 or 1)
+                    else
+                        earned=earned+reward(index,attack.value,true)
                     end
                 end
                 score=anchorIndex~=nil and state.points[anchorIndex]<targets[anchorIndex]
-                    and math.huge or damage*1000000
+                    and math.huge or damage*damageWeight-earned
                 reductions=noReductions
             else
                 local memo,chosen={},{}
@@ -121,7 +168,8 @@ return function(combatConfig)
                         local blocked=leftover<=0 or state.points[index]>=threshold
                         local damage=blocked and 0 or math.max(0,(attack.damageValue or attack.value)-reduction)*(attack.brutal and 2 or 1)
                         local optionScore=(index==anchorIndex and not blocked) and math.huge
-                            or damage*1000000+reduction+scoreMoves(index+1,remaining-reduction)
+                            or damage*damageWeight+reduction-reward(index,leftover,blocked)
+                                +scoreMoves(index+1,remaining-reduction)
                         if optionScore<best then best,bestReduction=optionScore,reduction end
                     end
                     memo[key]=best
@@ -268,6 +316,34 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
                 end
             end
         end
+        -- Exploding Shield only earns its effect on a successful Block of an
+        -- actual non-immune attack owner. Match the applied effect to its source;
+        -- never promote ordinary Block or a cancelled/pending attack.
+        local destroySources={}
+        for _,applied in ipairs(entry.effect~=nil and entry.effect.applied or {}) do
+            if applied.source~=nil and applied.effective~=nil
+                and applied.effective.destroyIfBlocked==true then
+                destroySources[applied.source]=true
+            end
+        end
+        if next(destroySources)~=nil then
+            local eligible={}
+            local function consider(guid,data,perks)
+                if guid~=nil and data~=nil and not data.arcaneImmunity and not data.fResist
+                    and not (perks~=nil and (perks.arcaneImmunity or perks.fResist)) then
+                    eligible[guid]=true
+                end
+            end
+            consider(entry.guid,entry.data,entry.perks)
+            for _,summoned in ipairs(entry.summoned or {}) do
+                consider(summoned.guid,summoned.data,summoned.perks)
+            end
+            if next(eligible)~=nil then
+                for _,item in ipairs(items) do
+                    if destroySources[item.source.guid] then item.conditionalDestroyOwners=eligible end
+                end
+            end
+        end
         -- Canonicalize the same resource set before keying the exact solver.
         solver.sortItems(items)
         local parts={tostring(movePool),tostring(#attacks),tostring(#items)}
@@ -281,11 +357,17 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
                 tostring(attack.block),tostring(attack.abilitiesStripped)},":")
         end
         for _,item in ipairs(items) do
+            local conditionalOwners={}
+            for owner in pairs(item.conditionalDestroyOwners or {}) do
+                conditionalOwners[#conditionalOwners+1]=owner
+            end
+            table.sort(conditionalOwners)
             parts[#parts+1]=table.concat({
                 tostring(item.source.key),tostring(item.source.guid),tostring(item.key),tostring(item.value),
                 tostring(item.swiftDouble),tostring(item.part),
                 tostring(item.source.heroPsychicBlock),
-                tostring(item.source.excessBlockArmour),tostring(item.source.shieldWallBonus)},":")
+                tostring(item.source.excessBlockArmour),tostring(item.source.shieldWallBonus),
+                tostring(item.source.conditionalFireAttack),table.concat(conditionalOwners,",")},":")
         end
         -- Move-source identity matters to the committed phase even when its
         -- total reduction is unchanged (e.g. swapping Move 2 cards).

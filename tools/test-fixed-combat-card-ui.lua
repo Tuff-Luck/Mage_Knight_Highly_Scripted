@@ -304,6 +304,36 @@ assert(plainInfluence~=nil and #plainInfluence.children==1
     "Removing last Psychic attack must restore plain Influence without stale shield")
 
 
+-- Diplomacy's counters are available even when ordinary Influence is not
+-- targetable, including zero spent points and powered elemental selection.
+local diplomacy=makeCard("diplomacyCard")
+state.gameCards.diplomacyCard={resourceKey="diplomacy",cardType="Advanced Action"}
+state.cardResourceDefinitions.diplomacy={combatConversion="diplomacy"}
+state.combatAssignmentActiveSeat=function() return 1 end
+-- The renderer captured its seat resolver at construction; rebuild with the stub.
+local conversion={block=0,element="F"}
+state.combatConfig.conversionFor=function() return conversion,4,true end
+render=assert(load(buttonCode.."\nreturn showChoiceButtons",
+    "Conversion card controls","t",state))()
+local function diplomacyControl(suffix)
+    for _,node in ipairs(diplomacy.UI.getXmlTable()) do
+        if node.attributes and node.attributes.id=="ResourceCardChoice_diplomacyCard_"..suffix then
+            return node
+        end
+    end
+end
+render(diplomacy,nil,false,nil,nil,{influence=2},nil)
+assert(diplomacyControl("convertBlock").value=="B0","Ordinary combat must display Diplomacy B0")
+assert(diplomacyControl("influence")==nil,"Ordinary Influence must not gain a combat choice")
+conversion.block=2
+render(diplomacy,nil,true,nil,nil,{influence=4},nil)
+assert(diplomacyControl("convertBlock").value=="B2","Converted amount remains visible")
+assert(diplomacyControl("convertElement").value=="F","Powered Diplomacy can choose its element")
+state.combatCalcOn=false
+render(diplomacy,nil,true,nil,nil,{influence=4},nil)
+assert(diplomacyControl("convertBlock")==nil,"Conversion controls hide outside combat")
+state.combatCalcOn=true
+
 -- A card that is merely moved should not have its whole UI torn down. Even
 -- if target context changes but the resulting buttons are identical, avoid
 -- TTS setXmlTable: it causes the visible off/on flash on drop.
