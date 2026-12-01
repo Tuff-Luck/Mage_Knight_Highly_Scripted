@@ -131,7 +131,11 @@ local function readBasic(context)
         end
         if context.combatRead then
             local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ)
-            context.combatPreview=combatRead.calculate(enemies,result)
+            for _,record in ipairs(result.observed or {}) do
+                local obj=getObjectFromGUID(record.guid)
+                if obj~=nil then record.label=obj.getName() end
+            end
+            context.combatPreview=combatRead.calculate(enemies,result,context.combatDraft)
         end
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)..(unitManaDeferred and " / unit mana deferred" or "")
@@ -264,6 +268,7 @@ function resourceTrackerExperimentStart(options)
         context.unitRead=context.sharedRead and options.unitRead==true
         context.unitManaRead=context.unitRead and options.unitManaRead==true
         context.combatRead=context.poweredRead and options.combatRead==true
+        context.combatDraft={assignments={}}
         units.reset(context)
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
@@ -331,7 +336,14 @@ function resourceTrackerExperimentClick(player,button,id)
     if contexts==nil or player==nil then return end
     local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
-        if action=="choice" then
+        if action=="target" or action=="enemy" then
+            if context.pendingRead~=nil then
+                scheduler.cancel(context)
+                refreshBasic(context)
+                return -- stale display: require a click on the refreshed rows
+            end
+            combatRead.click(context.combatPreview,context.combatDraft,action,button)
+        elseif action=="choice" then
             local function valid(row)
                 if row.kind=="unit" then
                     if not context.unitRead or not context.unitActive[row.guid] then return false end
