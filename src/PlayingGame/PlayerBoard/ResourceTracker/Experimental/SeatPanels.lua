@@ -203,7 +203,10 @@ function M.click(contexts,color,button,id)
         local mode=context.combatPreview and context.combatPreview.damageMode
         if control=="ProbeTarget" then return context,mode and "damageUnit" or "target" end
         if control=="ProbeEnemy" then return context,mode and "damageAttack" or "enemy" end
-        if control=="ProbeGroup" then return context,"group" end
+        if control=="ProbeGroup" then
+            if mode or (context.combatPreview and context.combatPreview.locked) then return context,"phaseLock" end
+            return context,"group"
+        end
         return nil
     else return nil end
     return context
@@ -220,23 +223,29 @@ function M.render(ui,context)
         local multi=preview and preview.multi==true
         local damage=preview and preview.damagePreview
         local mode=damage and preview.damageMode
-        local targetActive=mode or multi
+        local locked=preview and preview.locked==true
+        local invalid=preview and preview.lockInvalid==true
+        local targetActive=(mode and not locked) or (multi and not mode and not invalid)
         local controls=damage~=nil or multi
-        set("ProbeCombatText","text",mode and damage.text or preview and preview.text or "")
+        local display=mode and damage.text or preview and preview.text or ""
+        if locked then display=(invalid and "LOCKED / DEFENSE CHANGED\n" or "LOCKED / Attack only\n")..display end
+        set("ProbeCombatText","text",display)
         set("ProbeCombatText","height",controls and "73" or "120")
         set("ProbeCombatText","rectAlignment",controls and "UpperCenter" or "MiddleCenter")
         set("ProbeTarget","active",targetActive and "true" or "false")
-        set("ProbeTarget","interactable",((mode and #damage.candidates>0) or (not mode and multi and #preview.rows>0)) and "true" or "false")
+        set("ProbeTarget","interactable",((mode and not locked and #damage.candidates>0) or (not mode and multi and #(locked and preview.attackRows or preview.rows)>0)) and "true" or "false")
         set("ProbeTarget","text",mode and damage.unitLabel or multi and preview.targetLabel or "")
         set("ProbeTarget","tooltip",mode and "Left: add/remove Unit / Right: next Unit" or "Left: cycle destination / Right: next resource")
         set("ProbeEnemy","active",targetActive and "true" or "false")
         set("ProbeEnemy","text",mode and "Next attack" or multi and preview.enemyLabel or "")
         set("ProbeEnemy","tooltip",mode and "Left: next attack / Right: previous attack" or "Left: next enemy / Right: previous enemy")
-        set("ProbeGroup","active",multi and not mode and "true" or "false")
+        set("ProbeGroup","active",(locked or mode or multi) and "true" or "false")
+        set("ProbeGroup","interactable",(locked or (mode and preview.canLock) or (multi and not mode)) and "true" or "false")
         set("ProbeDamage","active",damage and "true" or "false")
         set("ProbeDamage","text",mode and "Combat" or "Damage")
-        set("ProbeGroup","text",multi and preview.groupLabel or "")
-        set("ProbeCombatText","fontSize",(mode or multi and preview.group) and "12" or "14")
+        set("ProbeGroup","text",locked and "Reset (R)" or mode and "Lock draft" or multi and preview.groupLabel or "")
+        set("ProbeGroup","tooltip",locked and "Right click: reset experimental lock (no actual wounds)" or mode and (preview.lockReason or "Freeze current defense draft; no wounds delivered") or "Left: toggle focused enemy in group / Right: clear group")
+        set("ProbeCombatText","fontSize",(locked or mode or multi and preview.group) and "12" or "14")
     end
     set("Canary","active",context.expanded and "true" or "false")
     if context.basicRead then
