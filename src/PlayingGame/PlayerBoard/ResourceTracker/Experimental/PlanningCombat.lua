@@ -2,6 +2,7 @@
 -- resistance and block allocation algorithms, without targeting/commitment.
 local properties=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyProperties")
 local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation")
+local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
 local M={}
 local config={
     attackTypes={
@@ -53,19 +54,17 @@ local function supported(entry)
     if perks and perks.cumbersome then return false,"Cumbersome Move deferred" end
     return true
 end
-function M.calculate(entries,result)
-    if #entries==0 then return nil end
-    if #entries~=1 then return {text="Multiple enemies: targeting pending",deferred=true} end
-    local e=entries[1]
+local function calculateEnemy(e,result,assigned)
     local ok,reason=supported(e)
     if not ok then return {text=reason,deferred=true} end
     local data,perks=e.data,e.perks
     local armour=data.armour+(tonumber(perks and perks.armour) or 0)
     local enemyAttacks=attacks.printed(data,perks,false,e.guid)
     local sources,items={},{}
-    for _,record in ipairs(result.observed or {}) do
+    local records=assigned or result.observed or {}
+    for _,record in ipairs(records) do
         if record.resources~=nil then
-            local source={key=record.guid,resources=record.resources}
+            local source={key=record.guid,resources=record.resources,phase=record.phase}
             sources[#sources+1]=source
             for _,kind in ipairs(config.attackTypes) do
                 local value=record.resources[kind.block]
@@ -77,7 +76,13 @@ function M.calculate(entries,result)
     end
     local function total(families,phase)
         local groups={}
-        for _,category in ipairs(families) do groups[#groups+1]={category=category,sources=sources} end
+        for _,category in ipairs(families) do
+            local eligible={}
+            for _,source in ipairs(sources) do
+                if source.phase==nil or source.phase==phase then eligible[#eligible+1]=source end
+            end
+            groups[#groups+1]={category=category,sources=eligible}
+        end
         return defence.attackTotal(groups,data,perks,phase)
     end
     local forts=defence.fortificationCount(data,perks)
@@ -106,5 +111,56 @@ function M.calculate(entries,result)
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,range=range,attack=attack,damage=damage,
         blocked=blocked,rangeDefeat=killed,attackSufficient=attack>=armour,incomplete=incomplete,text=text}
+end
+-- Keep the established single-enemy preview; multi-enemy planning requires
+-- explicit phase assignments so a Ranged source cannot be spent twice.
+function M.calculate(entries,result,draft)
+    if #entries<=1 then
+        if draft then draft.assignments={} draft.cursor=nil draft.enemy=nil end
+        if #entries==0 then return nil end
+        return calculateEnemy(entries[1],result)
+    end
+    if not draft then return {text="Multiple enemies: targeting pending",deferred=true} end
+    for _,e in ipairs(entries) do
+        local ok,reason=supported(e)
+        if not ok then return {text=reason,deferred=true} end
+    end
+    draft.assignments=draft.assignments or {}
+    local rows=targeting.rows(entries,result.observed,draft)
+    local recordsByEnemy,unassigned={},0
+    for _,row in ipairs(rows) do
+        if row.target then
+            local records=recordsByEnemy[row.target.enemy] or {}
+            records[#records+1]={guid=row.key,resources=row.resources,phase=row.target.phase}
+            recordsByEnemy[row.target.enemy]=records
+        else unassigned=unassigned+1 end
+    end
+    local results,totalDamage={},0
+    for _,e in ipairs(entries) do
+        local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {})
+        results[#results+1]=r
+        totalDamage=totalDamage+r.damage
+    end
+    local focus=1
+    for i,r in ipairs(results) do if r.guid==draft.enemy then focus=i break end end
+    draft.enemy=results[focus].guid
+    local row=results[focus]
+    local status=row.rangeDefeat and "R/S defeat" or ("Damage "..row.damage..(row.attackSufficient and " | Attack sufficient" or " | Attack short"))
+    local text=focus.."/"..#results.." "..row.name.." | Armour "..row.armour.."\nR/S "..row.range.." | Attack "..row.attack.." | "..status
+        .."\nTotal damage "..totalDamage.." | "..unassigned.." unassigned"..(row.incomplete and " | Partial" or "")
+    return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,
+        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results}
+end
+function M.click(preview,draft,action,button)
+    if not preview or not preview.multi then return false end
+    if action=="target" then return targeting.click(preview.rows,draft,button) end
+    if action=="enemy" then
+        local index=1
+        for i,e in ipairs(preview.enemies) do if e.guid==draft.enemy then index=i break end end
+        local nextIndex=(index-1+(button=="-2" and -1 or 1))%#preview.enemies+1
+        draft.enemy=preview.enemies[nextIndex].guid
+        return "navigate"
+    end
+    return false
 end
 return M
