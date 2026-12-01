@@ -35,7 +35,7 @@ local env={
     joinLang=function(parts) local s="" for _,part in ipairs(parts) do s=s..tostring(part) end return s end,
     resourceCardsPlayerCanEdit=function() return true end,
     rewindTransactionCanStartFresh=function() return true end,
-    rewindTransactionStart=function(fn) rewindStarts=rewindStarts+1 fn() return true end,
+    rewindTransactionStart=function(fn,_label) rewindStarts=rewindStarts+1 fn() return true end,
     rewindTransactionFinish=function() rewindFinishes=rewindFinishes+1 end,
     safeWaitFrames=function(_,fn) fn() end,
     safeWaitCondition=function(_,fn,predicate) assert(predicate(),"deployment ready");fn() end,
@@ -44,6 +44,12 @@ local env={
         gray="gray",white="white",red="red",possessed="possessed"},
     skillStateReplacement={skill="skillAlt"},
 }
+-- The same isolated environment is deliberately reused across test phases.
+-- Swap scenario-specific mocks through one setter rather than declaring
+-- the same fields repeatedly (which LuaLS reports as duplicate definitions).
+local function setMock(name,implementation)
+    env[name]=implementation
+end
 local function trap(guid,down)
     local obj={guid=guid,is_face_down=down,resting=true,isSmoothMoving=function() return false end}
     objects[guid]=obj
@@ -86,14 +92,14 @@ eq(env.zigguratPyramidSourceSpent("skill"),true,"Replacement skill GUID cannot b
 -- The transition coordinator must reset the board before each draw. The
 -- cleanup's actual object disposal is covered below separately.
 local realCleanup=env.zigguratPyramidCleanup
-env.zigguratPyramidCleanup=function(s,onComplete)
+setMock("zigguratPyramidCleanup",function(s,onComplete)
     cleanupCalls=cleanupCalls+1
     eq(s.phase,"transition","Cleanup is guarded against re-entry")
     objects={}
     env.gStates.monsterOffsetX=0 env.gStates.monsterOffsetZ=0
     s.cleanupDiagnostics={{guid="successful",disposition="removed",reason="discard"}}
     onComplete(true)
-end
+end)
 env.drawMonster=function(pile,player,id,faction)
     eq(player,hero,"Deployment remains on the current Hero mat")
     eq(env.gStates.monsterOffsetZ,0,"Every deployment uses the top row")
@@ -122,10 +128,10 @@ local finishTrap
 env.resourceCardsTrapCommitReady=function()
     return commitReady and env.zigguratPyramidTrapReady() or nil
 end
-env.resourceCardsRequestCombatWounds=function(_,onComplete)
+setMock("resourceCardsRequestCombatWounds",function(_,onComplete)
     eq(cleanupCalls,1,"No cleanup before trap damage is committed")
     finishTrap=onComplete
-end
+end)
 env.zigguratPyramidRefresh()
 eq(attributes["zigguratPyramidInteractClimb2:interactable"],"false","Stale preview cannot advance")
 commitReady=true
@@ -148,13 +154,13 @@ eq(attributes["zigguratPyramidInteractFight3:interactable"],"false","Third Fight
 commitReady=true
 env.zigguratPyramidRefresh()
 eq(attributes["zigguratPyramidInteractFight3:interactable"],"true","Third Fight button enabled for current trap")
-env.resourceCardsRequestCombatWounds=function(_,onComplete)
+setMock("resourceCardsRequestCombatWounds",function(_,onComplete)
     eq(cleanupCalls,2,"Final trap damage precedes fight cleanup")
     env.rewindTransactionStart(function()
         env.zigguratPyramidTrapResolved("draw3")
         onComplete("Combat damage 1")
     end,"Combat damage 1")
-end
+end)
 env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractFight3")
 eq(site.phase,"fight","Final fight is a separate encounter")
 eq(#draws,5,"Possessed pair deployed together")
@@ -187,13 +193,13 @@ object("ordinary","Card") object("deferred","Card") object("oldDiscard","Card")
 object("improvisation","Card") object("rage","Card") object("unplayedHandCard","Card")
 -- Simulate the real shallow zone omitting the tucked Rage, even though
 -- the calculator had found it and consumed it as Improvisation's cost.
-env.playerCombatObjects=function()
+setMock("playerCombatObjects",function()
     local list={}
     for guid,obj in pairs(objects) do
         if guid~="rage" and guid~="unplayedHandCard" then list[#list+1]=obj end
     end
     return list
-end
+end)
 site.phase="trap"
 site.previewObjects={improvisation=true,rage=true}
 env.zigguratPyramidCaptureCommit()
@@ -220,26 +226,26 @@ env.manaClaimRegisterForTurn=function() end
 env.scriptObjectId=function() return "" end
 env.isManaTokenFigurine=function(obj) return obj.type=="Figurine" end
 env.cleanupPlayedSkillAtEndTurn=function(obj) cleaned[obj.guid]=true;objects[obj.guid]=nil end
-env.cleanupPlayedCardAtEndTurn=function(obj,_,destination,intermediate)
+setMock("cleanupPlayedCardAtEndTurn",function(obj,_,destination,intermediate)
     eq(intermediate,true,"Only intermediate card cleanup")
     if obj.guid=="deferred" then retained[obj.guid]=true return destination,"retained" end
     assert(obj.guid~="oldDiscard","Already discarded card is never put into itself")
     obj.destruct()
     return destination,"removed"
-end
+end)
 env.resourceCardsResetZigguratEncounter=function() reset=reset+1 end
 -- Simulate an asynchronous TTS transfer: each card disposal must have
 -- its own frame window, rather than repeatedly merging into the same
 -- newly created deck in a single engine frame.
 local frame,previousTransfer=0,-3
 local callbacks={}
-env.safeWaitFrames=function(_,fn,count) callbacks[#callbacks+1]={fn=fn,count=count} end
+setMock("safeWaitFrames",function(_,fn,count) callbacks[#callbacks+1]={fn=fn,count=count} end)
 local originalDiscard=env.cleanupPlayedCardAtEndTurn
-env.cleanupPlayedCardAtEndTurn=function(...)
+setMock("cleanupPlayedCardAtEndTurn",function(...)
     assert(frame-previousTransfer>=3,"Consecutive card transfers require at least three frames")
     previousTransfer=frame
     return originalDiscard(...)
-end
+end)
 local completed=false
 realCleanup(site,function(ok,problem) assert(ok,tostring(problem));completed=true end)
 eq(completed,false,"Cleanup completion must wait for asynchronous transfers")
@@ -286,11 +292,11 @@ site.spent={} site.traps={} site.committedObjects={} site.committedMana={}
 site.previewMana={} site.phase="transition"
 local discardContents={}
 discard.getObjects=function() return discardContents end
-env.playerCombatObjects=function()
+setMock("playerCombatObjects",function()
     local list={}
     for _,obj in pairs(objects) do if not obj.atDiscard then list[#list+1]=obj end end
     return list
-end
+end)
 local transfers=0
 for _,guid in ipairs({"improvisation","promise","determination"}) do
     local obj=object(guid,"Card")
@@ -311,7 +317,7 @@ for _,guid in ipairs({"improvisation","promise","determination"}) do
         return deck
     end
 end
-env.cleanupPlayedCardAtEndTurn=function(obj,_,pile,intermediate)
+setMock("cleanupPlayedCardAtEndTurn",function(obj,_,pile,intermediate)
     eq(intermediate,true,"Site discard path")
     transfers=transfers+1
     obj.atDiscard=true
@@ -322,9 +328,9 @@ env.cleanupPlayedCardAtEndTurn=function(obj,_,pile,intermediate)
     end
     assert(pile~=nil,"Carried-forward discard destination before next card")
     return pile.putObject(obj),"removed","discard"
-end
+end)
 completed=false
-env.safeWaitCondition=function() error("Fast cleanup must not wait for each card to settle") end
+setMock("safeWaitCondition",function() error("Fast cleanup must not wait for each card to settle") end)
 realCleanup(site,function(ok,problem) assert(ok,tostring(problem));completed=true end)
 while #callbacks>0 do local cb=table.remove(callbacks,1) cb.fn() end
 eq(completed,true,"Three-card empty-pile cleanup finishes")
@@ -373,18 +379,18 @@ site.committedObjects={} site.traps={} site.claimed={} site.cleanupFailed=nil
 objects={}
 local notices={}
 env.safeBroadcastToColor=function(message,color,tint) notices[#notices+1]=message end
-env.safeWaitFrames=function(scope,fn,frames) fn() end
-env.safeWaitCondition=function(scope,fn,predicate,timeout,onTimeout)
+setMock("safeWaitFrames",function(scope,fn,frames) fn() end)
+setMock("safeWaitCondition",function(scope,fn,predicate,timeout,onTimeout)
     assert(not predicate(),"Mock discard settlement should remain incomplete")
     onTimeout()
-end
+end)
 env.playAreaCleanup.settled=function(seat,pending,expected) return false end
-env.zigguratPyramidCleanup=function(s,onComplete)
+setMock("zigguratPyramidCleanup",function(s,onComplete)
     s.cleanupDiagnostics={{guid="stuckCard",name="Rage",disposition="removed",reason="discard",
         inZoneAtCommit=true,inZoneAtCleanup=true,inCommittedScan=true}}
     s.cleanupExpectedDiscards={stuckCard=true}
     onComplete(true)
-end
+end)
 env.zigguratPyramidInteract({color="Red"},"-1","zigguratPyramidInteractClimb1")
 eq(site.cleanupFailed,true,"Timeout remains a recoverable failure")
 eq(#notices,1,"Timeout still warns the player")
