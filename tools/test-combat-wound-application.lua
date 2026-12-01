@@ -68,6 +68,13 @@ combatConfig.woundRecordPreview(1,items,{
     ["monsterA:1"]={heroWounds=2,discard=2},
     ["monsterB:1"]={heroWounds=1,discard=0}})
 local ledger=gStates.combatWoundApplication
+combatConfig.woundRecordPreview(2,{{key="monsterA:1"}},{["monsterA:1"]={heroWounds=7,discard=0}})
+local other=combatConfig.woundLedger(2)
+eq(other.preview["monsterA:1"].hand,7,"Other-seat preview owns separate ledger")
+eq(gStates.combatWoundApplication,ledger,"Other-seat preview cannot replace active ledger")
+eq(ledger.preview["monsterA:1"].hand,2,"Identical attack keys remain independent")
+require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").clearSeat(gStates,2)
+eq(gStates.combatWoundApplication,ledger,"Other-seat reset preserves live ledger")
 local allocations,h,d,changed=combatConfig.woundPending(ledger)
 eq(#allocations,2,"two distinct attacks")
 eq(h,3,"three Wounds to hand")
