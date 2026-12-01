@@ -5,6 +5,7 @@ local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Basi
 local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
 local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
 local shared=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SharedEffects")
+local links=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningLinks")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
@@ -34,12 +35,16 @@ local function readBasic(context)
                 choiceControls=context.choiceControls}
             if context.sharedRead then
                 planning.ruleAllowed=shared.ruleAllowed
-                planning.sharedEffects=shared.new(planning.choices,physical,day)
+                if context.linkedRead then
+                    planning.ruleAllowed=shared.linkedRuleAllowed
+                    planning.resolveLinks=links.resolve
+                end
+                planning.sharedEffects=shared.new(planning.choices,physical,day,context.linkedRead)
             end
         end
         local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
             readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
-            footprint=physical.footprint,manaColor=physical.manaColor,
+            footprint=physical.footprint,manaColor=physical.manaColor,overlapArea=physical.overlapArea,
             isMana=function(obj) return physical.manaColor(obj)~=nil end,
             isOtherEffect=function(obj)
                 local kind=physical.resourceObjectKind(obj)
@@ -60,6 +65,8 @@ local function readBasic(context)
             details[#details+1]=entry.guid.." "..entry.rule.." "..tostring(entry.posture or "unsupported")
                 ..(entry.powered and " powered" or "").." "..table.concat(fields," ")..(entry.skipped and " skipped" or "")
                 ..(entry.uncast and " uncast" or "")..(entry.partial and " partial" or "")
+                ..(entry.linkedBy and " boosted by "..entry.linkedBy or "")
+                ..(entry.consumedBy and " discarded by "..entry.consumedBy or "")
         end
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
             recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
@@ -147,6 +154,7 @@ function resourceTrackerExperimentStart(options)
         context.basicRead=options.basicRead==true or options.poweredRead==true
         context.poweredRead=options.poweredRead==true
         context.sharedRead=context.poweredRead and options.sharedRead==true
+        context.linkedRead=context.sharedRead and options.linkedRead==true
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
         context.selections={}
