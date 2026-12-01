@@ -250,12 +250,13 @@ local function activeVisualLines()
         positions[guid]=position
         return position or nil
     end
-    local function appendStatic(sourceGUID,targetGUID,color,noHead,frozen)
+    local function appendStatic(sourceGUID,targetGUID,color,noHead,frozen,dedupe)
         local from=frozen or positionOf(sourceGUID)
         local to=positionOf(targetGUID)
         if from==nil or to==nil then return end
         local key=sourceGUID.."\0"..targetGUID.."\0"..tostring(color)
             .."\0"..tostring(noHead==true).."\0"..tostring(frozen~=nil)
+        if dedupe and nextGeometry[key]~=nil then return end
         local cached=nextGeometry[key] or previousArrowGeometry[key]
         -- Exact X/Z comparisons preserve the original geometry for even tiny
         -- changes. Y is deliberately irrelevant at the fixed arrow height.
@@ -358,6 +359,17 @@ local function activeVisualLines()
 			lines[#lines+1]={points={from,to},color=assignmentColorFor(pending.kind),thickness=previewThickness,rotation={0,0,0}}
 		end
 	end
+    -- Disposable planning probe only. These are visual specifications, not
+    -- authoritative targets: do not add them to assignmentRegistry or persist.
+    -- The normal renderer, geometry cache and vector ownership remain shared.
+    if resourceTrackerExperimentVisualSpecs~=nil then
+        for seat=1,4 do
+            for _,spec in ipairs(resourceTrackerExperimentVisualSpecs[seat] or {}) do
+                appendStatic(spec.sourceGUID,spec.targetGUID,
+                    assignmentColorFor(attackAssignmentsKindFor(spec.resource)),false,nil,true)
+            end
+        end
+    end
     -- Removed assignments and missing objects are pruned automatically.
     previousArrowGeometry=nextGeometry
 	return lines
@@ -595,6 +607,11 @@ local function refreshRenderedLines(force,verify)
 	Global.setVectorLines(attackAssignmentsAppendVectorLines(current or Global.getVectorLines() or {},lines))
     if resourceCardsTraceMutation~=nil then resourceCardsTraceMutation("arrow.redraw",#lines.." lines") end
 	renderedSignature=signature
+end
+
+-- Explicit probe publish/clear, including when the live tracker is closed.
+function attackAssignmentsRefreshExperimentVisuals()
+    refreshRenderedLines(false,true)
 end
 
 function attackAssignmentsRefreshReadyUI()
