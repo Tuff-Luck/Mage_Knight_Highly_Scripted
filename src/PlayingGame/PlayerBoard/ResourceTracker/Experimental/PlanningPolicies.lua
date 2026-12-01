@@ -25,7 +25,7 @@ end
 -- Restrict payment to plain Actions with no competing special sources.
 -- If a Skill, Spell, Artifact or other unresolved upright effect is present,
 -- do not guess about its mana consumption. Still show unpowered estimates.
-function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,passiveSkill)
+function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,passiveSkill,linkedSkill)
     local cards,footprints,mana,powered,assigned={},{},{},{},{}
     local blocked=false
     local spellMana,cast={},{}
@@ -43,7 +43,7 @@ function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,pas
                 else blocked=true end
             end
         elseif physical.isOtherEffect(obj) then
-            if passiveSkill==nil or not passiveSkill(obj) or not physical.readyForXZ(obj) then blocked=true end
+            if not ((passiveSkill and passiveSkill(obj)) or (linkedSkill and linkedSkill(obj))) or not physical.readyForXZ(obj) then blocked=true end
         elseif physical.readyForXZ(obj) then
             local color=physical.manaColor(obj)
             if color~=nil then mana[#mana+1]={object=obj,color=color} end
