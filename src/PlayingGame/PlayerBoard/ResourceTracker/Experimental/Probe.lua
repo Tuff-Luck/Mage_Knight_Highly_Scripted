@@ -462,7 +462,7 @@ function resourceTrackerExperimentClick(player,button,id)
         scheduler.cancel(context)
         if context.basicRead and context.expanded then refreshBasic(context)
         else
-            if context.unitRead and not context.expanded then units.reset(context) end
+            if context.unitRead and not context.expanded and not context.phaseLock then units.reset(context) end
             publishVisuals(context)
             panels.render(UI,context)
         end
