@@ -11,6 +11,7 @@ local skillLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.P
 local units=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningUnits")
 local combatRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
 local visual=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningVisuals")
+local damageRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDamage")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
@@ -143,6 +144,16 @@ local function readBasic(context)
                 if obj~=nil then record.label=obj.getName() end
             end
             context.combatPreview=combatRead.calculate(enemies,result,context.combatDraft)
+            local level=1
+            for _,entry in ipairs(turnOrder or {}) do if entry.seatPos==context.seat then level=entry.level break end end
+            local eligible=damageRead.units(unitState,gameCards or {})
+            -- Site-restricted fights and unsupported enemy modifiers already defer in combatRead.
+            local damage=damageRead.calculate(context.combatPreview,context.damageDraft,eligible,
+                damageRead.heroArmour(level,unitState and unitState.nativeCommandCount),gameCards or {})
+            if context.combatPreview then
+                context.combatPreview.damagePreview=damage
+                context.combatPreview.damageMode=context.damageDraft.mode==true
+            end
         end
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)..(unitManaDeferred and " / unit mana deferred" or "")
@@ -279,6 +290,7 @@ function resourceTrackerExperimentStart(options)
         context.unitManaRead=context.unitRead and options.unitManaRead==true
         context.combatRead=context.poweredRead and options.combatRead==true
         context.combatDraft={assignments={}}
+        context.damageDraft={targets={}}
         units.reset(context)
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
@@ -346,7 +358,10 @@ function resourceTrackerExperimentClick(player,button,id)
     if contexts==nil or player==nil then return end
     local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
-        if action=="target" or action=="enemy" or action=="group" then
+        if action=="damageMode" or action=="damageAttack" or action=="damageUnit" then
+            if context.pendingRead~=nil then scheduler.cancel(context) refreshBasic(context) return end
+            damageRead.click(context.combatPreview and context.combatPreview.damagePreview,context.damageDraft,action,button)
+        elseif action=="target" or action=="enemy" or action=="group" then
             if context.pendingRead~=nil then
                 scheduler.cancel(context)
                 refreshBasic(context)
