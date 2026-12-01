@@ -26,7 +26,7 @@ assert(data:find('poweredLink={mode="stronger",bonus=2,',1,true),
     "Concentration powered Action link changed")
 
 local manaCode=section(src,'local manaColor=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects").manaColor',"-- Magic Talent's strong side")
-local bonusCode=section(src,"local function applyLinkedResourceBonus(effects,link)",
+local bonusCode=section(src,'local applyLinkedResourceBonus=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus")',
     'local effectManaPossibilities=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments").effectManaPossibilities')
 local linksCode=section(src,"-- The same floating red X visualises Throw",
     "-- Generic Skill-card links")
@@ -71,6 +71,9 @@ local env={
 }
 setmetatable(env,{__index=_G})
 env.require=function(name)
+    if name=="PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus" then
+        return assert(loadfile("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/LinkedBonus.lua","t",env))()
+    end
     if name=="PlayingGame.PlayerBoard.ResourceTracker.Core.PhysicalLinks" then
         return assert(loadfile("src/PlayingGame/PlayerBoard/ResourceTracker/Core/PhysicalLinks.lua","t",env))()
     end
