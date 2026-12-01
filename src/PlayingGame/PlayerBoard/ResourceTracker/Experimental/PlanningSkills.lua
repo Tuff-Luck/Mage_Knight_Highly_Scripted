@@ -21,7 +21,18 @@ function M.allowed(rule)
     if type(rule)~="table" then return false end
     for key in pairs(rule) do if not allowed[key] then return false end end
     -- Exclude entire choices with unresolved non-resource effects.
-    for _,effect in ipairs(rule.choices or {}) do if not amounts(effect) then return false end end
+    for _,effect in ipairs(rule.choices or {}) do
+        if not amounts(effect) then return false end
+        -- Explicit non-resource choice IDs such as boost can declare
+        -- unobserved conditions (e.g. On Her Own's no-recruitment bonus).
+        -- Admit only ordinary resource and elemental selection keys.
+        local key=effect.key
+        if key~=nil and not keys[key] and key~="fire" and key~="ice"
+            and key~="coldFire" and key~="fireAttack" and key~="iceAttack"
+            and key~="fireBlock" and key~="iceBlock" and key~="fireSiege" and key~="iceSiege" then
+            return false
+        end
+    end
     return true
 end
 function M.inventory(objects,playMembers,isCrystal,colorOf)
