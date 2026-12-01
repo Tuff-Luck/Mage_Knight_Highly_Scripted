@@ -3,7 +3,7 @@
 local M={}
 function M.specs(preview)
     local specs,seen={},{}
-    if not preview or not preview.multi then return specs end
+    if not preview then return specs end
     local function add(row,target)
         local key=row.guid..":"..target..":"..row.family
         if not seen[key] then
@@ -21,6 +21,14 @@ function M.specs(preview)
                     for guid in pairs(preview.group.members) do add(row,guid) end
                 end
             else add(row,row.target.enemy) end
+        end
+    end
+    local damage=preview.damagePreview
+    if damage then
+        for _,item in ipairs(damage.items) do
+            for _,entry in ipairs(damage.results[item.key].units) do
+                add({guid=item.owner,family="damage"},entry.unit.guid)
+            end
         end
     end
     table.sort(specs,function(a,b)
