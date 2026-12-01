@@ -25,7 +25,8 @@ local assignmentRegistry={}
 -- Once Damage has been committed, older targets and their lines are historical.
 -- Rewind Time (not moving a card) is the way to undo these assignments.
 local function combatCommittedLock()
-    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
+    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+    local ledger=storage.peek(gStates,storage.activeSeat(gStates,turnOrder))
     local lock=ledger~=nil and ledger.phaseLock or nil
     return lock~=nil and lock.turn==gStates.turnNumber and lock or nil
 end
