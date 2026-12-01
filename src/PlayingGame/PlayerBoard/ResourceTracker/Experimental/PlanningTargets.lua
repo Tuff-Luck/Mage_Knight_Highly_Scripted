@@ -11,7 +11,20 @@ local function amountFor(resources,family)
     end
     return out,sum
 end
-function M.rows(entries,records,draft)
+function M.group(entries,draft)
+    local members,ids,live={},{},{}
+    for _,entry in ipairs(entries) do
+        live[entry.guid]=true
+        if draft.group and draft.group[entry.guid] then
+            members[#members+1]=entry
+            ids[#ids+1]=entry.guid
+        end
+    end
+    for guid in pairs(draft.group or {}) do if not live[guid] then draft.group[guid]=nil end end
+    table.sort(ids)
+    return members,#ids>=2 and ("group:"..table.concat(ids,",")) or nil
+end
+function M.rows(entries,records,draft,groupKey)
     local rows,seen={},{}
     for _,record in ipairs(records or {}) do
         if type(record.resources)=="table" and not record.skipped then
@@ -30,6 +43,12 @@ function M.rows(entries,records,draft)
                         else
                             row.options[#row.options+1]={key=e.guid.."#"..family,enemy=e.guid,phase=family,label=name}
                         end
+                    end
+                    if groupKey and family~="block" then
+                        if family=="ranged" or family=="siege" then
+                            row.options[#row.options+1]={key=groupKey.."#range",enemy=groupKey,phase="range",label="Group R/S"}
+                        end
+                        row.options[#row.options+1]={key=groupKey.."#attack",enemy=groupKey,phase="attack",label="Group Attack"}
                     end
                     local selected=draft.assignments[key]
                     for _,option in ipairs(row.options) do
