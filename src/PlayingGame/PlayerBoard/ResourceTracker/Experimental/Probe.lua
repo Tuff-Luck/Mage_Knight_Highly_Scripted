@@ -7,6 +7,7 @@ local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Plann
 local shared=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SharedEffects")
 local links=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningLinks")
 local skills=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills")
+local skillLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkillLinks")
 local units=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningUnits")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
@@ -89,6 +90,9 @@ local function readBasic(context)
                 if context.skillRead then
                     local rules=skillResourceDefinitions or {}
                     planning.skillRules=rules
+                    if context.skillLinkRead then
+                        planning.linkedSkill,planning.resolveSkillLinks=skillLinks.new(planning.choices,day,physical,rules)
+                    end
                     planning.passiveSkill=function(obj)
                         return physical.resourceObjectKind(obj)=="skill" and skills.allowed(rules[obj.guid],unitState~=nil)
                     end
@@ -112,6 +116,7 @@ local function readBasic(context)
         local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
             readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
             footprint=physical.footprint,manaColor=physical.manaColor,overlapArea=physical.overlapArea,
+            resourceObjectKind=physical.resourceObjectKind,
             isMana=function(obj) return physical.manaColor(obj)~=nil end,
             isOtherEffect=function(obj)
                 local kind=physical.resourceObjectKind(obj)
@@ -137,6 +142,7 @@ local function readBasic(context)
                 ..(entry.powered and " powered" or "").." "..table.concat(fields," ")..(entry.skipped and " skipped" or "")
                 ..(entry.uncast and " uncast" or "")..(entry.partial and " partial" or "")
                 ..(entry.linkedBy and " boosted by "..entry.linkedBy or "")
+                ..(entry.linkedTarget and " linked to "..entry.linkedTarget or "")
                 ..(entry.consumedBy and " discarded by "..entry.consumedBy or "")
         end
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
@@ -247,6 +253,7 @@ function resourceTrackerExperimentStart(options)
         context.sharedRead=context.poweredRead and options.sharedRead==true
         context.linkedRead=context.sharedRead and options.linkedRead==true
         context.skillRead=context.sharedRead and options.skillRead==true
+        context.skillLinkRead=context.skillRead and options.skillLinkRead==true
         context.unitRead=context.sharedRead and options.unitRead==true
         context.unitManaRead=context.unitRead and options.unitManaRead==true
         units.reset(context)
@@ -307,7 +314,7 @@ end
 function resourceTrackerExperimentStartAll()
     return resourceTrackerExperimentStart({maxEnemyRows=1,showAllOnBlack=true,
         poweredRead=true,autoRead=true,choiceControls=true,sharedRead=true,
-        linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true})
+        linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true,skillLinkRead=true})
 end
 
 function resourceTrackerExperimentClick(player,button,id)
