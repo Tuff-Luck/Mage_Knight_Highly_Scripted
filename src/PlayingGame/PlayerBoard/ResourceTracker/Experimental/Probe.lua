@@ -9,6 +9,7 @@ local links=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Planni
 local skills=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills")
 local skillLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkillLinks")
 local units=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningUnits")
+local combatRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
@@ -21,6 +22,7 @@ local function readBasic(context)
     if zone==nil then
         context.readingText="No play area for this seat"
         context.move=0
+        context.combatPreview=nil
         choices.setRows(context,{})
         context.choiceLabel=choices.label(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
@@ -127,6 +129,10 @@ local function readBasic(context)
             local records,rows=units.evaluate(context,unitState,unitResourceDefinitions or {},planning.day,unitCounts)
             units.append(result,records,rows,context.choiceControls)
         end
+        if context.combatRead then
+            local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ)
+            context.combatPreview=combatRead.calculate(enemies,result)
+        end
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)..(unitManaDeferred and " / unit mana deferred" or "")
         choices.setRows(context,result.choiceRows)
@@ -148,7 +154,7 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
             recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
             cards=table.concat(details,"; "),unsettled=result.unsettled,
-            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred,unitManaOwners=unitOwners}
+            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred,unitManaOwners=unitOwners,combat=context.combatPreview}
         local cards={}
         for _,obj in ipairs(objects) do
             if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
@@ -167,6 +173,7 @@ local function refreshBasic(context)
     if ok then return result end
     context.move=0
     context.readingText="Read failed; see console"
+    context.combatPreview=nil
     choices.setRows(context,{})
     context.choiceLabel=choices.label(context)
     context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
@@ -193,7 +200,7 @@ local eventDeps={
     end,
     relevant=function(obj)
         return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil
-            or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj)
+            or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj) or combatRead.isEnemy(obj,monsterPugs or {})
     end,
     inside=function(context,obj)
         local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
@@ -244,7 +251,7 @@ function resourceTrackerExperimentStart(options)
         end
     end
     local xml=UI.getXmlTable()
-    local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack,options.poweredRead==true and options.choiceControls==true)
+    local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack,options.poweredRead==true and options.choiceControls==true,options.poweredRead==true and options.combatRead==true)
     if not ok then print("Multiplayer probe: "..tostring(combined)) return false end
     originalXml,contexts=xml,newContexts
     for seat,context in pairs(newContexts) do
@@ -256,6 +263,7 @@ function resourceTrackerExperimentStart(options)
         context.skillLinkRead=context.skillRead and options.skillLinkRead==true
         context.unitRead=context.sharedRead and options.unitRead==true
         context.unitManaRead=context.unitRead and options.unitManaRead==true
+        context.combatRead=context.poweredRead and options.combatRead==true
         units.reset(context)
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
@@ -288,7 +296,9 @@ function resourceTrackerExperimentStart(options)
                 context.ready=true
                 if context.basicRead then refreshBasic(context) end
                 print("Multiplayer probe: seat "..seat.." ("..context.visibility..") roots found")
-                for _,id in ipairs({"ResourceTrackerDetail","resourceTrackerText","MovemAmountPlainText","CombatEnemyRow1Name","Canary"}) do
+                local diagnosticIDs={"ResourceTrackerDetail","resourceTrackerText","MovemAmountPlainText","Canary"}
+                if not context.combatRead then diagnosticIDs[#diagnosticIDs+1]="CombatEnemyRow1Name" end
+                for _,id in ipairs(diagnosticIDs) do
                     local qualified=panels.id(seat,id)
                     print("  "..id.." active="..tostring(UI.getAttribute(qualified,"active"))
                         .." text="..tostring(UI.getAttribute(qualified,"text")))
@@ -314,7 +324,7 @@ end
 function resourceTrackerExperimentStartAll()
     return resourceTrackerExperimentStart({maxEnemyRows=1,showAllOnBlack=true,
         poweredRead=true,autoRead=true,choiceControls=true,sharedRead=true,
-        linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true,skillLinkRead=true})
+        linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true,skillLinkRead=true,combatRead=true})
 end
 
 function resourceTrackerExperimentClick(player,button,id)
