@@ -59,6 +59,15 @@ local function trap(guid,down)
 end
 isolate(read("src/Shared.lua"),"playAreaCleanup={}","--Shared physical dice roller",env)
 isolate(combat,"function zigguratPyramidState()","-- Public Fame/Reputation-integrated entry points.",env)
+-- Encounter lookup must tolerate an uninitialized game and absent site.
+local savedState=env.gStates
+env.gStates=nil
+eq(env.zigguratPyramidState(),nil,"No game state")
+env.gStates=savedState
+savedState.zigguratPyramidEncounter=nil
+eq(env.zigguratPyramidState(),nil,"No active site")
+savedState.zigguratPyramidEncounter=site
+eq(env.zigguratPyramidState(),site,"Current hero's encounter")
 local a,b,c=trap("a",false),trap("b",false),trap("c",false)
 eq(env.zigguratPyramidTrapReady(),nil,"Multiple face-up traps are not resolved")
 b.is_face_down=true c.is_face_down=true
