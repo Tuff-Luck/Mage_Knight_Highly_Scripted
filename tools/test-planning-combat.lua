@@ -27,4 +27,29 @@ a=run({name="Swift",pugType="green",attack={P={3}},armour=3,swiftness=true},{{bl
 assert(a.damage==3)
 assert(M.calculate({{},{}},{}) .deferred)
 assert(run({name="Summoner",pugType="green",monsters={"tan"},armour=3},{}).deferred)
-print("Independent single enemy combat preview passed")
+local second={name="Other",pugType="green",attack={P={4}},armour=3}
+local enemies={{guid="a",data=plain,settled=true},{guid="b",data=second,settled=true}}
+local records={observed={{guid="r",resources={ranged=3}},{guid="b",resources={block=4}},
+    {guid="a",resources={attack=3}}},unsupported=0}
+local draft={assignments={}}
+local multi=M.calculate(enemies,records,draft)
+assert(multi.damage==8 and multi.unassigned==3)
+draft.assignments["r#ranged"]="a#range"
+draft.assignments["b#block"]="b#block"
+draft.assignments["a#attack"]="b#attack"
+multi=M.calculate(enemies,records,draft)
+assert(multi.damage==0 and multi.enemies[1].rangeDefeat and multi.enemies[1].attack==0)
+assert(multi.enemies[2].attack==3 and multi.enemies[2].range==0)
+draft.assignments["r#ranged"]="b#attack"
+multi=M.calculate(enemies,records,draft)
+assert(multi.damage==4 and multi.enemies[1].range==0 and multi.enemies[2].attack==6)
+local other=M.calculate(enemies,records,{assignments={}})
+assert(other.damage==8 and other.unassigned==3)
+draft.cursor="r#ranged"
+assert(M.click(multi,draft,"target","-1")=="changed" and draft.assignments["r#ranged"]==nil)
+records.observed[3]=nil
+M.calculate(enemies,records,draft)
+assert(draft.assignments["a#attack"]==nil)
+M.calculate({enemies[1]},records,draft)
+assert(next(draft.assignments)==nil)
+print("Independent single and multiple enemy combat preview passed")
