@@ -336,7 +336,7 @@ function resourceTrackerExperimentClick(player,button,id)
     if contexts==nil or player==nil then return end
     local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
-        if action=="target" or action=="enemy" then
+        if action=="target" or action=="enemy" or action=="group" then
             if context.pendingRead~=nil then
                 scheduler.cancel(context)
                 refreshBasic(context)
