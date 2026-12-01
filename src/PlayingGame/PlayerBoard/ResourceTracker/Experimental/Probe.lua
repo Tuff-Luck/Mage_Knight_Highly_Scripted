@@ -12,25 +12,34 @@ local units=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Planni
 local combatRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
 local visual=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningVisuals")
 local damageRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDamage")
+local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
 
 local function publishVisuals(context)
     if resourceTrackerExperimentVisualSpecs==nil or not context.combatRead then return end
-    resourceTrackerExperimentVisualSpecs[context.seat]=context.expanded and visual.specs(context.combatPreview) or nil
+    local preview=context.combatPreview
+    resourceTrackerExperimentVisualSpecs[context.seat]=context.expanded and not (preview and preview.lockInvalid) and visual.specs(preview) or nil
     attackAssignmentsRefreshExperimentVisuals()
 end
 
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded then return false end
     context.readCount=(context.readCount or 0)+1
+    local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.currentRound)..":"..tostring(gStates.dayRound)
+    if context.phaseEpoch~=epoch then
+        context.phaseEpoch=epoch
+        context.phaseLock=nil
+        context.phaseCandidate=nil
+    end
     local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
     local zone=guid~=nil and getObjectFromGUID(guid) or nil
     if zone==nil then
         context.readingText="No play area for this seat"
         context.move=0
-        context.combatPreview=nil
+        context.phaseCandidate=nil
+        context.combatPreview=context.phaseLock and {locked=true,lockInvalid=true,text="Draft locked: play area missing",damagePreview=context.phaseLock.damage,damageMode=context.damageDraft.mode==true} or nil
         choices.setRows(context,{})
         context.choiceLabel=choices.label(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
@@ -143,16 +152,40 @@ local function readBasic(context)
                 local obj=getObjectFromGUID(record.guid)
                 if obj~=nil then record.label=obj.getName() end
             end
-            context.combatPreview=combatRead.calculate(enemies,result,context.combatDraft)
+            local combatDraft=context.phaseLock and phase.copy(context.combatDraft) or context.combatDraft
+            local damageDraft=context.phaseLock and phase.copy(context.damageDraft) or context.damageDraft
+            context.combatPreview=combatRead.calculate(enemies,result,combatDraft)
             local level=1
             for _,entry in ipairs(turnOrder or {}) do if entry.seatPos==context.seat then level=entry.level break end end
             local eligible=damageRead.units(unitState,gameCards or {})
             -- Site-restricted fights and unsupported enemy modifiers already defer in combatRead.
-            local damage=damageRead.calculate(context.combatPreview,context.damageDraft,eligible,
-                damageRead.heroArmour(level,unitState and unitState.nativeCommandCount),gameCards or {})
+            local heroArmour=damageRead.heroArmour(level,unitState and unitState.nativeCommandCount)
+            local damage=damageRead.calculate(context.combatPreview,damageDraft,eligible,heroArmour,gameCards or {})
             if context.combatPreview then
                 context.combatPreview.damagePreview=damage
-                context.combatPreview.damageMode=context.damageDraft.mode==true
+                context.combatPreview.damageMode=damageDraft.mode==true
+            end
+            result.unitManaDeferred=unitManaDeferred
+            local candidate,reason=phase.candidate(context.combatPreview,result,combatDraft,damageDraft,eligible,heroArmour,epoch)
+            context.phaseCandidate=candidate
+            if context.phaseLock then
+                if phase.check(context.phaseLock,candidate) then
+                    context.combatDraft=combatDraft
+                    context.combatPreview.locked=true
+                    context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)
+                    context.combatPreview.damageMode=context.damageDraft.mode==true
+                    context.combatPreview.attackRows=phase.attackRows(context.combatPreview)
+                    context.combatPreview.targetLabel=phase.targetLabel(context.combatPreview.attackRows,context.combatDraft)
+                else
+                    -- Keep the frozen damage even when a physical change makes
+                    -- the new calculation invalid. No new verdict or arrows.
+                    context.combatPreview={locked=true,lockInvalid=true,
+                        text="Draft locked: defense changed\nRestore early resources or reset draft",
+                        damagePreview=phase.copy(context.phaseLock.damage),damageMode=context.damageDraft.mode==true}
+                end
+            elseif context.combatPreview then
+                context.combatPreview.canLock=candidate~=nil
+                context.combatPreview.lockReason=reason
             end
         end
         context.move=reading.familyTotal(result,"move")
@@ -196,7 +229,8 @@ local function refreshBasic(context)
     if ok then return result end
     context.move=0
     context.readingText="Read failed; see console"
-    context.combatPreview=nil
+    context.phaseCandidate=nil
+    context.combatPreview=context.phaseLock and {locked=true,lockInvalid=true,text="Draft locked: read failed",damagePreview=phase.copy(context.phaseLock.damage),damageMode=context.damageDraft.mode==true} or nil
     choices.setRows(context,{})
     context.choiceLabel=choices.label(context)
     context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
@@ -291,6 +325,7 @@ function resourceTrackerExperimentStart(options)
         context.combatRead=context.poweredRead and options.combatRead==true
         context.combatDraft={assignments={}}
         context.damageDraft={targets={}}
+        context.phaseLock=nil
         units.reset(context)
         context.autoRead=options.autoRead==true and context.basicRead
         context.choiceControls=context.poweredRead and options.choiceControls==true
@@ -358,7 +393,28 @@ function resourceTrackerExperimentClick(player,button,id)
     if contexts==nil or player==nil then return end
     local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
-        if action=="damageMode" or action=="damageAttack" or action=="damageUnit" then
+        if action=="phaseLock" then
+            if context.phaseLock then
+                if button=="-2" then context.phaseLock=nil else return end
+            else
+                if button~="-1" or context.pendingRead~=nil then return end
+                local displayed=context.phaseCandidate
+                if not displayed then return end
+                -- Refresh the current physical snapshot before locking.
+                if not refreshBasic(context) or not phase.check(displayed,context.phaseCandidate) then return end
+                context.phaseLock=phase.begin(context.phaseCandidate)
+                context.damageDraft.mode=false
+            end
+        elseif context.phaseLock and action=="damageMode" then
+            if button~="-1" then return end
+            context.damageDraft.mode=not context.damageDraft.mode
+        elseif context.phaseLock and (action=="damageAttack" or action=="damageUnit" or action=="group") then
+            return
+        elseif context.phaseLock and action=="target" then
+            local preview=context.combatPreview
+            if not preview or preview.lockInvalid or context.pendingRead~=nil then return end
+            phase.clickTarget(preview.attackRows,context.combatDraft,button)
+        elseif action=="damageMode" or action=="damageAttack" or action=="damageUnit" then
             if context.pendingRead~=nil then scheduler.cancel(context) refreshBasic(context) return end
             damageRead.click(context.combatPreview and context.combatPreview.damagePreview,context.damageDraft,action,button)
         elseif action=="target" or action=="enemy" or action=="group" then
