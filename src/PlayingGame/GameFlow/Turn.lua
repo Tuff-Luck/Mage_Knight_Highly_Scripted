@@ -268,6 +268,7 @@ function startOfTurn()
     gStates.resourceCardWoundSnapshots={}
     -- New turns start fresh; a save/reload within the turn preserves the ledger.
     gStates.combatWoundApplication=nil
+    gStates.combatWoundApplicationsBySeat=nil
     gStates.zigguratPyramidEncounter=nil
 	if currentPlayer~=nil then
         currentPlayer.puppetMasterUsed=false
