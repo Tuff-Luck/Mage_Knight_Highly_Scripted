@@ -39,6 +39,12 @@ function M.zone(contexts,ctx,deps)
     if ctx==nil or ctx.zoneInfo==nil or ctx.obj==nil then return end
     local context=contexts[ctx.zoneInfo.seatPos]
     if context==nil or not deps.valid(context) then return end
+    if ctx.zoneInfo.kind=="unit" then
+        if deps.unitRelevant and deps.unitRelevant(context,ctx.obj) then
+            M.queue(context,ctx.objGUID,ctx.obj.type=="Dice",deps)
+        end
+        return
+    end
     if ctx.zoneInfo.kind=="crystal" then
         if deps.inventoryRelevant and deps.inventoryRelevant(context,ctx.obj) then
             M.queue(context,ctx.objGUID,false,deps)
