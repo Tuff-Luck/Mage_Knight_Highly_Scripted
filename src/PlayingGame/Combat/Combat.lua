@@ -3532,8 +3532,10 @@ end
 
 -- Sequential trap encounters share a turn, not a damage ledger.
 function zigguratPyramidState()
-	local site=gStates~=nil and gStates.zigguratPyramidEncounter or nil
-	local hero=site~=nil and turnOrder[gStates.turnNumber] or nil
+	if gStates==nil then return nil end
+	local site=gStates.zigguratPyramidEncounter
+	if site==nil then return nil end
+	local hero=turnOrder[gStates.turnNumber]
 	if hero~=nil and site.turn==gStates.turnNumber and site.seat==hero.seatPos then return site end
 end
 
