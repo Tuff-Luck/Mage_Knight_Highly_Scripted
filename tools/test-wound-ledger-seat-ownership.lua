@@ -19,6 +19,9 @@ assert(other~=live and s.combatWoundApplicationsBySeat["4"]==other)
 assert(M.ensure(s,4,2)==other and M.ensure(s,2,2)==live)
 local transaction={seat=2,turn=1,ledger=live}
 assert(M.matchesActiveTransaction(s,order,transaction))
+order[1].mage="Dummy"
+assert(not M.matchesActiveTransaction(s,order,transaction))
+order[1].mage=nil
 assert(not M.matchesActiveTransaction(s,order,{seat=4,turn=1,ledger=other}))
 assert(not M.matchesActiveTransaction(s,order,{seat=2,turn=2,ledger=live}))
 assert(not M.matchesActiveTransaction(s,order,{seat=2,turn=1,ledger=other}))

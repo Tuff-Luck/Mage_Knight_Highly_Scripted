@@ -25,7 +25,8 @@ function M.matchesActiveTransaction(state,order,transaction)
     if type(transaction)~="table" or not state or not valid(transaction.seat)
         or type(transaction.ledger)~="table" then return false end
     return transaction.turn==state.turnNumber
-        and M.activeSeat(state,order)==transaction.seat
+        and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CombatParticipants").activeIndex(
+            state,order,transaction.seat)~=nil
         and M.peek(state,transaction.seat)==transaction.ledger
 end
 local function new(seat)

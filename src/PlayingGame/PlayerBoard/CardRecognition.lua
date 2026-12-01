@@ -2315,6 +2315,25 @@ combatConfig.woundPending=function(ledger)
     return allocations,hand,discard,changed,effects
 end
 
+-- Resolve permissions independently of panel visibility and calculation
+-- ownership. Off-turn eligibility is available to future callers, but no
+-- existing wound commit is permitted to opt into it yet.
+combatConfig.woundParticipantIndex=function(seat,color,allowCoop)
+    return require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CombatParticipants").editorIndex(
+        gStates,turnOrder,seat,color,allowCoop,resourceCardsPlayerCanEdit,
+        function(index,hero)
+            if type(playerDropoutInactive)~="function" or hero.turnOrderTokenGUID==nil then return nil end
+            local token=getObjectFromGUID(hero.turnOrderTokenGUID)
+            return {inactive=playerDropoutInactive(index),
+                tokenFaceDown=token~=nil and token.is_face_down==true}
+        end,
+        function(editorColor,ownerSeat)
+            local editor=Player~=nil and Player[editorColor] or nil
+            return editor~=nil and editor.seated==true
+                and legalPlayerCheck(editorColor,ownerSeat,"NoDummyException")==true
+        end)
+end
+
 -- The pure fingerprint service accepts explicit seat-owned inputs.
 -- Only the live active calculator is authorized to supply them for now.
 combatConfig.decisionFingerprint=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint
@@ -2637,7 +2656,8 @@ combatConfig.woundConfirmChoice=function(player,id)
     if id~="CombatDamageConfirmApply"
         or combatConfig.woundApplying or combatConfig.woundTransactionPending then return end
     local function stillCurrent()
-        return resourceCardsPanelOpen() and resourceCardsPlayerCanEdit(color)
+        return resourceCardsPanelOpen()
+            and combatConfig.woundParticipantIndex(confirmation.seat,color,false)~=nil
             and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").matchesActiveTransaction(gStates,turnOrder,confirmation)
             and (confirmation.trapGUID==nil or zigguratPyramidTrapReady()==confirmation.trapGUID)
             and combatConfig.woundCommitSignature(confirmation.ledger)==confirmation.signature
@@ -2774,7 +2794,8 @@ function resourceCardsApplyCombatWounds(player,onComplete,transaction)
     if transaction~=nil then
         -- Use the exact ledger confirmed before the rewind checkpoint.
         -- Do not silently select/create a different active player's ledger.
-        if player==nil or transaction.color~=player.color
+        if type(transaction)~="table" or player==nil or transaction.color~=player.color
+            or combatConfig.woundParticipantIndex(transaction.seat,player.color,false)==nil
             or not storage.matchesActiveTransaction(gStates,turnOrder,transaction) then return false end
         seat,ledger=transaction.seat,transaction.ledger
     else
