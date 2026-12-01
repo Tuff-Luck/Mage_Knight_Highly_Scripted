@@ -90,7 +90,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
         or forts==1 and total({"siege"},"range") or 0
     local attack=total({"attack","ranged","siege"},"attack")
     local killed=groupRangeDefeat==true or range>=armour
-    local damage,blocked,lines=0,true,{}
+    local damage,blocked,lines,damageItems=0,true,{},{}
     if not killed then
         local plan,solved=solver.solve(enemyAttacks,items,0)
         for i,a in ipairs(enemyAttacks) do
@@ -98,8 +98,11 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
             local need=a.value*(a.swift and 2 or 1)
             local spent=solver.spent(a,solved,step.used)
             if not step.blocked then
-                damage=damage+a.value*(a.brutal and 2 or 1)
+                local value=a.value*(a.brutal and 2 or 1)
+                damage=damage+value
                 blocked=false
+                damageItems[#damageItems+1]={key=e.guid..":"..a.slot,owner=e.guid,name=data.name,type=a.key,
+                    damage=value,poison=a.poison,paralyse=a.paralyse,assassination=a.assassination}
             end
             lines[#lines+1]=a.key.." "..spent.."/"..need..(step.blocked and " blocked" or " unblocked")
         end
@@ -109,7 +112,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     if killed then text=text.."R/S defeat"
     else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
     if incomplete then text=text.."\nPartial resources" end
-    return {guid=e.guid,name=data.name,armour=armour,range=range,attack=attack,damage=damage,
+    return {guid=e.guid,name=data.name,armour=armour,range=range,attack=attack,damage=damage,damageItems=damageItems,
         blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text}
 end
 -- Keep the established single-enemy preview; multi-enemy planning requires
