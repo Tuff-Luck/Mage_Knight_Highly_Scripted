@@ -10,9 +10,16 @@ local skills=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Plann
 local skillLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkillLinks")
 local units=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningUnits")
 local combatRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
+local visual=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningVisuals")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local originalXml,contexts=nil,nil
+
+local function publishVisuals(context)
+    if resourceTrackerExperimentVisualSpecs==nil or not context.combatRead then return end
+    resourceTrackerExperimentVisualSpecs[context.seat]=context.expanded and visual.specs(context.combatPreview) or nil
+    attackAssignmentsRefreshExperimentVisuals()
+end
 
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded then return false end
@@ -167,6 +174,7 @@ local function readBasic(context)
             .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
             .."read="..result.recognized.." skipped="..result.unsupported)
     end
+    publishVisuals(context)
     panels.render(UI,context)
     return true
 end
@@ -181,6 +189,7 @@ local function refreshBasic(context)
     choices.setRows(context,{})
     context.choiceLabel=choices.label(context)
     context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
+    publishVisuals(context)
     panels.render(UI,context)
     print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
     return false
@@ -258,6 +267,7 @@ function resourceTrackerExperimentStart(options)
     local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack,options.poweredRead==true and options.choiceControls==true,options.poweredRead==true and options.combatRead==true)
     if not ok then print("Multiplayer probe: "..tostring(combined)) return false end
     originalXml,contexts=xml,newContexts
+    if options.poweredRead==true and options.combatRead==true then resourceTrackerExperimentVisualSpecs={} end
     for seat,context in pairs(newContexts) do
         context.basicRead=options.basicRead==true or options.poweredRead==true
         context.poweredRead=options.poweredRead==true
@@ -382,6 +392,7 @@ function resourceTrackerExperimentClick(player,button,id)
         if context.basicRead and context.expanded then refreshBasic(context)
         else
             if context.unitRead and not context.expanded then units.reset(context) end
+            publishVisuals(context)
             panels.render(UI,context)
         end
     end
@@ -434,6 +445,10 @@ function resourceTrackerExperimentStop()
     if originalXml==nil then return false end
     local xml=originalXml
     resourceTrackerExperimentEvents=nil
+    if resourceTrackerExperimentVisualSpecs~=nil then
+        resourceTrackerExperimentVisualSpecs=nil
+        attackAssignmentsRefreshExperimentVisuals()
+    end
     for _,context in pairs(contexts or {}) do scheduler.cancel(context) end
     originalXml,contexts=nil,nil
     local ok,err=pcall(UI.setXmlTable,xml)
