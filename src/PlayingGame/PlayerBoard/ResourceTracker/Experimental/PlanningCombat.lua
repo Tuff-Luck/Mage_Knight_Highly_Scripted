@@ -21,7 +21,7 @@ local config={
 local defence=properties.defences(config)
 local attacks=properties.attacks(config.attackTypes,defence.hasTrait,defence.fortificationCount)
 local solver=blocks.solver(config)
-local ordinary={green=true,grey=true,gray=true,brown=true,tan=true,violet=true,purple=true,white=true,red=true}
+local ordinary={green=true,grey=true,gray=true,brown=true,tan=true,yellow=true,violet=true,purple=true,white=true,red=true}
 local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true,wallFortified=true,
     unfortified=true,pResist=true,fResist=true,iResist=true,mResist=true,swiftness=true,brutal=true,
     poison=true,paralyse=true,assassination=true,cumbersome=true}
