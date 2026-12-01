@@ -3510,7 +3510,7 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if liveDefense~=nil then combatConfig.flexibleDefenseCheckedLock=nil end
     rowBlock=trackerPrivate.earlyCombatPhase.snapshot(
         entries,groups,groupOf,rowBlock,earlyLock,combatConfig.phasePreview)
-    if liveDefense~=nil then
+    if liveDefense~=nil and earlyLock~=nil then
         local _,candidate=trackerPrivate.damagePreparation.build(entries,groups,liveDefense,{}, {})
         local valid=trackerPrivate.damagePreparation.defenseOutcomeMatches(earlyLock.defenseOutcome,candidate)
         -- Identical unblocked inputs alone do not distinguish an attackless
@@ -6576,10 +6576,12 @@ end
 
 function resourceCardsTranquilityDrawClicked(player,value,id)
     if player==nil or value~="-1" or not resourceCardsDetailsOpen()
-        or not resourceCardsPlayerCanEdit(player.color) then return end
-    local guid=type(id)=="string" and id:match("^ResourceCardChoice_([0-9a-f]+)_tranquilityDraw$")
+        or not resourceCardsPlayerCanEdit(player.color) or gStates==nil
+        or type(id)~="string" then return end
+    local guid=id:match("^ResourceCardChoice_([0-9a-f]+)_tranquilityDraw$")
+    if guid==nil then return end
     local active=turnOrder[gStates.turnNumber]
-    if guid==nil or active==nil or not cardInSeatPlayArea(guid,active.seatPos)
+    if active==nil or not cardInSeatPlayArea(guid,active.seatPos)
         or combatConfig.phaseObjectLocked(guid) then return end
     local card=getObjectFromGUID(guid)
     local data=gameCards[guid]
