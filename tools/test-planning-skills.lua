@@ -31,6 +31,12 @@ selection["1906f4"]={effect="fireAttack"}
 ok,amount=get(day,"1906f4")
 assert(ok and amount.attackFire==2)
 assert(not skills.allowed(skillResourceDefinitions["257c0c"]))
+assert(skills.allowed(skillResourceDefinitions["257c0c"],true))
+local forward=skills.new(choices,true,{}, {units={{guid="a",ready=true,unwounded=true},
+    {guid="b",ready=false,unwounded=true},{guid="c",ready=true,unwounded=false},
+    {guid="d",ready=true,unwounded=true}}})
+local fOK,fAmount=get(forward,"257c0c")
+assert(fOK and fAmount.move==2)
 assert(not skills.allowed(skillResourceDefinitions["33d341"]))
 local inv=skills.inventory({{guid="a",color="Red"},{guid="a",color="Red"},
     {guid="b",color="Blue"},{guid="c",color="Green"}},{b=true},function() return true end,function(o) return o.color end)
