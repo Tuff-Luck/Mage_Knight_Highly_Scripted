@@ -6902,7 +6902,7 @@ function resourceCardsBattleHardenedAttackClicked(player,value,id)
 end
 
 function resourceCardsConversionClicked(player,value,id)
-    return trackerPrivate.combatInteraction.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig)
+    return trackerPrivate.combatInteraction.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig,choiceExpandedByGUID)
 end
 
 -- Explicit decisions for official starting cards that have a secondary effect.
