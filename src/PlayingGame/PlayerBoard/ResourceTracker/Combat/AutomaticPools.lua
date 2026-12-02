@@ -90,7 +90,7 @@ function M.plan(ctx)
     local sources,rows=ctx.sources,ctx.allocated
     local byKey,ordered,move,influence,moveUsed={},{},{},{},{}
     local summary={diplomacy=0,psychic=0,attack=0,ranged=0,moveSpent=0,influenceSpent=0}
-    local locked=ctx.locked or function() return false end
+    local locked=ctx.locked or function(_) return false end
     for _,source in ipairs(sources) do
         byKey[source.key]=source
         ordered[#ordered+1]=source
