@@ -39,6 +39,18 @@ eq(a[2].sources[1].key,"card#1","Original targeting identity retained")
 eq(a[1].details[1].detail.amount,2,"Primary detail reduced")
 eq(a[1].sources[1],source,"Primary source identity retained")
 eq(source.attack+a[2].sources[1].attack+a[3].sources[1].attack,5,"Converted points conserved")
+eq(a[2].sources[1].convertedResource,"attackFire","Secondary portion retains divisible identity")
+eq(a[2].sources[1].convertedAmount,2,"Secondary converted amount matches assigned points")
+eq(source.convertedAmount,2,"Primary converted amount matches remainder")
+source=base()
+source.convertedResource,source.convertedFamily,source.convertedAmount="blockIce","block",6
+source.block,source.resources.blockIce=6,6
+source.details={{key="blockIce",family="block",amount=6,typeKey="I"}}
+counts={p=1,a=3}
+a=run(source,false)
+eq(source.block,3,"Three converted Block remain on primary")
+eq(a[2].sources[1].block,3,"Three converted Block assigned to secondary")
+eq(a[2].sources[1].convertedResource,"blockIce","Secondary Block remains divisible and elemental")
 source=base()
 source.convertedResource,source.convertedFamily,source.convertedAmount="siege","siege",3
 source.siege,source.resources.siege=3,3

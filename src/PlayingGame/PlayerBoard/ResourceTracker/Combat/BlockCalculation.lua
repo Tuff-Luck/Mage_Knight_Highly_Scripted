@@ -291,7 +291,10 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
                     local value=tonumber(source.resources[field.key]) or 0
                     if field.family=="block" and value>0 then
                         -- Repeated Block icons (Shield of the Fallen Kings) are separate, equal effects.
-                        local repeats=tonumber(source.repeatBlocks) or 1
+                        -- Converted Block is a pool of individual points,
+                        -- including portions sent to secondary enemy targets.
+                        local repeats=source.convertedResource==field.key
+                            and math.max(1,math.floor(value)) or tonumber(source.repeatBlocks) or 1
                         local firstBonus=tonumber(source.ambushFirstBlockBonus) or 0
                         local unboosted=value-firstBonus
                         if repeats<2 or unboosted%repeats~=0 then

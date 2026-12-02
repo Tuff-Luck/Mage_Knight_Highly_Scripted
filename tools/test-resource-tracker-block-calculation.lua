@@ -218,6 +218,17 @@ run("resource-tracker-block-results",function()
     eq(multiUsed.shield,true,"Repeated source committed")
     eq(multiOwners.shield.multi,true,"First attack owner retained")
     eq(multiOwners.shield.summon,true,"Summoned owner retained")
+    local _,ordinaryMultiDamage=calculate(e,{source("ordinaryMulti",6)},cache)
+    eq(ordinaryMultiDamage,3,"Ordinary Block remains indivisible")
+    local _,convertedDamage,_,convertedAll=calculate(e,
+        {source("converted",6,{convertedResource="block",convertedFamily="block",convertedAmount=6})},cache)
+    eq(convertedDamage,0,"Converted Block can cover separate attacks")
+    eq(convertedAll,true,"Both attacks blocked by one converted pool")
+    local iceEnemy=enemy("iceMulti",{{key="F",value=2},{key="F",value=2}})
+    local _,iceDamage=calculate(iceEnemy,
+        {source("convertedIce",4,{resources={blockIce=4},convertedResource="blockIce",
+            convertedFamily="block",convertedAmount=4})},cache)
+    eq(iceDamage,0,"Converted elemental Block retains efficiency on separate attacks")
     e=enemy("psychic",{{key="M",value=1},{key="M",value=1}})
     local _,psychicDamage,_,psychicAll,_,_,_,_,_,_,psychicKeys=calculate(e,
         {source("influence",0,{psychicInfluenceCounts=true,psychicInfluence=2})},cache)

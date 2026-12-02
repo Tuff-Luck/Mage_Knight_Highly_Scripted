@@ -844,44 +844,18 @@ local function combatAssignmentSources(seat)
             and record.repeatLink.count>1
         local key=not record.powered and "block"
             or diplomacy.element=="I" and "blockIce" or "blockFire"
-        if copied and record.powered then
-            local amounts={blockFire=0,blockIce=0}
+        if copied then
+            -- Each copied use grants permission to spend points from the same
+            -- Influence pool; its chosen element and targets are independent.
             for index=1,record.repeatLink.count do
-                local element=diplomacy.elementUses~=nil
-                    and diplomacy.elementUses[index]=="I"
-                    and "blockIce" or "blockFire"
-                amounts[element]=amounts[element]+(diplomacy.blockUses[index] or 0)
-            end
-            key=amounts.blockFire>0 and "blockFire" or "blockIce"
-            if diplomacy.block>0 then
-                converted("8c3de6","convertBlock",key,diplomacy.block,diplomacy.block)
-                local source=sources[#sources]
-                -- A copied card is one composite Block, even when its two
-                -- uses have different elements. The two typed details must
-                -- share one target and must never be divided by right-click.
-                source.convertedResource=nil
-                source.convertedAmount=nil
-                source.resources={}
-                source.details={}
-                for _,field in ipairs({"blockFire","blockIce"}) do
-                    local amount=amounts[field]
-                    if amount>0 then
-                        source.resources[field]=amount
-                        source.details[#source.details+1]={
-                            text=field.." "..amount,amount=amount,
-                            icon="MKChoiceBlock",key=field,family="block",
-                            typeKey=field=="blockFire" and "F" or "I"}
-                    end
-                end
+                local amount=diplomacy.blockUses[index] or 0
+                local useKey=not record.powered and "block"
+                    or (diplomacy.elementUses~=nil and diplomacy.elementUses[index]=="I"
+                        and "blockIce" or "blockFire")
+                converted("8c3de6","convertBlock"..index,useKey,amount,amount)
             end
         else
             converted("8c3de6","convertBlock",key,diplomacy.block,diplomacy.block)
-            if copied and diplomacy.block>0 then
-                -- Three basic uses also form one composite Physical Block.
-                local source=sources[#sources]
-                source.convertedResource=nil
-                source.convertedAmount=nil
-            end
         end
     end
     -- Shield of the Fallen Kings gives separate Block effects, not one
