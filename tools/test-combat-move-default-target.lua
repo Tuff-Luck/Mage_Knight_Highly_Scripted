@@ -28,7 +28,7 @@ assert(cardOptions:find('combatEntry.icon="move"',1,true)
 assert(cardOptions:find('entry.stackedIcons={"block","influence"}',1,true)
     and cardOptions:find('if category=="influence" and combatPsychicActive',1,true),
     "Psychic Block option must use full-size shield + Influence icons")
-assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('image=stackedAsset.name,width=82,height=82',1,true)
+assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('image=stackedAsset.name,width=badge and 48 or 82,height=badge and 48 or 82',1,true)
     and read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('for _,stackedIcon in ipairs(entry.stackedIcons)',1,true),
     "Composite icons must reuse Tempered Steel's full-size stacked rendering")
 assert(cardOptions:find('combatConfig.moveRoleAvailable',1,true),
