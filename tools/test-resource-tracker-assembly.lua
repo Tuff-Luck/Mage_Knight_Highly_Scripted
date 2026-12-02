@@ -241,6 +241,14 @@ local function upvalue(fn,wanted)
     error("Missing upvalue "..wanted)
 end
 local config=upvalue(env.resourceCardsCombatAssignSource,"combatConfig")
+local runtime=upvalue(config.planAutomaticPools,"trackerPrivate")
+local originalEarlyResolve=runtime.earlyCombatPhase.resolve
+local previewCalls=0
+runtime.earlyCombatPhase.resolve=function(entries,groups,allocated,emptyTarget,rangedBeforeBlock,profiler)
+    assert(profiler==runtime,"Automatic allocation preview must pass the early-phase profiler")
+    previewCalls=previewCalls+1
+    return originalEarlyResolve(entries,groups,allocated,emptyTarget,rangedBeforeBlock,profiler)
+end
 local assignment=upvalue(env.resourceCardsCombatAssignSource,"combatAssignmentState")
 assignment.seat=1
 local enemyData={diggers={name="Diggers",armour=3,attack={P={3}},fortified=true},
@@ -293,6 +301,8 @@ end
 assert(calculate(0).convertedAmount==1,"Diplomacy fills exactly the remaining Block")
 assert(calculate(2).convertedAmount==0,"Ordinary Block refunds the automatic spend")
 assert(calculate(0).convertedAmount==1,"Removing Block restores the allocation")
+assert(previewCalls>=3,"Diplomacy refund regression must exercise early combat preview")
+runtime.earlyCombatPhase.resolve=originalEarlyResolve
 print("Automatic Diplomacy coordinator and real solver regression passed")
 
 print("Resource Tracker module assembly, lexical boundaries, public API and Mountain Lore audit passed")
