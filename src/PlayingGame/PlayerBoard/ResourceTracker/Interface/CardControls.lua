@@ -500,10 +500,8 @@ return function(deps)
                     children=children}
             end
         end
-        -- Two small pool-allocation counters on Agility (Attack/Ranged), or one
-        -- on Diplomacy (Block). Left click spends; right click returns points.
-        -- Converted points remain independently targetable from the printed Move
-        -- or Influence resource. No other printed card is duplicated.
+        -- Target permissions fill the current deficit automatically. No
+        -- fixed conversion counter is required, even before any pool exists.
         if conversionValid and conversion~=nil then
             local agility=rule.combatConversion=="agility"
             local multiDiplomacy=not agility and repeatLink~=nil
@@ -512,6 +510,7 @@ return function(deps)
                 {{part="Attack",value=conversion.attack,label="A",x=-145,y=135},
                  {part="Ranged",value=conversion.ranged,label="R",x=15,y=135}}
                 or {{part="Block",value=conversion.block,label="B",x=-80,y=135}}
+            if agility and not powered then controls={controls[1]} end
             if multiDiplomacy then
                 controls={}
                 for index=1,repeatLink.count do
@@ -523,15 +522,7 @@ return function(deps)
                 end
             end
             for _,control in ipairs(controls) do
-                xml[#xml+1]={tag="Button",attributes={
-                    id="ResourceCardChoice_"..card.guid.."_convert"..control.part,
-                    onClick="global/resourceCardsConversionClicked",
-                    position=tostring(control.x).." "..tostring(control.y).." "..buttonDepth,
-                    rotation=uiRotation,width=125,height=90,scale="0.30 0.30",
-                    fontSize=55,colors="#454D5D|#69798E|#444C63|#454D5D",
-                    textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                    value=control.label..tostring(control.value)}
-                if control.value>0 then
+                do
                     local targetAsset=resourceCardsChoiceIcon("target")
                     local children={}
                     if targetAsset~=nil and not blocked[targetAsset.name] then
@@ -592,7 +583,7 @@ return function(deps)
                 position="0 190 "..buttonDepth,rotation=uiRotation,
                 width=300,height=50,scale="0.25 0.25",fontSize=45,
                 alignment="MiddleCenter",color="#E6E1D7",
-                raycastTarget="false",text="Left + / Right -"}}
+                raycastTarget="false",text="Left: replace / Right: add or remove"}}
         end
         -- A multi-attack target needs an explicit choice of which single Attack
         -- Battle Hardened will mitigate. The cycling button is on the Skill, not

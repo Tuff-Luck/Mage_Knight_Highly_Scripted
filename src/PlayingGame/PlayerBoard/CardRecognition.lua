@@ -747,16 +747,20 @@ local function combatAssignmentSources(seat)
             if moveAmount>0 and resourceCardsMoveRole(guid,true)=="combat" then
                 local source=ensureSource("block")
                 source.move=moveAmount
+                source.autoMovePool=moveAmount
                 if record.splitTargets~=nil then source.resources.move=moveAmount end
                 source.details[#source.details+1]={text="Move "..tostring(moveAmount),
                     amount=moveAmount,icon="MKChoiceMove",key="move",family="move"}
             end
             local psychicInfluence=tonumber(effective.influence) or 0
-            if combatPsychicActive and psychicInfluence>0 then
+            local diplomacyCard=scan~=nil and scan.cards["8c3de6"] or nil
+            if psychicInfluence>0 and (combatPsychicActive
+                or (diplomacyCard~=nil and diplomacyCard.combatConversion=="diplomacy")) then
                 local source=ensureSource("block")
-                source.psychicInfluence=psychicInfluence
-                source.details[#source.details+1]={text="Influence "..tostring(psychicInfluence).." → Psychic Block",
-                    amount=psychicInfluence,icon="MKChoiceBlock",key="influence",family="influence"}
+                source.autoInfluencePool=psychicInfluence
+                source.autoPsychic=combatPsychicActive==true
+                -- Numeric Psychic Block is assigned only by the automatic planner.
+                source.psychicInfluence=0
             end
             -- Forked Lightning is three independent Cold Fire Ranged Attack 1
             -- effects, never a single Ranged Attack 3 against one enemy.
@@ -786,121 +790,51 @@ local function combatAssignmentSources(seat)
             end
         end
     end
-    local reservations
-    if scan~=nil and scan.cards~=nil
-        and (scan.cards["878d92"]~=nil or scan.cards["8c3de6"]~=nil)
-        and combatConfig.sharedReservationsFor~=nil then
-        reservations=combatConfig.sharedReservationsFor(seat)
-    end
-    -- An empty table explicitly means the conservative fallback; do not
-    -- calculate another fingerprint for each counter in this same pass.
-    reservations=reservations or {}
-    local agility,_,agilityOn=combatConfig.conversionFor(seat,"agility",false,reservations)
-    local diplomacy,_,diplomacyOn=combatConfig.conversionFor(seat,"diplomacy",false,reservations)
-    -- Reserve points already committed to Cumbersome/Psychic; consume only
-    -- the otherwise available pool. Existing sources cannot count twice.
-    local lateMoveSpent=0
-    local function consumeShared(field,amount)
-        -- Source records originate in a pairs() scan. Consume unassigned
-        -- points in a stable order so rescans cannot move the conversion
-        -- between physical cards (or change its Damage-phase timing).
-        local ordered={}
-        for _,source in ipairs(sources) do
-            local value=field=="move" and source.move or source.psychicInfluence
-            if value~=nil and value>0 then ordered[#ordered+1]=source end
-        end
-        table.sort(ordered,function(a,b) return a.key<b.key end)
-        for _,source in ipairs(ordered) do
-            if amount<=0 then break end
-            local value=field=="move" and source.move or source.psychicInfluence
-            if value~=nil and value>0 then
-                local spendable=combatConfig.sharedSpendable(source.key,value,field,nil,reservations)
-                local consumed=math.min(spendable,amount)
-                if field=="move" and source.damagePhaseWound then lateMoveSpent=lateMoveSpent+consumed end
-                local remaining=value-consumed
-                if field=="move" then source.move=remaining
-                else source.psychicInfluence=remaining end
-                if source.resources~=nil then source.resources[field== "move" and "move" or "influence"]=remaining end
-                for index=#source.details,1,-1 do
-                    local detail=source.details[index]
-                    if detail.key==field then
-                        if remaining==0 then table.remove(source.details,index)
-                        else
-                            detail.amount=remaining
-                            detail.text=(field=="move" and "Move " or "Influence ")..tostring(remaining)
-                                ..(field=="influence" and " → Psychic Block" or "")
-                        end
-                    end
-                end
-                amount=amount-consumed
-            end
-        end
-        if amount>0 and trackerPrivate.traceEnabled then
-            trackerPrivate.traceEvent("resource.conversionUnderpaid",seat,nil,
-                field.." shortfall="..tostring(amount))
-        end
-    end
-    local function converted(guid,part,original,points,resourceCost)
-        if points<=0 then return end
+    -- Conversion sources are durable target permissions, even at zero spend.
+    local function converted(guid,part,original)
         local key=resourceCardsTransformedKey(original,transform)
-        local family=key:match("^([a-z]+)") or "attack"
-        if key:sub(1,6)=="ranged" then family="ranged"
-        elseif key:sub(1,5)=="siege" then family="siege"
-        elseif key:sub(1,5)=="block" then family="block"
-        else family="attack" end
-        local label=(guid=="878d92" and "Agility" or "Diplomacy")
-            .." ("..tostring(resourceCost).." points spent)"
+        local family=key:sub(1,6)=="ranged" and "ranged"
+            or key:sub(1,5)=="siege" and "siege"
+            or key:sub(1,5)=="block" and "block" or "attack"
         local icon=family=="ranged" and "MKChoiceRanged"
             or family=="siege" and "MKChoiceSiege"
             or family=="block" and "MKChoiceBlock" or "MKChoiceAttack"
-        local source={guid=guid,key=guid.."#"..part,part=part,kind="card",name=label,
-            ranged=family=="ranged" and points or 0,
-            siege=family=="siege" and points or 0,
-            block=family=="block" and points or 0,
-            attack=family=="attack" and points or 0,
-            move=0,psychicInfluence=0,psychicInfluenceCounts=false,
-            convertedResource=key,convertedFamily=family,convertedAmount=points,
-            -- All converted points stay late if any Damage-phase Wound paid for them.
-            damagePhaseWound=guid=="878d92" and lateMoveSpent>0,
-            resources={[key]=points},
-            details={{text=key.." "..points,amount=points,
-                icon=icon,key=key,family=family,
-                typeKey=key:find("Fire$") and "F"
-                    or key:find("Ice$") and "I" or "P"}}}
-        sources[#sources+1]=source
+        sources[#sources+1]={guid=guid,key=guid.."#"..part,part=part,kind="card",
+            name=guid=="878d92" and "Agility" or "Diplomacy",
+            ranged=0,siege=0,block=0,attack=0,move=0,psychicInfluence=0,
+            psychicInfluenceCounts=false,autoConversion=true,
+            convertedResource=key,convertedFamily=family,convertedAmount=0,
+            resources={[key]=0},details={{text=key.." 0",amount=0,icon=icon,key=key,
+                family=family,typeKey=key:find("ColdFire$") and "IF"
+                    or key:find("Fire$") and "F" or key:find("Ice$") and "I" or "P"}}}
     end
-    if agilityOn and agility~=nil then
-        local used=agility.attack+2*agility.ranged
-        consumeShared("move",used)
-        converted("878d92","convertAttack","attack",agility.attack,agility.attack)
-        converted("878d92","convertRanged","ranged",agility.ranged,agility.ranged*2)
+    local agility=scan~=nil and scan.cards["878d92"] or nil
+    if agility~=nil and agility.combatConversion=="agility" then
+        converted("878d92","convertAttack","attack")
+        if agility.powered then converted("878d92","convertRanged","ranged") end
     end
-    if diplomacyOn and diplomacy~=nil then
-        consumeShared("influence",diplomacy.block)
-        local record=resourceCardScanBySeat[seat].cards["8c3de6"]
-        local copied=record~=nil and record.repeatLink~=nil
-            and record.repeatLink.count>1
+    local record=scan~=nil and scan.cards["8c3de6"] or nil
+    if record~=nil and record.combatConversion=="diplomacy" then
+        local diplomacy=combatConfig.conversionFor(seat,"diplomacy",false,{})
         local key=not record.powered and "block"
             or diplomacy.element=="I" and "blockIce" or "blockFire"
-        if copied then
-            -- Each copied use grants permission to spend points from the same
-            -- Influence pool; its chosen element and targets are independent.
+        if record.repeatLink~=nil and record.repeatLink.count>1 then
             for index=1,record.repeatLink.count do
-                local amount=diplomacy.blockUses[index] or 0
                 local useKey=not record.powered and "block"
                     or (diplomacy.elementUses~=nil and diplomacy.elementUses[index]=="I"
                         and "blockIce" or "blockFire")
-                converted("8c3de6","convertBlock"..index,useKey,amount,amount)
+                converted("8c3de6","convertBlock"..index,useKey)
             end
         else
-            converted("8c3de6","convertBlock",key,diplomacy.block,diplomacy.block)
+            converted("8c3de6","convertBlock",key)
         end
     end
     -- Shield of the Fallen Kings gives separate Block effects, not one
     -- divisible pool. Each part has its own target key, arrow and assignment.
     -- An Ambush bonus belongs to the FIRST printed Block effect only.
     -- A newly received Wound cannot Block or spend Move against Cumbersome:
-    -- both happen before the Damage phase. Agility has already consumed Move.
+    -- both happen before the Damage phase. The raw Move budget can still
+    -- pay for Agility's later Attack.
     for _,source in ipairs(sources) do
         if source.damagePhaseWound then
             source.block=0 source.move=0
@@ -1194,6 +1128,7 @@ local function combatPhaseLockSources(lock,live)
                 late.key=original.key.."#postDamage"
                 late.phaseAfterDamage=true
                 late.damagePhaseWound=true
+                late.autoPsychic=nil late.autoPsychicAllocations=nil
                 late.block=0 late.move=0 late.psychicInfluence=0
                 -- Replaying the same GUID cannot inflate the Attack it had
                 -- when Damage was committed. A separate authorised reuse
@@ -1248,6 +1183,7 @@ local function combatPhaseLockSources(lock,live)
             late.damagePhaseWound=true
             late.phaseAfterDamage=true
             late.block=0 late.move=0 late.psychicInfluence=0
+            late.autoPsychic=nil late.autoPsychicAllocations=nil
             late.psychicInfluenceCounts=false
             for key in pairs(late.resources or {}) do
                 if key=="move" or key=="influence" or key:sub(1,5)=="block" then
@@ -1260,7 +1196,8 @@ local function combatPhaseLockSources(lock,live)
                     table.remove(late.details,i)
                 end
             end
-            if late.attack+late.ranged+late.siege>0 then
+            if late.attack+late.ranged+late.siege>0
+                or (late.autoConversion and late.convertedFamily=="attack") then
                 results[#results+1]=late
             end
             end
@@ -1689,6 +1626,7 @@ end
 local function combatSourceArrowKind(source)
     local kind=resourceCardsCombatEffectArrowKind(source.key)
     if kind~=nil then return kind end
+    if source.autoConversion then return source.convertedFamily=="block" and "attack" or "armour" end
     if source.ranged+source.siege+source.attack>0 then return "armour" end
     if source.block>0 or (source.psychicInfluence or 0)>0 then return "attack" end
     return "other"
@@ -3290,6 +3228,181 @@ trackerPrivate.combatPanelRenderer=require("PlayingGame.PlayerBoard.ResourceTrac
     combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText,
     function(...) return joinLang(...) end,trackerPrivate)
 
+trackerPrivate.automaticPools=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.AutomaticPools")
+
+-- Resolve permissions against a fresh ordinary allocation before freezing
+-- the phase preview. All probes operate on copies, not committed combat.
+combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
+    local requests=attackAssignmentsOrderedTargets~=nil and attackAssignmentsOrderedTargets() or {}
+    local relevant={}
+    for _,source in ipairs(sources) do
+        if source.autoConversion or source.autoPsychic then relevant[source.key]=true end
+    end
+    local hasRequest=false
+    for _,request in ipairs(requests) do
+        if relevant[request.sourceKey] then hasRequest=true break end
+    end
+    if not hasRequest then return end
+    local previewEntries=combatFrozenCopy(entries)
+    local previewSources=combatFrozenCopy(sources)
+    if lock~=nil then previewSources=combatPhaseLockSources(lock,previewSources) end
+    local rowByGUID={}
+    for index,entry in ipairs(previewEntries) do rowByGUID[entry.guid]=index end
+    local allocated=trackerPrivate.sourceTargetAllocation.allocate(previewEntries,previewSources,rowByGUID,
+        combatAssignmentState,combatCumbersomeActive)
+    local groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined)
+    local moveReserved={}
+    if lock==nil then
+        for index,row in pairs(allocated) do
+            local _,_,_,_,_,_,_,_,_,_,_,_,spent=combatBlockResult(previewEntries[index],row.sources)
+            for _,source in ipairs(row.sources) do
+                if source.moveCounts and source.move>0 then
+                    local amount=spent~=nil and (spent.move[source.key] or 0) or 0
+                    if combatAssignmentState.targets[source.key]~=previewEntries[index].guid then
+                        amount=source.move -- preserve explicit secondary Cumbersome assignments
+                    end
+                    moveReserved[source.key]=(moveReserved[source.key] or 0)+amount
+                end
+            end
+        end
+    end
+    local earlyMove={}
+    if lock~=nil then
+        for _,block in ipairs(lock.rowBlock or {}) do
+            for key,amount in pairs(block.sharedSpent~=nil and block.sharedSpent.move or {}) do
+                earlyMove[key]=(earlyMove[key] or 0)+amount
+            end
+        end
+        for _,source in ipairs(lock.sources or {}) do
+            if (lock.spentRange or {})[source.key] then
+                for key,amount in pairs(source.autoPaymentAmounts or {}) do
+                    earlyMove[key]=(earlyMove[key] or 0)+amount
+                end
+            end
+        end
+    end
+    local defendedEntries,rangeDead,earlyRows=nil,{},nil
+    local function rangeState(index)
+        local copy=combatFrozenCopy(previewEntries)
+        combatApplyDefend(copy,groups,allocated)
+        local group=groupOf[index]
+        local members,assigned=trackerPrivate.enemyGroups.collect(group,copy,allocated)
+        local total,_,dead,fort=combatRangeResult(combatRangeGroupEntry(members),assigned)
+        local plan=combatBossPhasePlan(group,copy,total,"range",{})
+        if plan~=nil then dead=plan.full end
+        return dead,fort,plan
+    end
+    local function prepareBlock()
+        defendedEntries=combatFrozenCopy(previewEntries)
+        trackerPrivate.flameWave(defendedEntries,groups,allocated,previewSources)
+        combatApplyDefend(defendedEntries,groups,allocated)
+        for _,group in ipairs(groups) do
+            local members,assigned=trackerPrivate.enemyGroups.collect(group,defendedEntries,allocated)
+            local total,_,dead=combatRangeResult(combatRangeGroupEntry(members),assigned)
+            local plan=combatBossPhasePlan(group,defendedEntries,total,"range",{})
+            for _,index in ipairs(group.members) do
+                rangeDead[index]=not members[1].attackOnly and
+                    (plan~=nil and (plan.full or plan.killed[defendedEntries[index].guid])
+                        or (plan==nil and dead)) or false
+            end
+        end
+    end
+    local function prepareAttack()
+        if lock~=nil then
+            earlyRows=combatFrozenCopy(lock.rowBlock or {})
+            for i,saved in ipairs(lock.earlyGroups or {}) do
+                local group=groups[i]
+                if group~=nil then
+                    for _,field in ipairs({"rangeTotal","rangeArmour","rangeDefeated","rangeSpent",
+                        "fortification","bossSpecial","attackArmour","destroyed"}) do group[field]=saved[field] end
+                    group.entry=combatFrozenCopy(saved.entry)
+                    for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated end
+                end
+            end
+            for i,saved in ipairs(lock.earlyEntries or {}) do
+                if previewEntries[i]~=nil then previewEntries[i]=combatFrozenCopy(saved) end
+            end
+            return
+        end
+        -- Use the same early-phase services to include conditional Block,
+        -- Elusive, Disease and Shield Bash in the later Attack threshold.
+        local rangedBeforeBlock,changed=trackerPrivate.conditionalBlockEffects.destroyAfterBlock(previewEntries,groups,allocated)
+        if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
+        combatApplyDefend(previewEntries,groups,allocated)
+        trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
+        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock)
+        for _,group in ipairs(groups) do
+            for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated or previewEntries[index].rangeDead end
+        end
+    end
+    trackerPrivate.automaticPools.plan({
+        sources=sources,allocated=allocated,rowByGUID=rowByGUID,targets=requests,
+        moveReserved=moveReserved,committed=lock~=nil,
+        locked=function(key) return lock~=nil and (lock.sourceKeys or {})[key]==true end,
+        poolBudget=function(source,field)
+            if lock==nil then return nil end
+            if field=="influence" then return 0 end
+            local raw=tonumber(source.autoMovePool or source.move) or 0
+            if (lock.sourceKeys or {})[source.key] then
+                for _,saved in ipairs(lock.sources or {}) do
+                    if saved.key==source.key then
+                        return math.max(0,math.min(raw,saved.autoMovePool or saved.move or 0)
+                            -(earlyMove[source.key] or 0))
+                    end
+                end
+                return 0
+            end
+            return math.max(0,raw-(earlyMove[source.key] or 0))
+        end,
+        rangedDead=function(index) return rangeDead[index]==true end,
+        range=function(index,_,source)
+            if previewEntries[index].destroyed then return true end
+            if previewEntries[index].attackOnly then return false,false end
+            local done,fort=rangeState(index)
+            -- A ranged permission cannot pay for an illegal Ranged phase.
+            return done,(source.convertedFamily=="siege" and fort<2) or fort==0
+        end,
+        beforeBlock=prepareBlock,
+        block=function(index,psychic)
+            local entry=defendedEntries[index]
+            if entry.destroyed or rangeDead[index] then return true end
+            local _,_,_,_,_,_,unblocked=combatBlockResult(entry,allocated[index].sources)
+            for _,item in pairs(unblocked or {}) do
+                if not item.attack.pending and item.damage>0 and (not psychic or item.attack.key=="M") then
+                    return false,true
+                end
+            end
+            return true
+        end,
+        limit=function(index,kind,psychic)
+            if kind~="block" then return nil end
+            local total=0
+            for _,attack in ipairs(combatEnemyAttacks(defendedEntries[index])) do
+                if not attack.pending and (not psychic or attack.key=="M") then
+                    total=total+2*(attack.value+combatNatureVengeanceBlockBonus())*(attack.swift and 2 or 1)
+                end
+            end
+            return total
+        end,
+        beforeAttack=prepareAttack,
+        attack=function(index)
+            local group=groupOf[index]
+            if group==nil or previewEntries[index].attackOnly then return false,false end
+            if group.rangeDefeated or group.destroyed or previewEntries[index].rangeDead then return true end
+            local probeGroup=combatFrozenCopy(group)
+            probeGroup.sources={}
+            for _,member in ipairs(group.members) do
+                for _,source in ipairs((allocated[member] or {sources={}}).sources) do
+                    probeGroup.sources[#probeGroup.sources+1]=combatFrozenCopy(source)
+                end
+            end
+            local probeEntries=combatFrozenCopy(previewEntries)
+            trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},{}, {},
+                gStates~=nil and gStates.forkedLightningPhase or nil)
+            return probeGroup.defeated==true
+        end})
+end
+
 local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observedDamageUnits,observedCommandCount)
     -- Exclusive stage timings within combat.rows. Existing block.result,
     -- damage.phase and UI counters are nested measurements, not extra time.
@@ -4035,6 +4148,11 @@ local function refreshCombatEnemyPanel(monsters,calculated)
     end
     local lock=combatPhaseLock(currentSeat)
     local sources=combatAssignmentSources(currentSeat)
+    if lock~=nil then
+        entries=combatFrozenCopy(lock.entries) or entries
+        combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
+    end
+    combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
     local scopeRewards={}
     for _,source in ipairs(sources) do
         local spec=source.defeatFameRep
@@ -4313,10 +4431,18 @@ function resourceCardsCombatInfluenceDisplay()
         pool=pool+math.max(0,(tonumber(record.resources~=nil and record.resources.influence) or 0)
             -(tonumber(record.influenceSpent) or 0))
     end
-    local state=gStates~=nil and gStates.resourceCardConversions or nil
-    local choices=state~=nil and state[tostring(seat)] or nil
-    local choice=choices~=nil and choices.diplomacy or nil
-    local converted=diplomacy and math.min(pool,math.max(0,tonumber(choice~=nil and choice.block) or 0)) or 0
+    local lock=combatPhaseLock(seat)
+    local preview=lock or combatConfig.phasePreview
+    local converted=0
+    if preview~=nil and preview.seat==seat then
+        for _,source in ipairs(preview.sources or {}) do
+            if source.guid=="8c3de6" and source.autoConversion and source.convertedFamily=="block"
+                and (lock==nil or (lock.sourceKeys or {})[source.key]) then
+                converted=converted+(source.convertedAmount or 0)
+            end
+        end
+    end
+    converted=math.min(pool,converted)
     local psychic=math.max(0,pool-converted)
     return diplomacy and converted or nil,combatPsychicActive and psychic or nil
 end

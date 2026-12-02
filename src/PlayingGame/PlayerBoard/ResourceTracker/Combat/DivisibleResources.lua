@@ -1,5 +1,6 @@
 -- Distribute one physical resource source across its assigned enemy targets.
 -- The coordinator owns arrows; only fresh allocation records are changed.
+local automatic=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.AutomaticPools")
 return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnemyAttacks)
     local function append(allocated,index,portion)
         local extra=allocated[index]
@@ -46,6 +47,23 @@ return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnem
     end
 
     local function allocate(source,target,targetGUID,explicit,rowByGUID,entries,allocated,observation)
+        if source.autoConversion then
+            for guid,amount in pairs(source.autoAllocations or {}) do
+                if rowByGUID[guid]~=nil and amount>0 then
+                    automatic.append(allocated,rowByGUID[guid],automatic.portion(source,amount,false))
+                end
+            end
+            return
+        end
+        if source.autoPsychic then
+            for guid,amount in pairs(source.autoPsychicAllocations or {}) do
+                if rowByGUID[guid]~=nil and amount>0 then
+                    automatic.append(allocated,rowByGUID[guid],automatic.portion(source,amount,true))
+                end
+            end
+            source.psychicInfluence=0
+            source.psychicInfluenceCounts=false
+        end
         local cumbersome=observation~=nil and observation.cumbersome or combatGUIDHasCumbersome
         local attacks=observation~=nil and observation.attacks or combatEnemyAttacks
         local counts,other

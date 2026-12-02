@@ -10,7 +10,10 @@ local function copy(source)
 end
 
 function M.portion(source,amount,psychic)
-    local result=copy(source)
+    local result=psychic and {guid=source.guid,key=source.key,name=source.name,
+        kind=source.kind,phaseLocked=source.phaseLocked,noAttackPhase=source.noAttackPhase}
+        or copy(source)
+    result.autoMovePool,result.autoInfluencePool=nil,nil
     result.ranged,result.siege,result.block,result.attack,result.move,result.psychicInfluence=0,0,0,0,0,0
     result.autoAllocations,result.autoPsychicAllocations=nil,nil
     result.autoConversion,result.autoPsychic=nil,nil
@@ -77,15 +80,20 @@ function M.plan(ctx)
     for _,source in ipairs(sources) do
         byKey[source.key]=source
         ordered[#ordered+1]=source
-        if not locked(source.key) then
+        local moveBudget=ctx.poolBudget~=nil and ctx.poolBudget(source,"move") or nil
+        local influenceBudget=ctx.poolBudget~=nil and ctx.poolBudget(source,"influence") or nil
+        if moveBudget~=nil then move[source.key]=positive(moveBudget)
+        elseif not locked(source.key) then
             local raw=positive(source.autoMovePool or source.move)
             local reserved=positive((ctx.moveReserved or {})[source.key])
             move[source.key]=math.max(0,raw-reserved)
-            influence[source.key]=positive(source.autoInfluencePool)
         end
+        if influenceBudget~=nil then influence[source.key]=positive(influenceBudget)
+        elseif not locked(source.key) then influence[source.key]=positive(source.autoInfluencePool) end
         if source.autoConversion then
             source.autoAllocations={}
             source.autoPaymentKeys={}
+            source.autoPaymentAmounts={}
         end
         if source.autoPsychic then source.autoPsychicAllocations={} end
     end
@@ -97,14 +105,34 @@ function M.plan(ctx)
         end
         return total
     end
+    local psychicTargeted={}
+    for _,event in ipairs(ctx.targets or {}) do
+        local source=byKey[event.sourceKey]
+        if source~=nil and source.autoPsychic and ctx.rowByGUID[event.targetGUID]~=nil then
+            psychicTargeted[source.key]=true
+        end
+    end
     local function pay(source,pool,amount,early)
-        for _,payer in ipairs(ordered) do
+        -- Prefer cards without a Psychic target, preserving the physical
+        -- source of an independently targeted Psychic Block when possible.
+        local payers=ordered
+        if pool==influence then
+            payers={}
+            for _,payer in ipairs(ordered) do
+                if not psychicTargeted[payer.key] then payers[#payers+1]=payer end
+            end
+            for _,payer in ipairs(ordered) do
+                if psychicTargeted[payer.key] then payers[#payers+1]=payer end
+            end
+        end
+        for _,payer in ipairs(payers) do
             if amount<=0 then break end
             if not early or not payer.damagePhaseWound then
                 local spent=math.min(pool[payer.key] or 0,amount)
                 if spent>0 then
                     pool[payer.key]=pool[payer.key]-spent
                     source.autoPaymentKeys[payer.key]=true
+                    source.autoPaymentAmounts[payer.key]=(source.autoPaymentAmounts[payer.key] or 0)+spent
                     if pool==move then moveUsed[payer.key]=(moveUsed[payer.key] or 0)+spent end
                     amount=amount-spent
                 end
@@ -141,15 +169,17 @@ function M.plan(ctx)
         local early=kind=="range"
         local capacity=psychic and (pool[source.key] or 0) or available(pool,early)
         local max=math.floor(capacity/cost)
+        local limit=ctx.limit~=nil and ctx.limit(index,kind,psychic) or nil
+        if limit~=nil then max=math.min(max,positive(limit)) end
         local row=rows[index]
         if row==nil then
             row={range={},block={},attack={},sources={},details={}}
             rows[index]=row
         end
         local function probe(amount)
-            if amount>0 then row.sources[#row.sources+1]=M.portion(source,amount,psychic) end
-            local done,legal=ctx[kind](index,psychic)
-            if amount>0 then table.remove(row.sources) end
+            if amount>0 then M.append(rows,index,M.portion(source,amount,psychic)) end
+            local done,legal=ctx[kind](index,psychic,source)
+            if amount>0 then table.remove(row.sources) table.remove(row.details) end
             return done,legal
         end
         local amount=M.minimum(max,probe)

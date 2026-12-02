@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Production source allocation with deterministic arrow and enemy callbacks.
 local root="src/PlayingGame/PlayerBoard/ResourceTracker/"
 local arrows,clears,ensures,kept,records={},{},{},{},{}

@@ -323,11 +323,11 @@ local function diplomacyControl(suffix)
     end
 end
 render(diplomacy,nil,false,nil,nil,{influence=2},nil)
-assert(diplomacyControl("convertBlock").value=="B0","Ordinary combat must display Diplomacy B0")
+assert(diplomacyControl("convertBlock")==nil,"Manual Diplomacy counter is removed")
 assert(diplomacyControl("influence")==nil,"Ordinary Influence must not gain a combat choice")
 conversion.block=2
 render(diplomacy,nil,true,nil,nil,{influence=4},nil)
-assert(diplomacyControl("convertBlock").value=="B2","Converted amount remains visible")
+assert(diplomacyControl("convertBlock")==nil,"Powered Diplomacy does not restore a counter")
 assert(diplomacyControl("convertElement").value=="F","Powered Diplomacy can choose its element")
 local foundConversionTarget=false
 for _,node in ipairs(diplomacy.UI.getXmlTable()) do
