@@ -59,15 +59,29 @@ end
 -- smallest successful allocation using the real solver, not printed values.
 function M.minimum(maximum,probe)
     maximum=positive(maximum)
-    local done,legal=probe(0)
+    local done,legal,baseline=probe(0)
     if done or legal==false or maximum==0 then return 0 end
-    local complete,possible=probe(maximum)
+    local complete,possible,best=probe(maximum)
     if possible==false then return 0 end
-    if not complete then return maximum end
+    -- Level-based enemies supply a monotonic progress score from the real
+    -- boss solver. When full defeat is impossible, buy the best reachable
+    -- result, not the entire remaining pool. Ordinary enemies retain the
+    -- provisional allocation for an incomplete attack/block.
+    local partial=not complete and type(baseline)=="number" and type(best)=="number"
+    if partial then
+        if best<=baseline then return 0 end
+    elseif not complete then
+        return maximum
+    end
     local lo,hi=1,maximum
     while lo<hi do
         local mid=math.floor((lo+hi)/2)
-        if probe(mid) then hi=mid else lo=mid+1 end
+        local success,allowed,progress=probe(mid)
+        if allowed~=false and (success or (partial and type(progress)=="number" and progress>=best)) then
+            hi=mid
+        else
+            lo=mid+1
+        end
     end
     return lo
 end
@@ -178,9 +192,9 @@ function M.plan(ctx)
         end
         local function probe(amount)
             if amount>0 then M.append(rows,index,M.portion(source,amount,psychic)) end
-            local done,legal=ctx[kind](index,psychic,source)
+            local done,legal,progress=ctx[kind](index,psychic,source)
             if amount>0 then table.remove(row.sources) table.remove(row.details) end
-            return done,legal
+            return done,legal,progress
         end
         local amount=M.minimum(max,probe)
         if amount==0 then return end
