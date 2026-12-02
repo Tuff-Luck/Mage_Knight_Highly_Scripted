@@ -6,7 +6,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
         local rowBlock={}
         for _,group in ipairs(groups) do
             local members,blockedAll={},{}
-            local profile
+            local profile=nil
             if tracing then profile=profiler.profileStart() end
             for _,index in ipairs(group.members) do
                 local entry=entries[index]
@@ -22,7 +22,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                     group.sources[#group.sources+1]=source
                 end
             end
-            if profile~=nil then profile=profiler.profileCheckpoint("early.resolveBlock",profile) end
+            if profiler~=nil and tracing and profile~=nil then profile=profiler.profileCheckpoint("early.resolveBlock",profile) end
             group.entry,group.attackArmour=combatGroupEntry(members,blockedAll)
             group.rangeTotal,group.rangeArmour,group.rangeDefeated,group.fortification=
                 combatRangeResult(combatRangeGroupEntry(members),group.sources)
@@ -38,7 +38,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                     member.rangeDead=plan.killed[member.guid]==true
                 end
             end
-            if profile~=nil then profile=profiler.profileCheckpoint("early.resolveRange",profile) end
+            if profiler~=nil and tracing and profile~=nil then profile=profiler.profileCheckpoint("early.resolveRange",profile) end
             -- Disease resolves after Block, not during Ranged/Siege. Every attack
             -- of the actual enemy must be blocked; an immune enemy gets no effect.
             if not group.rangeDefeated then
@@ -108,7 +108,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
             -- the damage assignments establish which Units survive into Attack.
             group.destroyed=not members[1].attackOnly and #group.members==1
                 and entries[group.members[1]].destroyed==true
-            if profile~=nil then profiler.profileFinish("early.postBlockEffects",profile) end
+            if profiler~=nil and tracing and profile~=nil then profiler.profileFinish("early.postBlockEffects",profile) end
         end
         return rowBlock
     end
