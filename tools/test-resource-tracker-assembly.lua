@@ -272,6 +272,13 @@ local function source(key,amount)
             {{text="Block "..amount,amount=amount,key="block",family="block",icon="MKChoiceBlock",typeKey="P"}} or {}}
 end
 local function calculate(extraBlock)
+    -- The zero-value card was absent from the previous pass and its ordinary
+    -- target may be cleared. Recreate its real arrow when it is played again.
+    if extraBlock>0 then
+        arrows.determination={diggers=true}
+        assignment.targets.determination="diggers"
+        assignment.explicit.determination=true
+    end
     local permission=source(diplomacyKey)
     permission.guid="8c3de6"
     permission.autoConversion=true
