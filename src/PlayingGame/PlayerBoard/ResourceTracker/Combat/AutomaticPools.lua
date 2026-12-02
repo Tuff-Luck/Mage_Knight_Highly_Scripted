@@ -97,8 +97,27 @@ function M.plan(ctx)
         end
         return total
     end
+    local psychicTargeted={}
+    for _,event in ipairs(ctx.targets or {}) do
+        local source=byKey[event.sourceKey]
+        if source~=nil and source.autoPsychic and ctx.rowByGUID[event.targetGUID]~=nil then
+            psychicTargeted[source.key]=true
+        end
+    end
     local function pay(source,pool,amount,early)
-        for _,payer in ipairs(ordered) do
+        -- Prefer cards without a Psychic target, preserving the physical
+        -- source of an independently targeted Psychic Block when possible.
+        local payers=ordered
+        if pool==influence then
+            payers={}
+            for _,payer in ipairs(ordered) do
+                if not psychicTargeted[payer.key] then payers[#payers+1]=payer end
+            end
+            for _,payer in ipairs(ordered) do
+                if psychicTargeted[payer.key] then payers[#payers+1]=payer end
+            end
+        end
+        for _,payer in ipairs(payers) do
             if amount<=0 then break end
             if not early or not payer.damagePhaseWound then
                 local spent=math.min(pool[payer.key] or 0,amount)
