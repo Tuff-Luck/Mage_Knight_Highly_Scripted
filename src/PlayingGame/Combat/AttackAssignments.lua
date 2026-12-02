@@ -2138,15 +2138,20 @@ function attackAssignmentsRemove(id)
 	return removeAssignment(tostring(id))
 end
 
-function attackAssignmentsClearForObject(objectOrGUID)
+-- An exact source cleanup must not cancel another permission on the same card.
+function attackAssignmentsClearForObject(objectOrGUID,exactSource)
 	local guid=type(objectOrGUID)=="string" and objectOrGUID
 		or (objectOrGUID~=nil and objectOrGUID.guid or nil)
 	if guid==nil then return 0 end
+    local function matches(sourceKey)
+        if exactSource then return sourceKey==guid end
+        return assignmentKeyMatches(sourceKey,guid)
+    end
 	local remove={}
 	for id,entry in pairs(assignmentRegistry) do
         if not (combatCommittedSource~=nil and combatCommittedSource(entry.sourceGUID))
-            and (assignmentKeyMatches(entry.sourceGUID,guid)
-                or entry.targetGUID==guid) then remove[#remove+1]=id end
+            and (matches(entry.sourceGUID)
+                or (not exactSource and entry.targetGUID==guid)) then remove[#remove+1]=id end
 	end
     local affected={}
 	for _,id in ipairs(remove) do
@@ -2156,7 +2161,7 @@ function attackAssignmentsClearForObject(objectOrGUID)
     for sourceGUID in pairs(affected) do reconcileRemainingSourceTarget(sourceGUID) end
 	local pendingRemoved=false
 	for color,pending in pairs(targetingByPlayer) do
-		if assignmentKeyMatches(pending.sourceGUID,guid) then
+		if matches(pending.sourceGUID) then
 			targetingByPlayer[color]=nil
 			pendingRemoved=true
 		end
