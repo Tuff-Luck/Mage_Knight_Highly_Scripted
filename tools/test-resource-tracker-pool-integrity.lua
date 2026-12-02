@@ -197,51 +197,8 @@ conversionEnv.resourceCardsCombatTargetAcceptsMove=function(guid) return guid=="
 conversionEnv.combatConfig.sharedTargetDemand=nil
 state.targets.influenceA="ordinaryEnemy"
 
--- Also test the actual source-consumption loop: its input order must never
--- let a reserved source be consumed before an unassigned one.
-local consumeCode=section(reader,
-    "local function consumeShared(field,amount)",
-    "local function converted(guid,part,original,points,resourceCost)")
-local consumeEnv={combatConfig=conversionEnv.combatConfig}
-setmetatable(consumeEnv,{__index=_G})
-local spend=assert(load([[
-return function(sources,field,amount)
-    local lateMoveSpent=0
-]]..consumeCode..[[
-    consumeShared(field,amount)
-    return sources
-end
-]],"Shared source consumption","t",consumeEnv))()
-state.targets.moveA="enemy1"
-state.explicit.moveA=true
-local sourceList={
-    {key="moveA",move=4,resources={move=4},details={{key="move",amount=4}}},
-    {key="moveB",move=2,resources={move=2},details={{key="move",amount=2}}}
-}
-spend(sourceList,"move",2)
-assert(sourceList[1].move==4 and sourceList[2].move==0,
-    "Converting free Move must leave the manually targeted Move unchanged")
-state.targets.influenceA="enemy2"
-sourceList={
-    {key="influenceA",psychicInfluence=4,resources={influence=4},
-        details={{key="influence",amount=4}}},
-    {key="influenceB",psychicInfluence=3,resources={influence=3},
-        details={{key="influence",amount=3}}}
-}
-spend(sourceList,"influence",3)
-assert(sourceList[1].psychicInfluence==4
-    and sourceList[2].psychicInfluence==0,
-    "Converting free Influence must preserve the assigned Psychic pool")
-
--- Even when the physical scan changes record order, consuming free Move
--- must choose a consistent source rather than whichever pairs() visited first.
-local unordered={
-    {key="zFree",move=2,resources={move=2},details={{key="move",amount=2}}},
-    {key="aFree",move=2,resources={move=2},details={{key="move",amount=2}}}
-}
-spend(unordered,"move",2)
-assert(unordered[1].move==2 and unordered[2].move==0,
-    "A rescan must consume the same unassigned source in key order")
+-- AutomaticPools owns physical conversion expenditure; its dedicated
+-- regression exercises partial payments, stable order and shared pools.
 
 -- Removing a secondary arrow must preserve the original primary. If the
 -- primary disappears, the oldest remaining arrow becomes primary, regardless

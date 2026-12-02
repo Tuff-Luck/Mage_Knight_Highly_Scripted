@@ -1630,6 +1630,24 @@ function attackAssignmentTargetClicked(target,playerColor)
                 maximum,mode=resourceCardsCombatAdditionalTargetLimit(pending.sourceGUID)
             end
             extraMode=mode
+            if mode=="auto" then
+                local removed=false
+                for id,existing in pairs(assignmentRegistry) do
+                    if existing.sourceGUID==pending.sourceGUID and existing.targetGUID==target.guid then
+                        assignmentRegistry[id]=nil
+                        removed=true
+                    end
+                end
+                if removed then
+                    targetingByPlayer[playerColor]=nil
+                    reconcileRemainingSourceTarget(pending.sourceGUID)
+                    persistAssignments()
+                    syncTargetButtons()
+                    refreshRenderedLines()
+                    if resourceCardsSourceChanged~=nil then resourceCardsSourceChanged() end
+                    return
+                end
+            end
             if maximum<=1 then
                 targetingByPlayer[playerColor]=nil
                 syncTargetButtons()
@@ -1958,6 +1976,21 @@ end
 -- Counts preserve repeated Influence arrows. A normal source uses the set
 -- version above; a Psychic Influence source can spend more than one point
 -- on a secondary enemy without duplicating any points in the calculator.
+-- Stable user targeting order. Repeated legacy arrows are deduplicated by
+-- the automatic pool planner, not by changing Cumbersome's point counts.
+function attackAssignmentsOrderedTargets()
+    local result={}
+    for id,entry in pairs(assignmentRegistry) do
+        result[#result+1]={sourceKey=entry.sourceGUID,targetGUID=entry.targetGUID,
+            order=tonumber(id) or math.huge,id=tostring(id)}
+    end
+    table.sort(result,function(a,b)
+        if a.order~=b.order then return a.order<b.order end
+        return a.id<b.id
+    end)
+    return result
+end
+
 function attackAssignmentsTargetCounts(sourceGUID)
     local targets={}
     for _,entry in pairs(assignmentRegistry) do

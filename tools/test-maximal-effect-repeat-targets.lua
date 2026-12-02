@@ -35,7 +35,7 @@ contains(targeting,'extraMode=="influence" or extraMode=="movePoints" or extraMo
     "Converted point pools allow repeated secondary assignments")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/PlayedCardScan.lua"),'local key=card.guid.."#rep"..index',
     "Enemy debuffs get independent use target keys")
-contains(reader,'converted("8c3de6","convertBlock"..index,useKey,amount,amount)',
+contains(reader,'converted("8c3de6","convertBlock"..index,useKey)',
     "Each copied Diplomacy use creates its own divisible Block source")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/PlayedCardScan.lua"),'local count=(result.powered and 2 or 1)*(result.repeatCount or 1)',
     "Dodge and Weave creates one reduction target per copied use")

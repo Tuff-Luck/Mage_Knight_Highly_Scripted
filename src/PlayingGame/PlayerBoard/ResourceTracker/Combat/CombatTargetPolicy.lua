@@ -67,6 +67,10 @@ function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatE
     end
     local data=combatEnemyData(targetGUID)
     if data==nil then return false end
+    if sourceKey:match("#convertAttack$") or sourceKey:match("#convertRanged$") then
+        if data.attackOnly==true or (apocalypseDragonGroundHeadNameForGUID~=nil
+            and apocalypseDragonGroundHeadNameForGUID(targetGUID)=="Control") then return false end
+    end
     -- Post-Damage companion sources are Attack-only. Their generated keys do
     -- not appear in the ordinary live source list, so reject attack-only
     -- reminder tokens explicitly (including the Dragon's Control head).
@@ -254,6 +258,8 @@ function M.additionalTargetLimit(sourceKey,combatAssignmentActiveSeat,combatAssi
     end
     for _,source in ipairs(combatAssignmentSources(seat)) do
         if source.key==sourceKey then
+            if source.autoConversion then return math.huge,"auto" end
+            if source.autoPsychic and (source.move or 0)==0 then return math.huge,"auto" end
             local converted=tonumber(source.convertedAmount) or 0
             if converted>1 then return converted,"points" end
             local influence=tonumber(source.psychicInfluence) or 0

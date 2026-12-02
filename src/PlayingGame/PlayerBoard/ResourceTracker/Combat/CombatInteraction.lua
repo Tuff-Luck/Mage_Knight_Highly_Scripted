@@ -221,20 +221,9 @@ function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatCo
             conversion.element=conversion.element=="F" and "I" or "F"
         end
     else
-        local delta=tostring(value)=="-2" and -1 or 1
-        if kind=="agility" and part=="Attack" and index==nil then
-            conversion.attack=math.max(0,math.min(available-2*conversion.ranged,
-                conversion.attack+delta))
-        elseif kind=="agility" and part=="Ranged" and index==nil then
-            conversion.ranged=math.max(0,math.min(
-                math.floor((available-conversion.attack)/2),conversion.ranged+delta))
-        elseif kind=="diplomacy" and part=="Block" and index~=nil then
-            local current=conversion.blockUses[index] or 0
-            local unspent=available-conversion.block+current
-            conversion.blockUses[index]=math.max(0,math.min(unspent,current+delta))
-        elseif kind=="diplomacy" and part=="Block" and index==nil then
-            conversion.block=math.max(0,math.min(available,conversion.block+delta))
-        else return end
+        -- Numeric conversion counters were replaced by target permissions.
+        -- Ignore stale UI callbacks from older saves.
+        return
     end
     resourceCardsSourceChanged()
 end

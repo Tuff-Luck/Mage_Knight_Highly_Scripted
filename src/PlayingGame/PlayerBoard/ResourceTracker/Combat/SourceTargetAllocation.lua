@@ -47,11 +47,28 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     local function resolveTarget(source,entries,rowByGUID,combatAssignmentState,combatCumbersomeActive,observation)
         local cumbersome=observation~=nil and observation.cumbersome or combatGUIDHasCumbersome
         local moveOnly=source.ranged+source.siege+source.block+source.attack==0
-            and source.psychicInfluence==0
+            and source.psychicInfluence==0 and not source.autoPsychic
         local influenceOnly=source.ranged+source.siege+source.block+source.attack==0
-            and source.psychicInfluence>0 and source.move==0
+            and (source.psychicInfluence>0 or source.autoPsychic or source.autoInfluencePool~=nil)
+            and source.move==0
         local targetGUID=recoverTarget(source,rowByGUID,combatAssignmentState)
         local targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
+        if source.autoConversion then
+            if targetIndex==nil then
+                local saved=attackAssignmentsTargetGUIDs(source.key)
+                for guid in pairs(saved) do
+                    if rowByGUID[guid]~=nil and (targetGUID==nil or rowByGUID[targetGUID]==nil or guid<targetGUID) then
+                        targetGUID=guid
+                    end
+                end
+                targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
+            end
+            if targetIndex==nil then
+                combatAssignmentState.targets[source.key]=nil
+                combatAssignmentState.explicit[source.key]=nil
+            end
+            return targetGUID,targetIndex
+        end
         if targetIndex~=nil and source.possessExclude==targetGUID then
             combatAssignmentState.targets[source.key]=nil
             combatAssignmentState.explicit[source.key]=nil

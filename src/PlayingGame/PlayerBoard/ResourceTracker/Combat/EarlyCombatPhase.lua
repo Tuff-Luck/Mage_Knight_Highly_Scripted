@@ -175,9 +175,12 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
             end
             local function commitEarlySource(key)
                 local source=sourcesByKey[key]
-                if source==nil then return end
+                if source==nil or preview.sourceKeys[key] then return end
                 preview.sourceKeys[key]=true
                 preview.objectKeys[source.guid]=true
+                for paymentKey in pairs(source.autoPaymentKeys or {}) do
+                    commitEarlySource(paymentKey)
+                end
             end
             for _,group in ipairs(groups) do
                 if group.rangeDefeated or group.rangeSpent then
