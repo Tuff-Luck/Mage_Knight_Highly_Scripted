@@ -490,14 +490,12 @@ function resourceCardsTransformedKey(key,transform)
     return combatConfig.resourceOperations.globalAttackKey(key,transform)
 end
 
--- A primary Move/Psychic arrow owns all the points left on that physical
--- source; additional arrows transfer individual points from that same pool.
--- While such an explicit allocation exists, conversions must use OTHER
--- unassigned sources. The player can remove/retarget an arrow to free its pool.
--- Both scan-time Spell costs and calculator-time conversions use this
--- reservation policy. A saved arrow is authoritative even before the
--- calculator has reconstructed its target cache after a load.
-combatConfig.sharedSpendable=function(key,amount,field,moveEligible)
+-- The current resolved Block plan reserves only the points actually needed
+-- from a primary Move/Influence source, plus deliberately split secondary
+-- points. Without a current plan, use a conservative live target bound.
+-- Scan-time Spell payments may supply their own unpublished eligibility;
+-- retain their conservative reservation until that scan is published.
+combatConfig.sharedSpendable=function(key,amount,field,moveEligible,reservations)
     amount=math.max(0,tonumber(amount) or 0)
     if amount==0 then return 0 end
     if combatConfig.phaseKeyLocked~=nil and combatConfig.phaseKeyLocked(key) then return 0 end
@@ -509,14 +507,43 @@ combatConfig.sharedSpendable=function(key,amount,field,moveEligible)
         return field=="influence" and combatConfig.hasPsychicAttack~=nil
             and combatConfig.hasPsychicAttack(target)
     end
+    local exact=reservations~=nil and reservations[field] or nil
+    if moveEligible==nil and exact~=nil and exact[key]~=nil then
+        return math.max(0,amount-exact[key])
+    end
     local target=combatAssignmentState.targets[key]
-    if target~=nil and combatAssignmentState.explicit[key]==true and reserves(target) then return 0 end
+    if combatAssignmentState.explicit[key]~=true then target=nil end
+    local arrows=attackAssignmentsTargetCounts~=nil and attackAssignmentsTargetCounts(key) or {}
     if attackAssignmentsTargetGUIDs~=nil then
         for guid in pairs(attackAssignmentsTargetGUIDs(key)) do
-            if reserves(guid) then return 0 end
+            if arrows[guid]==nil then arrows[guid]=1 end
         end
     end
-    return amount
+    if target==nil then
+        local saved=gStates~=nil and gStates.resourceCardPrimaryTargets
+            and gStates.resourceCardPrimaryTargets[key] or nil
+        if saved~=nil and arrows[saved]~=nil then target=saved
+        else
+            for guid in pairs(arrows) do
+                if target==nil or guid<target then target=guid end
+            end
+        end
+    end
+    local secondary=0
+    for guid,count in pairs(arrows) do
+        if reserves(guid) then
+            if moveEligible~=nil or combatConfig.sharedTargetDemand==nil then return 0 end
+            if guid~=target then secondary=secondary+math.max(0,tonumber(count) or 0) end
+        end
+    end
+    local reserved=math.min(amount,secondary)
+    if target~=nil and reserves(target) then
+        if moveEligible~=nil or combatConfig.sharedTargetDemand==nil then return 0 end
+        local demand=combatConfig.sharedTargetDemand(target,field)
+        if demand==nil then return 0 end
+        reserved=reserved+math.min(amount-reserved,math.max(0,demand))
+    end
+    return math.max(0,amount-reserved)
 end
 
 combatConfig.sharedSourceKey=function(guid,record)
@@ -525,7 +552,7 @@ end
 
 -- Player-set conversions spend only unassigned Move/Influence. A card already
 -- assigned to Cumbersome or Psychic Block must not be silently cannibalised.
-combatConfig.conversionFor=function(seat,kind,preview)
+combatConfig.conversionFor=function(seat,kind,preview,reservations)
     if seat==nil then return nil,0,false,nil end
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
     local cards=scan~=nil and scan.cards or nil
@@ -567,6 +594,9 @@ combatConfig.conversionFor=function(seat,kind,preview)
     end
     local available=0
     if valid and cards~=nil then
+        if reservations==nil and combatConfig.sharedReservationsFor~=nil then
+            reservations=combatConfig.sharedReservationsFor(seat)
+        end
         for sourceGUID,record in pairs(cards) do
             local field=kind=="agility" and "move" or "influence"
             local amount=math.max(0,tonumber(record.resources~=nil and record.resources[field]) or 0)
@@ -575,10 +605,10 @@ combatConfig.conversionFor=function(seat,kind,preview)
             elseif field=="influence" then
                 amount=math.max(0,amount-(tonumber(record.influenceSpent) or 0))
             end
-            -- A manually targeted source retains its entire remaining pool.
             -- Split-target cards put Move/Influence on their Block source.
+            -- Use the same reservation in the counter and physical payment.
             local sourceKey=combatConfig.sharedSourceKey(sourceGUID,record)
-            available=available+combatConfig.sharedSpendable(sourceKey,amount,field)
+            available=available+combatConfig.sharedSpendable(sourceKey,amount,field,nil,reservations)
         end
     end
     choice.attack=math.max(0,math.floor(tonumber(choice.attack) or 0))
@@ -756,8 +786,17 @@ local function combatAssignmentSources(seat)
             end
         end
     end
-    local agility,_,agilityOn=combatConfig.conversionFor(seat,"agility")
-    local diplomacy,_,diplomacyOn=combatConfig.conversionFor(seat,"diplomacy")
+    local reservations
+    if scan~=nil and scan.cards~=nil
+        and (scan.cards["878d92"]~=nil or scan.cards["8c3de6"]~=nil)
+        and combatConfig.sharedReservationsFor~=nil then
+        reservations=combatConfig.sharedReservationsFor(seat)
+    end
+    -- An empty table explicitly means the conservative fallback; do not
+    -- calculate another fingerprint for each counter in this same pass.
+    reservations=reservations or {}
+    local agility,_,agilityOn=combatConfig.conversionFor(seat,"agility",false,reservations)
+    local diplomacy,_,diplomacyOn=combatConfig.conversionFor(seat,"diplomacy",false,reservations)
     -- Reserve points already committed to Cumbersome/Psychic; consume only
     -- the otherwise available pool. Existing sources cannot count twice.
     local lateMoveSpent=0
@@ -775,7 +814,7 @@ local function combatAssignmentSources(seat)
             if amount<=0 then break end
             local value=field=="move" and source.move or source.psychicInfluence
             if value~=nil and value>0 then
-                local spendable=combatConfig.sharedSpendable(source.key,value,field)
+                local spendable=combatConfig.sharedSpendable(source.key,value,field,nil,reservations)
                 local consumed=math.min(spendable,amount)
                 if field=="move" and source.damagePhaseWound then lateMoveSpent=lateMoveSpent+consumed end
                 local remaining=value-consumed
@@ -1962,6 +2001,121 @@ local function combatNatureVengeanceBlockBonus()
     return 0
 end
 
+-- A fresh target bound is safe even before the first resolved plan or
+-- after a changed scan. It may reserve more than the optimiser ultimately
+-- uses, but can never spend points needed by an already targeted attack.
+combatConfig.sharedTargetDemand=function(guid,field)
+    local data,mode=combatEnemyData(guid)
+    if data==nil then return nil end
+    local perks=gStates~=nil and gStates.monsterPerks~=nil and gStates.monsterPerks[guid] or nil
+    local effect=combatEffectOf(guid)
+    local entry={guid=guid,data=data,perks=perks,effect=effect,
+        attackReductions=combatOrderedReductions(effect),
+        summoned=data.monsters~=nil and combatSummonedFor(guid) or nil,
+        removeAbilities=effect~=nil and effect.removeAbilities==true,
+        attackOnly=mode=="attackOnly"}
+    if effect~=nil then
+        entry.noAttack=not entry.attackOnly and (effect.noAttack==true
+            or (effect.noAttackUnfortified==true
+                and (combatEnemyFortificationCount(data,perks)==0 or effect.removeFortify==true)))
+        if entry.noAttack or effect.destroy==true then return 0 end
+    end
+    local amount=0
+    local bonus=combatNatureVengeanceBlockBonus()
+    for _,attack in ipairs(combatEnemyAttacks(entry)) do
+        if attack.pending then return nil end
+        if (field=="move" and attack.cumbersome) or (field=="influence" and attack.key=="M") then
+            amount=amount+math.max(0,attack.value+bonus)
+                *((field=="influence" and attack.swift) and 2 or 1)
+        end
+    end
+    return amount
+end
+
+-- Cache exact expenditure only for an unchanged, live seat/turn and input
+-- set. Conversion counters themselves are excluded: spending free points
+-- must not invalidate the reservation on the very next rescan.
+combatConfig.sharedReservationSignature=function(seat)
+    if seat==nil or gStates==nil or combatAssignmentState.seat~=seat
+        or combatConfig.decisionFingerprint==nil then return nil end
+    local scan=resourceCardScanBySeat[seat]
+    if scan==nil or scan.cards==nil then return nil end
+    local agility,diplomacy=scan.cards["878d92"],scan.cards["8c3de6"]
+    if not ((agility~=nil and agility.combatConversion=="agility")
+        or (diplomacy~=nil and diplomacy.combatConversion=="diplomacy")) then return nil end
+    local enemies,roles,arrows={},{},{}
+    for guid,obj in pairs(combatPlayMonsters() or {}) do
+        if obj~=nil and obj.is_face_down~=true then
+            local data,mode=combatEnemyData(guid,obj)
+            if data~=nil then
+                enemies[guid]={data=combatFrozenCopy(data),mode=mode,
+                    perks=combatFrozenCopy(gStates.monsterPerks~=nil and gStates.monsterPerks[guid] or nil)}
+            end
+        end
+    end
+    for guid,record in pairs(scan.cards) do
+        if (tonumber(record.resources~=nil and record.resources.move) or 0)>0 then
+            roles[guid]=resourceCardsMoveRole(guid,true)
+        end
+    end
+    if attackAssignmentsTargetCounts~=nil then
+        for key in pairs(combatAssignmentState.targets) do arrows[key]=attackAssignmentsTargetCounts(key) end
+    end
+    return combatConfig.decisionFingerprint({
+        turn=gStates.turnNumber,seat=seat,cards=combatFrozenCopy(scan.cards),
+        effects=combatFrozenCopy(scan.enemyEffects),transforms=scan.attackTransforms,
+        heroPsychicBlock=scan.heroPsychicBlock,ignoreFortify=scan.ignoreSiteFortifications,
+        enemies=enemies,roles=roles,arrows=arrows,targets=combatAssignmentState.targets,
+        explicit=combatAssignmentState.explicit,joined=combatAssignmentJoined,
+        reductions=combatReductionAttackChoice,summons=gStates.summonStates,
+        summonPlans=gStates.summonDrawPlans,bonus=combatNatureVengeanceBlockBonus()
+    })
+end
+
+combatConfig.sharedReservationsFor=function(seat)
+    local saved=combatConfig.sharedReservationsBySeat~=nil and combatConfig.sharedReservationsBySeat[seat] or nil
+    if saved==nil then return nil end
+    local signature=combatConfig.sharedReservationSignature(seat)
+    if signature~=nil and saved.signature==signature then return saved.points end
+    return nil
+end
+
+combatConfig.captureSharedReservations=function(seat,entries,groups,allocated,rowBlock)
+    local signature=combatConfig.sharedReservationSignature(seat)
+    if signature==nil then return end
+    local points={move={},influence={}}
+    local rangedDead={}
+    for _,group in ipairs(groups) do
+        for _,index in ipairs(group.members) do
+            rangedDead[index]=group.rangeDefeated or entries[index].rangeDead
+        end
+    end
+    for index,target in pairs(allocated) do
+        local row=rowBlock[index]
+        local spent=not rangedDead[index] and row~=nil and row.sharedSpent or nil
+        local seen={}
+        for _,source in ipairs(target.sources) do
+            local key=source.key
+            if not seen[key] then
+                seen[key]=true
+                local secondary=combatAssignmentState.targets[key]~=entries[index].guid
+                if source.moveCounts==true then
+                    local used=spent~=nil and spent.move[key] or 0
+                    local reserved=secondary and (source.move or 0) or used
+                    points.move[key]=(points.move[key] or 0)+reserved
+                end
+                if source.psychicInfluenceCounts==true then
+                    local used=spent~=nil and spent.influence[key] or 0
+                    local reserved=secondary and (source.psychicInfluence or 0) or used
+                    points.influence[key]=(points.influence[key] or 0)+reserved
+                end
+            end
+        end
+    end
+    combatConfig.sharedReservationsBySeat=combatConfig.sharedReservationsBySeat or {}
+    combatConfig.sharedReservationsBySeat[seat]={signature=signature,points=points}
+end
+
 trackerPrivate.combatBlockResultCache={}
 trackerPrivate.blockResults=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation").results(
     combatConfig,trackerPrivate.blockSolver,combatEnemyAttacks,
@@ -1974,7 +2128,7 @@ local function combatBlockResult(entry,sources)
     local result={trackerPrivate.blockResults(entry,sources,trackerPrivate.combatBlockResultCache,
         trackerPrivate.profileCount)}
     trackerPrivate.profileFinish("block.result",profile)
-    return table.unpack(result,1,12)
+    return table.unpack(result,1,13)
 end
 
 -- Damage phase. Every unblocked attack starts wholly on the Hero; the player may route it through free Units first
@@ -3308,6 +3462,9 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local rowBlock=trackerPrivate.earlyCombatPhase.resolve(entries,groups,allocated,emptyTarget,rangedBeforeBlock,trackerPrivate)
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.resolve",earlyProfile) end
     local earlyLock=combatPhaseLock(combatAssignmentActiveSeat())
+    if earlyLock==nil then
+        combatConfig.captureSharedReservations(combatAssignmentActiveSeat(),entries,groups,allocated,rowBlock)
+    end
     local liveDefense=earlyLock~=nil and earlyLock.flexibleDefense~=nil and rowBlock or nil
     local defenseValid=false
     if liveDefense~=nil then combatConfig.flexibleDefenseCheckedLock=nil end
