@@ -1550,6 +1550,26 @@ local function reconcileRemainingSourceTarget(sourceGUID)
     resourceCardsCombatForgetSource(sourceGUID,firstGUID)
 end
 
+-- Agility's two conversion modes share Move, but only one uncommitted
+-- mode may target a given enemy. Keep other enemies and historical Ranged
+-- assignments intact. Reconcile the opposite calculator lock before refresh.
+local function replaceAgilityTarget(sourceGUID,targetGUID)
+    local opposite=sourceGUID=="878d92#convertAttack" and "878d92#convertRanged"
+        or sourceGUID=="878d92#convertRanged" and "878d92#convertAttack" or nil
+    if opposite==nil or (combatCommittedSource~=nil and combatCommittedSource(opposite)) then
+        return false
+    end
+    local removed=false
+    for id,entry in pairs(assignmentRegistry) do
+        if entry.sourceGUID==opposite and entry.targetGUID==targetGUID then
+            assignmentRegistry[id]=nil
+            removed=true
+        end
+    end
+    if removed then reconcileRemainingSourceTarget(opposite) end
+    return removed
+end
+
 local function removeAssignment(id)
 	if assignmentRegistry[id]==nil then return false end
 	local sourceGUID=assignmentRegistry[id].sourceGUID
@@ -1729,6 +1749,8 @@ function attackAssignmentTargetClicked(target,playerColor)
             target=eligible[summoned[4]]
             if target==nil then return end
         end
+        -- Damage may have been committed while a targeting line was pending.
+        if combatCommittedSource~=nil and combatCommittedSource(pending.sourceGUID) then return end
         local currentSource=getObjectFromGUID(assignmentBaseGUID(pending.sourceGUID))
         if target.isDestroyed() or currentSource==nil or currentSource.isDestroyed() then return end
         if resourceCardsCombatTargetAcceptsSource~=nil
@@ -1828,6 +1850,12 @@ function attackAssignmentTargetClicked(target,playerColor)
                 end
             end
         end
+        -- Only after validation and right-click toggle handling: switch the
+        -- opposing Agility permission on this enemy, not the whole card.
+        local replaced=false
+        if pending.sourceGUID=="878d92#convertAttack" or pending.sourceGUID=="878d92#convertRanged" then
+            replaced=replaceAgilityTarget(pending.sourceGUID,target.guid)
+        end
 		local duplicate=false
 		if not pending.additional then
 			for entryId,entry in pairs(assignmentRegistry) do
@@ -1849,8 +1877,8 @@ function attackAssignmentTargetClicked(target,playerColor)
 			assignmentRegistry[id]={id=id,source=currentSource,target=target,
 				sourceGUID=pending.sourceGUID,targetGUID=target.guid,
 				resource=pending.resource,playerColor=playerColor,kind=pending.kind}
-			persistAssignments()
 		end
+        if not duplicate or replaced then persistAssignments() end
 		targetingByPlayer[playerColor]=nil
 		syncTargetButtons()
 		refreshRenderedLines()
@@ -1900,7 +1928,7 @@ function attackAssignmentsForgetBlockLink(skillGUID)
 end
 
 -- Called by the Attack Assignment panel so both interfaces show the same single target.
-function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind)
+function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind,manual)
     if combatCommittedSource~=nil and combatCommittedSource(sourceGUID) then return end
     if resourceCardsPanelOpen~=nil and not resourceCardsPanelOpen() then return end
 	local source,target=getObjectFromGUID(assignmentBaseGUID(sourceGUID)),getObjectFromGUID(targetGUID)
@@ -1910,6 +1938,10 @@ function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind)
             or resourceCardsCombatTargetObjects()[targetGUID]==nil) then return end
     if resourceCardsCombatTargetAcceptsSource~=nil
         and not resourceCardsCombatTargetAcceptsSource(sourceGUID,targetGUID) then return end
+    -- Recovery/automatic arrows are not a fresh player decision.
+    if manual and (sourceGUID=="878d92#convertAttack" or sourceGUID=="878d92#convertRanged") then
+        replaceAgilityTarget(sourceGUID,targetGUID)
+    end
 	for entryId,entry in pairs(assignmentRegistry) do
 		if entry.sourceGUID==sourceGUID then assignmentRegistry[entryId]=nil end
 	end
