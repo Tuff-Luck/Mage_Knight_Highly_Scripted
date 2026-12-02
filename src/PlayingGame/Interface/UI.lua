@@ -2491,7 +2491,11 @@ function refreshResourceTrackerText()
     local exploreSpent=tonumber(moveState.exploreSpent) or 0
     local travelSpent=tonumber(moveState.travelSpent) or 0
     local exploreCount=tonumber(moveState.exploreCount) or 0
-    local combatMove=resourceCardsEffectiveCombatMove~=nil and resourceCardsEffectiveCombatMove() or 0
+    local combatMove,agilityAttack,agilityRanged=0,0,0
+    if resourceCardsEffectiveCombatMove~=nil then
+        combatMove,agilityAttack,agilityRanged=resourceCardsEffectiveCombatMove()
+    end
+    agilityAttack,agilityRanged=agilityAttack or 0,agilityRanged or 0
 
     -- Terrain Costs is the final row. Do not add bottom breathing room: the
     -- tracker ends immediately after the last visible control.
@@ -2511,7 +2515,11 @@ function refreshResourceTrackerText()
     setResourceTrackerText("MovemExploreText",{"{en}Explore : {it}Esplorazione : {ru}Исследование: {zh-tw}探索：{zh-cn}探索：{ko}탐험 : {es}Explorar : {fr}Exploration : {pt-br}Exploração : {de}Erkunden : ",
             exploreSpent>0 and ("-"..tostring(exploreSpent)) or "0"})
     setResourceTrackerText("CombatMoveText",{"{en}Combat Move : {it}Movimento in combattimento : {ru}Движение в бою: {zh-tw}戰鬥移動：{zh-cn}战斗移动：{ko}전투 이동 : {es}Movimiento en combate : {fr}Déplacement en combat : {pt-br}Movimento em combate : {de}Bewegung im Kampf : ",combatMove})
-    showRow("CombatMove",combatMove>0)
+    showRow("CombatMove",combatMove>0 or agilityAttack+agilityRanged>0)
+    showRow("CombatMoveAgilityAttack",agilityAttack>0)
+    setResourceTrackerText("CombatMoveAgilityAttackText",{"{en}Agility Attack : {it}Attacco Agilità : {ru}Атака Ловкость: {zh-tw}敏捷攻擊：{zh-cn}敏捷攻击：{ko}민첩 공격 : {es}Ataque Agilidad : {fr}Attaque Agilité : {pt-br}Ataque Agilidade : {de}Agilität Angriff : ","-"..tostring(agilityAttack)})
+    showRow("CombatMoveAgilityRanged",agilityRanged>0)
+    setResourceTrackerText("CombatMoveAgilityRangedText",{"{en}Agility Ranged : {it}Agilità a distanza : {ru}Дальняя атака Ловкость: {zh-tw}敏捷遠程攻擊：{zh-cn}敏捷远程攻击：{ko}민첩 원거리 공격 : {es}Agilidad a distancia : {fr}Agilité à distance : {pt-br}Agilidade à distância : {de}Agilität Fernangriff : ","-"..tostring(agilityRanged)})
 
     local elements={{"Physi","physical"},{"Firex","fire"},{"Icexx","ice"},
         {"ColdF","iceFire"},{"Psych","psychic"}}
