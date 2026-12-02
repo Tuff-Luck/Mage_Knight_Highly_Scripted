@@ -29,13 +29,13 @@ assert(reader:find('if moveAmount>0 and resourceCardsMoveRole(guid,true)=="comba
     "Movement-role Move must never enter the calculator's auto-target source list")
 
 local forgetCode=slice(reader,
-    "local function combatForgetPhysicalSourceTargets(unitGUID)",
+    "local function combatForgetPhysicalSourceTargets(unitGUID,exactSource)",
     "function resourceCardsCombatAssignmentClick(")
 local choiceCode=slice(reader,
     "function resourceCardsChoiceClicked(player,value,id)",
     "-- Regeneration gives Heal and an independent Ready")
 local clearCode=slice(arrows,
-    "function attackAssignmentsClearForObject(objectOrGUID)",
+    "function attackAssignmentsClearForObject(objectOrGUID,exactSource)",
     "function attackAssignmentsObjectMoved(")
 
 local chosen={}
@@ -199,6 +199,41 @@ assert(registered.manual~=nil and targetState.targets[other]==enemyGUID
     "Selecting an already-active Move choice must preserve manual targeting")
 assert(rescanCount>0 and redraws>0 and recordsCleared>0,
     "Changing Move choices should update the card and calculator")
+-- Agility uses the same physical card for three independent target sources.
+local agility="878d92"
+rules.agility={combatConversion="agility",normal={move=2}}
+prepare(agility,"agility",{{move=2}},false,"move")
+scans[1].cards[agility].resources={move=2}
+scans[1].cards[agility].combatConversion="agility"
+state.resourceCardMoveRoles[agility]="combat"
+env.combatConfig.moveRoleAvailable=function() return true end
+local melee,ranged=agility.."#convertAttack",agility.."#convertRanged"
+registered.melee={sourceGUID=melee,targetGUID=enemyGUID,resource="attack@convertAttack"}
+registered.ranged={sourceGUID=ranged,targetGUID=enemyGUID,resource="ranged@convertRanged"}
+targetState.targets[melee]=enemyGUID targetState.explicit[melee]=true
+targetState.targets[ranged]=enemyGUID targetState.explicit[ranged]=true
+pending.Blue={sourceGUID=melee,resource="attack@convertAttack"}
+-- The real allocation callback clears only ordinary Move, not either permission.
+local allocator=dofile("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/SourceTargetAllocation.lua")(
+    function() return {} end,function(key) return env.attackAssignmentsClearForObject(key,true) end)
+assert(allocator.clearUnavailableMoveTarget({key=agility,move=2},targetState))
+assert(registered[agility]==nil and targetState.targets[agility]==nil)
+assert(registered.melee~=nil and registered.ranged~=nil and pending.Blue~=nil,
+    "Default Combat Move cleanup must not cancel Agility targeting")
+assert(targetState.targets[melee]==enemyGUID and targetState.targets[ranged]==enemyGUID)
+registered[agility]={sourceGUID=agility,targetGUID=enemyGUID,resource="move"}
+targetState.targets[agility]=enemyGUID targetState.explicit[agility]=true
+clickMove(agility)
+assert(state.resourceCardMoveRoles[agility]=="movement" and registered[agility]==nil)
+assert(registered.melee~=nil and registered.ranged~=nil and targetState.targets[melee]==enemyGUID
+    and targetState.targets[ranged]==enemyGUID and pending.Blue~=nil,"Move role switch preserves conversion permissions")
+expanded[agility]="base"
+click({color="Blue"},"-1","ResourceCardChoice_"..agility.."_combatMovemove")
+assert(state.resourceCardMoveRoles[agility]=="combat" and registered.melee~=nil and registered.ranged~=nil)
+env.attackAssignmentsClearForObject(agility)
+assert(registered.melee==nil and registered.ranged==nil and pending.Blue==nil,
+    "Physical card removal still clears every associated permission")
+
 -- A queued/stale target button cannot clear a Block source that has
 -- already been committed by the Damage phase.
 local lockedArrow={id="lock",sourceGUID="cafe01",targetGUID=enemyGUID}
