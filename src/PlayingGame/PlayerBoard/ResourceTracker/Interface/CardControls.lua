@@ -539,12 +539,25 @@ return function(deps)
                             image=targetAsset.name,width=78,height=78,
                             preserveAspect="true",raycastTarget="false"}}
                     end
+                    -- Use the normal card targeting row, not the counter's
+                    -- position in the printed rules text. Keep ordinary Move
+                    -- and Psychic Influence target buttons independently accessible.
+                    local targetX=multiDiplomacy and 66
+                        or (agility and (control.part=="Attack" and -66 or 66)
+                            or (#rows>0 and -44 or 0))
+                    local targetY=multiDiplomacy and control.y or -12
+                    if agility then
+                        children[#children+1]={tag="Text",attributes={
+                            text=control.label,width=82,height=82,fontSize=42,
+                            alignment="LowerRight",color="#FFFFFF",
+                            outline="#141820",outlineSize="2 -2",raycastTarget="false"}}
+                    end
                     xml[#xml+1]={tag="Button",attributes={
                         id="AttackAssignmentSource_"..card.guid.."_0_"
                             ..string.lower(control.part).."@convert"..control.part,
                         onClick="global/attackAssignmentSourceClicked",
-                        position=tostring(multiDiplomacy and 174 or control.x+73)
-                            .." "..tostring(control.y).." "..buttonDepth,
+                        position=tostring(targetX)
+                            .." "..tostring(targetY).." "..buttonDepth,
                         rotation=uiRotation,width=90,height=90,
                         scale="0.25 0.25",fontSize=60,
                         colors="#454D5D|#69798E|#444C63|#454D5D",
