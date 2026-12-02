@@ -261,4 +261,83 @@ lockedClick({color="Red"},"-1","AttackAssignmentSource_cafe01_0_block")
 assert(lockedRegistry.lock==lockedArrow and mutations==0,
     "A locked combat source must not lose its arrow or calculator assignment")
 
-print("Generic Move-option targeting regression passed")
+
+-- Real physical targeting callbacks: Attack -> Ranged -> Attack on one
+-- enemy must replace the other permission without discarding other enemies.
+do
+    local registry,waiting,locks,committed={},{},{},{}
+    local a,b,c="enemyA","enemyB","enemyC"
+    local objects={}
+    for _,guid in ipairs({agility,a,b,c}) do
+        objects[guid]={guid=guid,isDestroyed=function() return false end}
+    end
+    local current={attackAssignments={}}
+    local scans=0
+    local ctx=setmetatable({
+        assignmentRegistry=registry,targetingByPlayer=waiting,blockLinkPending={},
+        assignmentCounter=0,gStates=current,Player={Blue={}},
+        safeCallback=function(_,fn) return fn() end,
+        resourceCardsPlayerCanEdit=function() return true end,
+        resourceCardsPanelOpen=function() return true end,
+        getObjectFromGUID=function(guid) return objects[guid] end,
+        resourceCardsCombatTargetObjects=function() return {[a]=objects[a],[b]=objects[b],[c]=objects[c]} end,
+        resourceCardsCombatTargetAcceptsSource=function(_,guid) return guid~=c end,
+        combatCommittedSource=function(key) return committed[key]==true end,
+        resourceCardsCombatAdditionalTargetLimit=function() return math.huge,"auto" end,
+        resourceCardsCombatPrimaryTarget=function(key) return locks[key] end,
+        resourceCardsCombatForgetSource=function(key,target) locks[key]=target end,
+        resourceCardsCombatAssignSource=function(key,target) locks[key]=target scans=scans+1 end,
+        resourceCardsSourceChanged=function() scans=scans+1 end,
+        assignmentBaseGUID=function(key) return key:match("^[^#]+") end,
+        attackAssignmentsKindFor=function() return "armour" end,
+        safeBroadcastToColor=function() end,broadcastToColor=function() end,
+        syncTargetButtons=function() end,refreshRenderedLines=function() end,
+        scheduleRefresh=function() end
+    },{__index=_G})
+    local callbacks=slice(arrows,"local function persistAssignments()","-- Explicitly link Spirit Guides")
+    local counts=slice(arrows,"function attackAssignmentsTargetGUIDs(sourceGUID)","function attackAssignmentsRemove(id)")
+    assert(load(callbacks.."\n"..counts,"Agility target switching","t",ctx))()
+    local function target(mode,enemy,additional)
+        local key=mode=="Attack" and melee or ranged
+        ctx.attackAssignmentSourceClicked({color="Blue"},additional and "-2" or "-1",
+            "AttackAssignmentSource_"..agility.."_0_"..mode:lower().."@convert"..mode)
+        assert(waiting.Blue~=nil and waiting.Blue.sourceGUID==key,"Agility targeting starts")
+        ctx.attackAssignmentTargetClicked(objects[enemy],"Blue")
+    end
+    local function has(key,enemy)
+        return ctx.attackAssignmentsTargetGUIDs(key)[enemy]==true
+    end
+    target("Attack",a)
+    assert(has(melee,a) and locks[melee]==a)
+    target("Ranged",a)
+    assert(has(ranged,a) and not has(melee,a) and locks[melee]==nil)
+    target("Attack",a)
+    assert(has(melee,a) and not has(ranged,a) and locks[ranged]==nil,
+        "Attack must take back the same enemy from Ranged")
+    target("Ranged",b)
+    target("Ranged",a,true)
+    assert(has(ranged,a) and has(ranged,b) and not has(melee,a) and locks[ranged]==b,
+        "Right-click switches only the selected enemy")
+    target("Attack",a,true)
+    assert(has(melee,a) and not has(ranged,a) and has(ranged,b) and locks[ranged]==b)
+    target("Attack",a,true)
+    assert(not has(melee,a) and locks[melee]==nil and has(ranged,b),"Right-click removes own permission")
+    -- Opposite primary moves to its surviving secondary rather than a stale lock.
+    target("Ranged",a)
+    target("Ranged",b,true)
+    target("Attack",a)
+    assert(has(ranged,b) and not has(ranged,a) and locks[ranged]==b)
+    -- An illegal target must not clear an opposing permission.
+    target("Attack",b,true)
+    target("Ranged",c,true)
+    assert(has(melee,b) and not has(ranged,c))
+    waiting.Blue=nil
+    -- Committed early-phase history cannot be removed by a later Attack.
+    target("Ranged",b)
+    committed[ranged]=true
+    target("Attack",b)
+    assert(has(melee,b) and has(ranged,b),"Committed Ranged history must survive")
+    assert(scans>0 and #current.attackAssignments>0,"Switches persist and rescan")
+end
+
+print("Generic Move-option and Agility targeting regression passed")
