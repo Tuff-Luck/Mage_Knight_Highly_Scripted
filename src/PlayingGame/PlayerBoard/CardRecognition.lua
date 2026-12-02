@@ -3503,7 +3503,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
         if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
         combatApplyDefend(previewEntries,groups,allocated)
         trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
-        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock)
+        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock,trackerPrivate)
         for _,group in ipairs(groups) do
             for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated or previewEntries[index].rangeDead end
         end
