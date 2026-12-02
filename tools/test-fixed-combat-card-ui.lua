@@ -328,18 +328,64 @@ assert(diplomacyControl("influence")==nil,"Ordinary Influence must not gain a co
 conversion.block=2
 render(diplomacy,nil,true,nil,nil,{influence=4},nil)
 assert(diplomacyControl("convertBlock")==nil,"Powered Diplomacy does not restore a counter")
-assert(diplomacyControl("convertElement").value=="F","Powered Diplomacy can choose its element")
+local fire=diplomacyControl("convertFire")
+assert(fire~=nil and diplomacyControl("convertIce")==nil,"Powered Diplomacy shows selected option")
+assert(fire.children[1].attributes.image=="test_block" and fire.children[2].attributes.image=="test_influence"
+    and fire.children[2].attributes.width==48 and fire.children[3].attributes.text=="F",
+    "Fire Block shows overlapping Influence and red F")
+assert(fire.children[3].attributes.color=="#FF564A")
 local foundConversionTarget=false
 for _,node in ipairs(diplomacy.UI.getXmlTable()) do
     if node.attributes and node.attributes.id=="AttackAssignmentSource_diplomacyCard_0_block@convertBlock" then
-        assert(node.attributes.position=="0 -12 -35","Conversion target uses ordinary card targeting row")
+        assert(node.attributes.position=="22 -12 -35","Conversion target sits beside selected option")
         foundConversionTarget=true
     end
 end
 assert(foundConversionTarget,"Diplomacy has a conversion target button")
+state.choiceExpandedByGUID.diplomacyCard="convertElement"
+render(diplomacy,nil,true,nil,nil,{influence=4},nil)
+local ice=diplomacyControl("convertIce")
+assert(diplomacyControl("convertFire")~=nil and ice~=nil,"Expanded Diplomacy shows both options")
+assert(ice.children[1].attributes.image=="test_block" and ice.children[2].attributes.image=="test_influence"
+    and ice.children[3].attributes.text=="I" and ice.children[3].attributes.color=="#358BFF",
+    "Ice Block shows overlapping Influence and blue I")
+conversion.element="I"
+state.choiceExpandedByGUID.diplomacyCard=nil
+render(diplomacy,nil,true,nil,nil,{influence=4},nil)
+assert(diplomacyControl("convertFire")==nil and diplomacyControl("convertIce")~=nil,"Selected Ice collapses row")
+-- Copied permissions expose one independently selected option per use.
+conversion.elementUses={"F","I"}
+local copies={count=2}
+render(diplomacy,nil,true,nil,nil,{influence=8},copies)
+assert(diplomacyControl("convertFire1")~=nil and diplomacyControl("convertIce2")~=nil)
+state.choiceExpandedByGUID.diplomacyCard="convertElement2"
+render(diplomacy,nil,true,nil,nil,{influence=8},copies)
+assert(diplomacyControl("convertIce1")==nil and diplomacyControl("convertFire2")~=nil)
+state.choiceExpandedByGUID.diplomacyCard=nil
+-- The real callback opens without changing the element and commits only the clicked use.
+local interactionEnv=setmetatable({resourceCardsPanelOpen=function() return true end,
+    resourceCardsPlayerCanEdit=function() return true end,resourceCardsSourceChanged=function() end},{__index=_G})
+local interaction=assert(load(read("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/CombatInteraction.lua"),
+    "Diplomacy option callback","t",interactionEnv))()
+local expansion,record={}, {powered=true}
+local cfg={conversionFor=function() return conversion,4,true,record end}
+local function click(suffix)
+    interaction.conversionClicked({color="Red"},"-1","ResourceCardChoice_8c3de6_convert"..suffix,
+        function() return 1 end,cfg,expansion)
+end
+click("Ice")
+assert(expansion["8c3de6"]=="convertElement" and conversion.element=="I")
+click("Fire")
+assert(expansion["8c3de6"]==nil and conversion.element=="F")
+record.repeatLink=copies
+click("Ice2")
+assert(expansion["8c3de6"]=="convertElement2" and conversion.elementUses[2]=="I")
+click("Fire2")
+assert(expansion["8c3de6"]==nil and conversion.elementUses[1]=="F" and conversion.elementUses[2]=="F")
 state.combatCalcOn=false
 render(diplomacy,nil,true,nil,nil,{influence=4},nil)
-assert(diplomacyControl("convertBlock")==nil,"Conversion controls hide outside combat")
+assert(diplomacyControl("convertBlock")==nil and diplomacyControl("convertIce")==nil
+    and diplomacyControl("convertFire1")==nil,"Conversion controls hide outside combat")
 state.combatCalcOn=true
 
 -- A card that is merely moved should not have its whole UI torn down. Even
