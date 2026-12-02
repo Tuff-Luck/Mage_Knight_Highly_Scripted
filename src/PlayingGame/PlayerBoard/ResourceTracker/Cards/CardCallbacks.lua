@@ -416,8 +416,12 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
             -- Only Move leaves combat. Preserve Boot's independent Attack.
             sourceKey=roleGUID.."#block"
         end
-        combatForgetPhysicalSourceTargets(sourceKey)
-        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(sourceKey) end
+        -- Agility's Move role changes the available payment, not its independent
+        -- Attack/Ranged permission. Only remove its ordinary Move target.
+        local exactSource=not sideways and rule~=nil and rule.combatConversion=="agility"
+            and requestedMoveRole~=nil
+        combatForgetPhysicalSourceTargets(sourceKey,exactSource)
+        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(sourceKey,exactSource) end
     end
     if data~=nil and rule~=nil and rule.unitReadyLevels~=nil
         and not rule.simultaneousReady and not rule.staffDualChoices then
