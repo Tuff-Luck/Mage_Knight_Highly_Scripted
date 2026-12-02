@@ -1624,13 +1624,10 @@ function attackAssignmentSourceClicked(player,value,id)
             if part=="rep"..repeatIndex and category~="effect" then return end
         end
 		local resource=rowIndex>0 and ("set"..rowIndex..":"..category) or category
-        -- Two independently controlled Diplomacy counters still feed one
-        -- composite Block target. Their unique UI IDs must not create
-        -- separately spendable combat resources.
+        -- Each copied Diplomacy counter owns its own converted point pool.
         if category=="move" and part=="block"
             and (resourceCardsSplitMoveActive==nil or not resourceCardsSplitMoveActive(guid)) then return end
-        local sourcePart=part~=nil and part:match("^convertBlock%d+$")
-            and "convertBlock" or part
+        local sourcePart=part
 		local sourceKey=sourcePart~=nil and (guid.."#"..sourcePart) or guid
         -- A stale TTS button must not erase a committed arrow before
         -- attackAssignmentsBegin gets its own phase-lock check.
@@ -1784,7 +1781,7 @@ function attackAssignmentTargetClicked(target,playerColor)
                 -- Right-click before any assignment is a first target, not
                 -- a duplicate allocation or a split into two invisible pools.
                 pending.additional=false
-            elseif (mode=="influence" or mode=="movePoints")
+            elseif (mode=="influence" or mode=="movePoints" or mode=="points")
                 and target.guid==primary then
                 targetingByPlayer[playerColor]=nil
                 syncTargetButtons()
@@ -1823,10 +1820,9 @@ function attackAssignmentTargetClicked(target,playerColor)
 			if entry.sourceGUID==pending.sourceGUID and entry.targetGUID==target.guid
 				and entry.resource==pending.resource then duplicate=true break end
 		end
-        -- Psychic Influence is a point pool: repeated arrows to the same
-        -- enemy each spend one additional point. Converted point pools instead
-        -- keep one arrow per distinct enemy.
-        if pending.additional and (extraMode=="influence" or extraMode=="movePoints") then
+        -- Divisible Influence, Move and converted combat points use repeated
+        -- secondary arrows, each transferring one point from the primary.
+        if pending.additional and (extraMode=="influence" or extraMode=="movePoints" or extraMode=="points") then
             duplicate=false
         end
 		if not duplicate then

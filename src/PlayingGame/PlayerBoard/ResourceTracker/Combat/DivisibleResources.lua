@@ -64,6 +64,9 @@ return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnem
             local remaining=distribute(other,counts,source.convertedAmount,rowByGUID,allocated,nil,function(amount)
                 local part=portion(source)
                 part[family]=amount
+                part.convertedResource,part.convertedFamily,part.convertedAmount=key,family,amount
+                part.damagePhaseWound=source.damagePhaseWound
+                part.phaseLocked=source.phaseLocked
                 part.resources[key]=amount
                 part.details[1]={text=key.." "..amount,amount=amount,key=key,
                     icon=detail~=nil and detail.icon or "MKChoiceAttack",family=family,
@@ -71,6 +74,7 @@ return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnem
                 return part
             end)
             source[family]=remaining
+            source.convertedAmount=remaining
             source.resources[key]=remaining
             if remaining>0 and detail~=nil then
                 detail.amount=remaining
