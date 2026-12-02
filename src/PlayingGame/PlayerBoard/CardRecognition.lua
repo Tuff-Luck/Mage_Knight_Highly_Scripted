@@ -4299,6 +4299,28 @@ function resourceCardsInfluenceActionActive()
     return scan~=nil and scan.influenceAction==true
 end
 
+-- Display the shared Influence pool without adding converted points to
+-- ordinary generated Block (or counting Psychic Influence twice).
+function resourceCardsCombatInfluenceDisplay()
+    if not resourceCardsPanelOpen() or not combatCalcOn then return nil,nil end
+    local seat=combatAssignmentActiveSeat()
+    local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
+    if scan==nil or scan.cards==nil then return nil,nil end
+    local card=scan.cards["8c3de6"]
+    local diplomacy=card~=nil and card.combatConversion=="diplomacy"
+    local pool=0
+    for _,record in pairs(scan.cards) do
+        pool=pool+math.max(0,(tonumber(record.resources~=nil and record.resources.influence) or 0)
+            -(tonumber(record.influenceSpent) or 0))
+    end
+    local state=gStates~=nil and gStates.resourceCardConversions or nil
+    local choices=state~=nil and state[tostring(seat)] or nil
+    local choice=choices~=nil and choices.diplomacy or nil
+    local converted=diplomacy and math.min(pool,math.max(0,tonumber(choice~=nil and choice.block) or 0)) or 0
+    local psychic=math.max(0,pool-converted)
+    return diplomacy and converted or nil,combatPsychicActive and psychic or nil
+end
+
 function resourceCardsCurrentTotals()
     if not resourceCardsPanelOpen() or turnOrder==nil or gStates.turnNumber==nil then return nil end
     local player=turnOrder[gStates.turnNumber]

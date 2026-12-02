@@ -329,6 +329,14 @@ conversion.block=2
 render(diplomacy,nil,true,nil,nil,{influence=4},nil)
 assert(diplomacyControl("convertBlock").value=="B2","Converted amount remains visible")
 assert(diplomacyControl("convertElement").value=="F","Powered Diplomacy can choose its element")
+local foundConversionTarget=false
+for _,node in ipairs(diplomacy.UI.getXmlTable()) do
+    if node.attributes and node.attributes.id=="AttackAssignmentSource_diplomacyCard_0_block@convertBlock" then
+        assert(node.attributes.position=="0 -12 -35","Conversion target uses ordinary card targeting row")
+        foundConversionTarget=true
+    end
+end
+assert(foundConversionTarget,"Diplomacy has a conversion target button")
 state.combatCalcOn=false
 render(diplomacy,nil,true,nil,nil,{influence=4},nil)
 assert(diplomacyControl("convertBlock")==nil,"Conversion controls hide outside combat")

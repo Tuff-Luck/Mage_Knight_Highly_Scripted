@@ -350,6 +350,16 @@ eq(UI.getAttribute("InfluAmountCitySRow","active"),"false",
     "Combat hides City Shields")
 eq(UI.getAttribute("InfluInteractionTotalRow","active"),"false",
     "Combat hides the unavailable Interaction total")
+env.resourceCardsCombatInfluenceDisplay=function() return 1,1 end
+callback.render()
+size(174,139,"Diplomacy and Psychic pool add two breakdown rows")
+eq(UI.getAttribute("InfluDiplomacyBlockText","text"),"Diplomacy Block : 1",
+    "Converted Influence shown as Diplomacy Block")
+eq(UI.getAttribute("InfluPsychicPoolText","text"),"Psychic Block pool : 1",
+    "Remaining shared Influence shown as Psychic Block pool")
+eq(UI.getAttribute("InfluAmountPlainText","text"),"Influence : 2",
+    "Combat breakdown does not increase generated Influence")
+env.resourceCardsCombatInfluenceDisplay=nil
 env.resourceCardsEnemyPresent=function() return false end
 
 env.gStates.resourceTracker.influence.reputation=-99

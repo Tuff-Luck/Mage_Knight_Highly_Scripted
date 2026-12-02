@@ -2550,6 +2550,14 @@ function refreshResourceTrackerText()
     setResourceTrackerText("InfluAmountPlainText",{RESOURCE_TRACKER_FIELDS.InfluAmountPlain[3],influenceBase})
     showRow("InfluAmountPhysi",influenceGenerated~=influenceBase)
     setResourceTrackerText("InfluAmountPhysiText",{RESOURCE_TRACKER_FIELDS.InfluAmountPhysi[3],influenceGenerated})
+    local diplomacyBlock,psychicPool
+    if resourceCardsCombatInfluenceDisplay~=nil then
+        diplomacyBlock,psychicPool=resourceCardsCombatInfluenceDisplay()
+    end
+    showRow("InfluDiplomacyBlock",diplomacyBlock~=nil)
+    setResourceTrackerText("InfluDiplomacyBlockText",{"{en}Diplomacy Block : {it}Blocco Diplomazia : {ru}Блок дипломатии: {zh-tw}外交格檔：{zh-cn}外交格挡：{ko}외교 방어 : {es}Bloqueo Diplomacia : {fr}Bloc Diplomatie : {pt-br}Bloqueio Diplomacia : {de}Diplomatie-Block : ",diplomacyBlock or 0})
+    showRow("InfluPsychicPool",psychicPool~=nil and (psychicPool>0 or diplomacyBlock~=nil))
+    setResourceTrackerText("InfluPsychicPoolText",{"{en}Psychic Block pool : {it}Riserva blocco psichico : {ru}Запас психич. блока: {zh-tw}心靈格檔池：{zh-cn}心灵格挡池：{ko}정신 방어 자원 : {es}Reserva bloqueo psíquico : {fr}Réserve bloc psychique : {pt-br}Reserva bloqueio psíquico : {de}Psychischer Blockvorrat : ",psychicPool or 0})
     showRow("InfluAmountReput",canModifyInfluence and reputation~=0)
     local repText=reputation==-99 and "No Interaction"
         or (reputation>0 and "+" or "")..tostring(reputation)
