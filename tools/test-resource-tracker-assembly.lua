@@ -358,4 +358,43 @@ assert(ranged.convertedAmount==2 and melee.convertedAmount==0 and move.move==0,
     "Powered Agility shares the pool and spends two Move per Ranged Attack")
 print("Automatic Agility coordinator and real solver regression passed")
 
+-- Use the actual phase solvers on a five-level enemy, not a mock threshold.
+local function calculateBossAgility(kind,generated,extra,fortified,bossType)
+    local guid="boss"
+    local data={name="Test Leader",armour=3,attack={P={3}},fortified=fortified}
+    enemyData[guid]=data
+    local bossEntries={{guid=guid,name=data.name,data=data,perks={},
+        baseArmour=3,elusiveArmour=6,x=1,bossLevel=5,bossType=bossType or "leader"}}
+    local sources,payer,melee,ranged=agilitySources(0,true)
+    payer.move=generated payer.autoMovePool=generated
+    payer.resources.move=generated payer.details[1].amount=generated
+    local ordinary=sources[3]
+    ordinary[kind]=extra
+    ordinary.resources={[kind]=extra}
+    ordinary.details={{text=kind.." "..extra,amount=extra,key=kind,family=kind,typeKey="P"}}
+    local key=kind=="ranged" and rangedKey or agilityKey
+    arrows={[key]={[guid]=true},ordinary={[guid]=true}}
+    assignment.targets={[key]=guid,ordinary=guid}
+    assignment.explicit={[key]=true,ordinary=true}
+    env.attackAssignmentsOrderedTargets=function() return {{sourceKey=key,targetGUID=guid}} end
+    local summary=config.planAutomaticPools(1,bossEntries,sources,nil)
+    return summary,payer,kind=="ranged" and ranged or melee
+end
+local summary,payer,permission=calculateBossAgility("attack",8,0,false)
+assert(permission.convertedAmount==6 and payer.move==2 and summary.moveSpent==6,
+    "Leader receives two levels with two Move refunded")
+summary,payer,permission=calculateBossAgility("attack",8,2,false)
+assert(permission.convertedAmount==7 and payer.move==1,
+    "Ordinary Attack changes the best reachable level reduction")
+summary,payer,permission=calculateBossAgility("attack",2,0,false)
+assert(permission.convertedAmount==0 and payer.move==2,"No additional level means no conversion")
+summary,payer,permission=calculateBossAgility("attack",17,0,false)
+assert(permission.convertedAmount==15 and payer.move==2,"Full Leader defeat uses only enough Attack")
+summary,payer,permission=calculateBossAgility("ranged",17,0,false,"dragon")
+assert(permission.convertedAmount==6 and payer.move==5 and summary.moveSpent==12,
+    "Dragon head receives two levels at two Move per Ranged Attack")
+summary,payer,permission=calculateBossAgility("ranged",17,0,true)
+assert(permission.convertedAmount==0 and payer.move==17,"Fortified boss cannot receive Agility Ranged")
+print("Automatic Agility boss-level coordinator regression passed")
+
 print("Resource Tracker module assembly, lexical boundaries, public API and Mountain Lore audit passed")
