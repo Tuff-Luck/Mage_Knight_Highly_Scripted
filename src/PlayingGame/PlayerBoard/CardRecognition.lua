@@ -3184,7 +3184,7 @@ trackerPrivate.divisibleResources=require("PlayingGame.PlayerBoard.ResourceTrack
 
 trackerPrivate.sourceTargetAllocation=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.SourceTargetAllocation")(
     function(key) return attackAssignmentsTargetGUIDs(key) end,
-    function(key) return attackAssignmentsClearForObject(key) end,
+    function(key) return attackAssignmentsClearForObject(key,true) end,
     function(key,guid,source) return resourceCardsCombatTargetAcceptsSource(key,guid,source) end,
     combatGUIDHasCumbersome,combatNearestEnemyGUID,
     function(key) return attackAssignmentsIsTargeting(key) end,
@@ -3335,7 +3335,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated or previewEntries[index].rangeDead end
         end
     end
-    trackerPrivate.automaticPools.plan({
+    return trackerPrivate.automaticPools.plan({
         sources=sources,allocated=allocated,rowByGUID=rowByGUID,targets=requests,
         moveReserved=moveReserved,committed=lock~=nil,
         locked=function(key) return lock~=nil and (lock.sourceKeys or {})[key]==true end,
@@ -4152,7 +4152,22 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
     end
-    combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
+    local automaticSummary=combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
+    if seatScan~=nil then
+        local attackSpent=automaticSummary~=nil and automaticSummary.attack or 0
+        local rangedSpent=automaticSummary~=nil and 2*automaticSummary.ranged or 0
+        -- After Damage, keep the Move paid for committed Ranged kills, but
+        -- recompute uncommitted Attack conversion from the current pool.
+        if lock~=nil then
+            for _,source in ipairs(lock.sources or {}) do
+                if source.guid=="878d92" and source.autoConversion and source.convertedFamily=="ranged"
+                    and (lock.spentRange or {})[source.key] then
+                    rangedSpent=rangedSpent+2*(source.convertedAmount or 0)
+                end
+            end
+        end
+        seatScan.agilityMoveSpent={attack=attackSpent,ranged=rangedSpent}
+    end
     local scopeRewards={}
     for _,source in ipairs(sources) do
         local spec=source.defeatFameRep
@@ -4401,8 +4416,8 @@ end
 -- Clear every target key owned by a physical card or Unit (including split
 -- keys). Choice changes and borrowed Unit cleanup must not leave hidden locks
 -- that regenerate arrows during the next Combat Calculator scan.
-local function combatForgetPhysicalSourceTargets(unitGUID)
-    return trackerPrivate.combatInteraction.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState)
+local function combatForgetPhysicalSourceTargets(unitGUID,exactSource)
+    return trackerPrivate.combatInteraction.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState,exactSource)
 end
 
 function resourceCardsCombatAssignmentClick(id,mouseButton)
@@ -4555,7 +4570,13 @@ function resourceCardsGeneratedMove()
     return resourceCardsMoveByRole("movement",false)
 end
 function resourceCardsEffectiveCombatMove()
-    return resourceCardsMoveByRole("combat")
+    local generated=resourceCardsMoveByRole("combat")
+    local seat=combatAssignmentActiveSeat()
+    local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
+    local spent=combatCalcOn and scan~=nil and scan.agilityMoveSpent or nil
+    local attack=spent~=nil and (spent.attack or 0) or 0
+    local ranged=spent~=nil and (spent.ranged or 0) or 0
+    return math.max(0,generated-attack-ranged),attack,ranged
 end
 
 -- Active, reconstructable play-area effects, shared with the movement calculator.
