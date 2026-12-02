@@ -305,4 +305,57 @@ assert(previewCalls>=3,"Diplomacy refund regression must exercise early combat p
 runtime.earlyCombatPhase.resolve=originalEarlyResolve
 print("Automatic Diplomacy coordinator and real solver regression passed")
 
+-- Agility has an ordinary Move pool plus independent conversion permissions.
+-- Drive the real coordinator and melee/ranged solver rather than mock totals.
+local agilityKey="878d92#convertAttack"
+local rangedKey="878d92#convertRanged"
+local function agilitySources(extraAttack,powered)
+    local move=source("878d92")
+    move.move=powered and 4 or 2
+    move.autoMovePool=move.move
+    move.resources={move=move.move}
+    move.details={{text="Move "..move.move,amount=move.move,key="move",family="move",icon="MKChoiceMove"}}
+    local function permission(key,family)
+        local p=source(key)
+        p.guid="878d92" p.autoConversion=true
+        p.convertedFamily,p.convertedResource,p.convertedAmount=family,family,0
+        p.resources={[family]=0}
+        p.details={{text=family.." 0",amount=0,key=family,family=family,typeKey="P"}}
+        return p
+    end
+    local melee=permission(agilityKey,"attack")
+    local ranged=permission(rangedKey,"ranged")
+    local ordinary=source("ordinary")
+    ordinary.attack=extraAttack ordinary.resources={attack=extraAttack}
+    ordinary.details={{text="Attack "..extraAttack,amount=extraAttack,key="attack",family="attack",typeKey="P"}}
+    local sources={move,melee,ordinary}
+    if powered then sources[#sources+1]=ranged end
+    return sources,move,melee,ranged
+end
+local function calculateAgility(extraAttack,powered)
+    assignment.targets={} assignment.explicit={}
+    arrows={[agilityKey]={diggers=true},ordinary={diggers=true}}
+    local ordered={{sourceKey=agilityKey,targetGUID="diggers"}}
+    if powered then
+        arrows[rangedKey]={hags=true}
+        ordered[#ordered+1]={sourceKey=rangedKey,targetGUID="hags"}
+    end
+    for key,targets in pairs(arrows) do
+        assignment.targets[key]=next(targets) assignment.explicit[key]=true
+    end
+    env.attackAssignmentsOrderedTargets=function() return ordered end
+    local sources,move,melee,ranged=agilitySources(extraAttack,powered)
+    local result=config.planAutomaticPools(1,entries,sources,nil)
+    return result,move,melee,ranged
+end
+local result,move,melee=calculateAgility(0,false)
+assert(melee.convertedAmount==2 and move.move==0 and result.attack==2,"Agility uses its own default Combat Move")
+result,move,melee=calculateAgility(2,false)
+assert(melee.convertedAmount==1 and move.move==1,"Ordinary Attack refunds surplus Combat Move")
+local ranged
+result,move,melee,ranged=calculateAgility(0,true)
+assert(ranged.convertedAmount==2 and melee.convertedAmount==0 and move.move==0,
+    "Powered Agility shares the pool and spends two Move per Ranged Attack")
+print("Automatic Agility coordinator and real solver regression passed")
+
 print("Resource Tracker module assembly, lexical boundaries, public API and Mountain Lore audit passed")
