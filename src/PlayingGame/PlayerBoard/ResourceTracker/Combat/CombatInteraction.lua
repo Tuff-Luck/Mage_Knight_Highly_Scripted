@@ -196,7 +196,7 @@ function M.battleHardenedAttackClicked(player,value,id,combatAssignmentState,com
     resourceCardsSourceChanged()
 end
 
-function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig)
+function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig,choiceExpandedByGUID)
     if not resourceCardsPanelOpen()
         or not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
     local guid,part,useIndex=nil,nil,nil
@@ -204,26 +204,32 @@ function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatCo
         guid,part,useIndex=id:match(
             "^ResourceCardChoice_([0-9a-f]+)_convert([%a]+)(%d*)$")
     end
-    -- The match above uses two captures; do not mistake a missing part for an action.
-    if guid~="878d92" and guid~="8c3de6" then return end
+    if guid~="8c3de6" or (part~="Fire" and part~="Ice") then return end
+    if combatConfig.phaseObjectLocked~=nil and combatConfig.phaseObjectLocked(guid) then return end
     local seat=combatAssignmentActiveSeat()
-    local kind=guid=="878d92" and "agility" or "diplomacy"
-    local conversion,available,valid,record=combatConfig.conversionFor(seat,kind)
+    local conversion,_,valid,record=combatConfig.conversionFor(seat,"diplomacy")
     if not valid or record==nil or conversion==nil then return end
     local index=useIndex~="" and tonumber(useIndex) or nil
-    if index~=nil and (kind~="diplomacy" or record.repeatLink==nil
+    if index~=nil and (record.repeatLink==nil
         or index<1 or index>record.repeatLink.count) then return end
-    if part=="Element" then
-        if kind~="diplomacy" or record.powered~=true then return end
-        if index~=nil then
-            conversion.elementUses[index]=conversion.elementUses[index]=="F" and "I" or "F"
-        else
-            conversion.element=conversion.element=="F" and "I" or "F"
-        end
+    if record.powered~=true or choiceExpandedByGUID==nil then return end
+    local repeated=record.repeatLink~=nil and record.repeatLink.count>1
+    if repeated~=(index~=nil) then return end
+    local row="convertElement"..(index~=nil and tostring(index) or "")
+    local selected=index~=nil and ((conversion.elementUses or {})[index] or "F") or conversion.element
+    local element=part=="Ice" and "I" or "F"
+    if choiceExpandedByGUID[guid]~=row then
+        -- As with ordinary card options, the first click only opens the row.
+        if element~=(selected=="I" and "I" or "F") then return end
+        choiceExpandedByGUID[guid]=row
     else
-        -- Numeric conversion counters were replaced by target permissions.
-        -- Ignore stale UI callbacks from older saves.
-        return
+        if index~=nil then
+            conversion.elementUses=conversion.elementUses or {}
+            conversion.elementUses[index]=element
+        else
+            conversion.element=element
+        end
+        choiceExpandedByGUID[guid]=nil
     end
     resourceCardsSourceChanged()
 end
