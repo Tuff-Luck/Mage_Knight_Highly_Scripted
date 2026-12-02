@@ -67,7 +67,7 @@ function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatE
     end
     local data=combatEnemyData(targetGUID)
     if data==nil then return false end
-    if sourceKey:match("#convertAttack$") or sourceKey:match("#convertRanged$") then
+    if type(sourceKey)=="string" and (sourceKey:match("#convertAttack$") or sourceKey:match("#convertRanged$")) then
         if data.attackOnly==true or (apocalypseDragonGroundHeadNameForGUID~=nil
             and apocalypseDragonGroundHeadNameForGUID(targetGUID)=="Control") then return false end
     end

@@ -178,7 +178,7 @@ function M.plan(ctx)
         end
         local function probe(amount)
             if amount>0 then M.append(rows,index,M.portion(source,amount,psychic)) end
-            local done,legal=ctx[kind](index,psychic)
+            local done,legal=ctx[kind](index,psychic,source)
             if amount>0 then table.remove(row.sources) table.remove(row.details) end
             return done,legal
         end

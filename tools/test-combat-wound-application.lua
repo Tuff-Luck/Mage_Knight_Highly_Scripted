@@ -128,10 +128,13 @@ eq(killed,true,"old Ranged Attack remains eligible")
 eq(select(1,range(enemy,{new})),0,"late-only Siege cannot kill early")
 eq(phase({family="siege"},true,0,new),"attack","late Siege always shown in Attack")
 eq(phase({family="ranged"},true,0,old),"range","existing Ranged stays earlier")
-assert(recognition:find('damagePhaseWound=guid=="878d92" and lateMoveSpent>0',1,true),
-    "Agility must retain late-Move provenance")
-assert(recognition:find('if field=="move" and source.damagePhaseWound',1,true),
-    "Agility must track consumed Wound Move")
+local automatic=fileText("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/AutomaticPools.lua")
+assert(recognition:find('source.autoMovePool=moveAmount',1,true),
+    "Agility retains the raw Move budget including late Move")
+assert(automatic:find('not early or not payer.damagePhaseWound',1,true),
+    "Ranged conversions cannot consume Damage-phase Wound Move")
+assert(automatic:find('ctx.committed and kind~="attack"',1,true),
+    "Committed Damage cannot acquire earlier-phase conversions")
 assert(fileText("src/PlayingGame/Combat/Combat.lua"):find(
     "attackAssignmentsUnitPreviewCommit",1,true),"Unit preview still commits at End Turn")
 

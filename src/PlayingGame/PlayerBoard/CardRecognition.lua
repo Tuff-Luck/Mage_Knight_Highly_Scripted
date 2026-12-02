@@ -3528,12 +3528,12 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             return math.max(0,raw-(earlyMove[source.key] or 0))
         end,
         rangedDead=function(index) return rangeDead[index]==true end,
-        range=function(index)
+        range=function(index,_,source)
             if previewEntries[index].destroyed then return true end
             if previewEntries[index].attackOnly then return false,false end
             local done,fort=rangeState(index)
             -- A ranged permission cannot pay for an illegal Ranged phase.
-            return done,fort<2
+            return done,(source.convertedFamily=="siege" and fort<2) or fort==0
         end,
         beforeBlock=prepareBlock,
         block=function(index,psychic)

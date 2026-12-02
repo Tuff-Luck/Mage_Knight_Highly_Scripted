@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Direct tests of split-resource conservation, eligibility and icon records.
 local counts,cumbersome={},{}
 local split=dofile("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/DivisibleResources.lua")(
