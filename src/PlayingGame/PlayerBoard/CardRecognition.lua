@@ -3249,7 +3249,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
     local rowByGUID={}
     for index,entry in ipairs(previewEntries) do rowByGUID[entry.guid]=index end
     local allocated=trackerPrivate.sourceTargetAllocation.allocate(previewEntries,previewSources,rowByGUID,
-        combatAssignmentState,combatCumbersomeActive)
+        combatAssignmentState,combatCumbersomeActive,nil,trackerPrivate)
     local groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined)
     local moveReserved={}
     if lock==nil then

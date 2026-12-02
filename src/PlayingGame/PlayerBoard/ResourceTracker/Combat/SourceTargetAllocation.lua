@@ -150,7 +150,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     end
 
     local function allocatePass(entries,sources,rowByGUID,combatAssignmentState,combatCumbersomeActive,report,profiler)
-        local profile
+        local profile=nil
         if profiler~=nil and profiler.traceEnabled then profile=profiler.profileStart() end
         local allocated,activeSources={},{}
         -- These observations are valid only during this allocation pass.
@@ -175,19 +175,19 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
         if original~=nil then
             for _,source in ipairs(sources) do addBudget(original,source) end
         end
-        if profile~=nil then profile=profiler.profileCheckpoint("allocation.setup",profile) end
+        if profiler~=nil and profile~=nil then profile=profiler.profileCheckpoint("allocation.setup",profile) end
         for _,source in ipairs(sources) do
-            local targetProfile
-            if profile~=nil then targetProfile=profiler.profileStart() end
+            local targetProfile=nil
+            if profiler~=nil and profile~=nil then targetProfile=profiler.profileStart() end
             activeSources[source.key]=true
             local targetGUID,targetIndex=resolveTarget(source,entries,rowByGUID,combatAssignmentState,combatCumbersomeActive,observation)
-            if targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.resolve",targetProfile) end
+            if profiler~=nil and targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.resolve",targetProfile) end
             if targetIndex~=nil then
                 -- The arrow follows the lock, and returns if a cancelled retarget removed it.
                 if not attackAssignmentsIsTargeting(source.key) then
                     attackAssignmentsEnsureTarget(source.key,targetGUID,combatSourceArrowKind(source))
                 end
-                if targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.arrows",targetProfile) end
+                if profiler~=nil and targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.arrows",targetProfile) end
                 local manuallyTargeted=combatAssignmentState.explicit[source.key]==true
                 local explicit=manuallyTargeted and observation.cumbersome(targetGUID)
                 source.moveCounts=explicit
@@ -211,10 +211,10 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
                     end
                 end
                 divisibleResources(source,target,targetGUID,explicit,rowByGUID,entries,allocated,observation)
-                if targetProfile~=nil then profiler.profileFinish("targets.distribute",targetProfile) end
+                if profiler~=nil and targetProfile~=nil then profiler.profileFinish("targets.distribute",targetProfile) end
             end
         end
-        if profile~=nil then profile=profiler.profileCheckpoint("allocation.targets",profile) end
+        if profiler~=nil and profile~=nil then profile=profiler.profileCheckpoint("allocation.targets",profile) end
         local effectOnly
         for key in pairs(combatAssignmentState.targets) do
             if activeSources[key]~=true then
@@ -233,9 +233,9 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
                 end
             end
         end
-        if profile~=nil then profile=profiler.profileCheckpoint("allocation.cleanup",profile) end
+        if profiler~=nil and profile~=nil then profile=profiler.profileCheckpoint("allocation.cleanup",profile) end
         if original~=nil then checkBudget(original,allocated,report) end
-        if profile~=nil then profiler.profileFinish("allocation.audit",profile) end
+        if profiler~=nil and profile~=nil then profiler.profileFinish("allocation.audit",profile) end
         return allocated
     end
 
