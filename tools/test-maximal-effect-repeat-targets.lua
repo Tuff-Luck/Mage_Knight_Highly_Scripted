@@ -29,12 +29,14 @@ contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardContr
     "A repeated numeric target button has a unique visible row identifier")
 contains(targeting,'local repeatIndex,repeatCategory=category:match("^rep(%d+):(.+)$")',
     "Repeated source IDs are decoded before aiming")
-contains(targeting,'local sourcePart=part~=nil and part:match("^convertBlock%d+$")',
-    "Copied Diplomacy target buttons share one composite source")
+contains(targeting,'local sourcePart=part',
+    "Copied Diplomacy keeps the independent source part from its UI")
+contains(targeting,'extraMode=="influence" or extraMode=="movePoints" or extraMode=="points"',
+    "Converted point pools allow repeated secondary assignments")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/PlayedCardScan.lua"),'local key=card.guid.."#rep"..index',
     "Enemy debuffs get independent use target keys")
-contains(reader,'source.convertedResource=nil',
-    "Composite converted Block cannot be split by right-click")
+contains(reader,'converted("8c3de6","convertBlock"..index,useKey,amount,amount)',
+    "Each copied Diplomacy use creates its own divisible Block source")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/PlayedCardScan.lua"),'local count=(result.powered and 2 or 1)*(result.repeatCount or 1)',
     "Dodge and Weave creates one reduction target per copied use")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"),'local repeatCount=repeatLink~=nil and repeatLink.count or 1',
