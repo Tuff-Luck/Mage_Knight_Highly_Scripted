@@ -216,7 +216,8 @@ return function(deps)
                 ..tostring(conversion.attack)..":"..tostring(conversion.ranged)..":"
                 ..tostring(conversion.block)..":"..tostring(conversion.element)
                 ..":"..table.concat(conversion.blockUses or {},",")
-                ..":"..table.concat(conversion.elementUses or {},",")) or "")
+                ..":"..table.concat(conversion.elementUses or {},",")
+                ..":"..tostring(choiceExpandedByGUID[card.guid])) or "")
             ..(special~=nil and (":START:"..tostring(special.interaction)..":"
                 ..tostring(special.recruited)..":"..tostring(special.terrain)) or "")
             ..":RECRUIT_COUNT:"..tostring(recruitmentCount)
@@ -245,7 +246,13 @@ return function(deps)
                     or attr.id:find("^AttackAssignmentSource_")~=nil) then table.remove(xml,i) end
         end
         local otherControlCount=#xml
-        if conversionValid then visibleAssets[#visibleAssets+1]="target" end
+        if conversionValid then
+            visibleAssets[#visibleAssets+1]="target"
+            if powered and rule.combatConversion=="diplomacy" then
+                visibleAssets[#visibleAssets+1]="block"
+                visibleAssets[#visibleAssets+1]="influence"
+            end
+        end
         if rule~=nil and rule.dodgeAttackSplit and combatCalcOn
             and posture=="upright" and resources~=nil then
             visibleAssets[#visibleAssets+1]="attackReduction"
@@ -257,6 +264,60 @@ return function(deps)
             visibleAssets[#visibleAssets+1]="target"
         end
         local assets,blocked=resourceCardsChoiceAssetsFor(card.UI,visibleAssets)
+        local function optionButton(entry,buttonId,x,buttonY,active,callback)
+            local category=entry.category
+            local icon=resourceCardsChoiceIcon(entry.icon)
+            if icon~=nil and blocked[icon.name] then icon=nil end
+            local button={tag="Button",attributes={
+                id=buttonId,onClick=callback,
+                position=tostring(x).." "..tostring(buttonY).." "..buttonDepth,
+                rotation=uiRotation,width=90,height=90,
+                scale=buttonScale,
+                colors=active and "#387D30|#4CA940|#387D30|#387D30"
+                    or "#454D5D|#69798E|#444C63|#454D5D",
+                fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
+            },value=icon==nil and (choiceLetters[category]
+                or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
+            if icon~=nil then
+                if entry.stackedIcons~=nil then
+                    button.children={}
+                    -- Listed back to front: later icons draw over earlier ones.
+                    for _,stackedIcon in ipairs(entry.stackedIcons) do
+                        local stackedAsset=resourceCardsChoiceIcon(stackedIcon)
+                        if stackedAsset~=nil and not blocked[stackedAsset.name] then
+                            local badge=entry.influenceBadge and stackedIcon=="influence"
+                            button.children[#button.children+1]={tag="Image",attributes={
+                                image=stackedAsset.name,width=badge and 48 or 82,height=badge and 48 or 82,
+                                rectAlignment=badge and "UpperRight" or nil,
+                                preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}
+                        end
+                    end
+                else
+                    button.children={{tag="Image",attributes={
+                        image=icon.name,width=82,height=82,preserveAspect="true",
+                        raycastTarget="false",color="#FFFFFF"}}
+                    }
+                end
+                local mark=entry.iconOverlay
+                if mark==nil and (category=="fireAttack" or category=="fireBlock") then
+                    mark="F" -- Existing Battle Versatility fire icons.
+                end
+                if mark~=nil then
+                    button.children[#button.children+1]={tag="Text",attributes={
+                        text=mark,width=82,height=82,
+                        alignment=entry.iconOverlayAlignment or "MiddleCenter",
+                        fontSize=tonumber(entry.iconOverlaySize) or 62,
+                        fontStyle="Bold",color=entry.iconOverlayColor or "#FF564A",
+                        outline="#1C1514",outlineSize="2 -2",
+                        raycastTarget="false"}}
+                end
+            end
+            if entry.roleBadge~=nil then
+                button.children=button.children or {}
+                button.children[#button.children+1]=moveOptions.badgeNode(entry.roleBadge)
+            end
+            return button
+        end
         local multi=#rows>1
         for rowPosition,row in ipairs(rows) do
             local columns,columnByCategory={},{}
@@ -296,61 +357,14 @@ return function(deps)
                     buttonY=0
                 end
                 local active=category==row.selected
-                local icon=resourceCardsChoiceIcon(entry.icon)
-                if icon~=nil and blocked[icon.name] then icon=nil end
                 local buttonId="ResourceCardChoice_"..card.guid.."_"
                     ..(row.index>0 and ("set"..row.index.."_")
                         or row.index<0 and ("rep"..(-row.index).."_") or "")..category
                 -- Fixed copied effects still need a visible icon in each row.
                 -- It is deliberately not clickable: there is no alternative.
                 if #row.entries>1 or (repeatLink~=nil and repeatLink.count>1) then
-                    local button={tag="Button",attributes={
-                        id=buttonId,onClick=#row.entries>1
-                            and "global/resourceCardsChoiceClicked" or nil,
-                        position=tostring(x).." "..tostring(buttonY).." "..buttonDepth,
-                        rotation=uiRotation,width=90,height=90,
-                        scale=buttonScale,
-                        colors=active and "#387D30|#4CA940|#387D30|#387D30"
-                            or "#454D5D|#69798E|#444C63|#454D5D",
-                        fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
-                    },value=icon==nil and (choiceLetters[category]
-                        or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
-                    if icon~=nil then
-                        if entry.stackedIcons~=nil then
-                            button.children={}
-                            -- Listed back to front: later icons draw over earlier ones.
-                            for _,stackedIcon in ipairs(entry.stackedIcons) do
-                                local stackedAsset=resourceCardsChoiceIcon(stackedIcon)
-                                if stackedAsset~=nil and not blocked[stackedAsset.name] then
-                                    button.children[#button.children+1]={tag="Image",attributes={
-                                        image=stackedAsset.name,width=82,height=82,
-                                        preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}
-                                end
-                            end
-                        else
-                            button.children={{tag="Image",attributes={
-                                image=icon.name,width=82,height=82,preserveAspect="true",
-                                raycastTarget="false",color="#FFFFFF"}}
-                            }
-                        end
-                        local mark=entry.iconOverlay
-                        if mark==nil and (category=="fireAttack" or category=="fireBlock") then
-                            mark="F" -- Existing Battle Versatility fire icons.
-                        end
-                        if mark~=nil then
-                            button.children[#button.children+1]={tag="Text",attributes={
-                                text=mark,width=82,height=82,
-                                alignment=entry.iconOverlayAlignment or "MiddleCenter",
-                                fontSize=tonumber(entry.iconOverlaySize) or 62,
-                                fontStyle="Bold",color=entry.iconOverlayColor or "#FF564A",
-                                outline="#1C1514",outlineSize="2 -2",
-                                raycastTarget="false"}}
-                        end
-                    end
-                    if entry.roleBadge~=nil then
-                        button.children=button.children or {}
-                        button.children[#button.children+1]=moveOptions.badgeNode(entry.roleBadge)
-                    end
+                    local button=optionButton(entry,buttonId,x,buttonY,active,
+                        #row.entries>1 and "global/resourceCardsChoiceClicked" or nil)
                     -- Text-only alternatives (e.g. Chivalry's Reputation choice) are
                     -- real buttons even when no custom icon asset exists.
                     xml[#xml+1]=button
@@ -522,7 +536,31 @@ return function(deps)
                 end
             end
             for _,control in ipairs(controls) do
-                do
+                local suffix=control.index~=nil and tostring(control.index) or ""
+                local elementRow="convertElement"..suffix
+                local elemental=not agility and powered
+                local expanded=elemental and choiceExpandedByGUID[card.guid]==elementRow
+                local optionX=multiDiplomacy and 44 or (#rows>0 and -88 or 0)
+                local targetY=multiDiplomacy and control.y or -12
+                if elemental then
+                    local selected=control.index~=nil and ((conversion.elementUses or {})[control.index] or "F")
+                        or conversion.element
+                    selected=selected=="I" and "I" or "F"
+                    for index,element in ipairs(expanded and {"F","I"} or {selected}) do
+                        local fire=element=="F"
+                        local x=optionX
+                        if expanded then
+                            x=multiDiplomacy and (optionX+(index-1)*buttonSpacing)
+                                or (optionX+(index-1.5)*buttonSpacing)
+                        end
+                        xml[#xml+1]=optionButton({category=fire and "fireBlock" or "iceBlock",
+                            icon="block",stackedIcons={"block","influence"},influenceBadge=true,
+                            iconOverlay=element,iconOverlayColor=fire and "#FF564A" or "#358BFF"},
+                            "ResourceCardChoice_"..card.guid.."_convert"..(fire and "Fire" or "Ice")..suffix,
+                            x,targetY,element==selected,"global/resourceCardsConversionClicked")
+                    end
+                end
+                if not expanded then
                     local targetAsset=resourceCardsChoiceIcon("target")
                     local children={}
                     if targetAsset~=nil and not blocked[targetAsset.name] then
@@ -535,8 +573,7 @@ return function(deps)
                     -- and Psychic Influence target buttons independently accessible.
                     local targetX=multiDiplomacy and 66
                         or (agility and (control.part=="Attack" and -66 or 66)
-                            or (#rows>0 and -44 or 0))
-                    local targetY=multiDiplomacy and control.y or -12
+                            or (elemental and (#rows>0 and -44 or 22) or (#rows>0 and -44 or 0)))
                     if agility then
                         children[#children+1]={tag="Text",attributes={
                             text=control.label,width=82,height=82,fontSize=42,
@@ -555,28 +592,6 @@ return function(deps)
                         textColor="#FFFFFF",textAlignment="MiddleCenter"},
                         value=#children==0 and "T" or "",children=children}
                 end
-                if multiDiplomacy and powered then
-                    xml[#xml+1]={tag="Button",attributes={
-                        id="ResourceCardChoice_"..card.guid.."_convertElement"..control.index,
-                        onClick="global/resourceCardsConversionClicked",
-                        position="103 "..tostring(control.y).." "..buttonDepth,
-                        rotation=uiRotation,width=105,height=90,
-                        scale="0.30 0.30",fontSize=55,
-                        colors="#454D5D|#69798E|#444C63|#454D5D",
-                        textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                        value=conversion.elementUses~=nil
-                            and conversion.elementUses[control.index] or "F"}
-                end
-            end
-            if not agility and powered and not multiDiplomacy then
-                xml[#xml+1]={tag="Button",attributes={
-                    id="ResourceCardChoice_"..card.guid.."_convertElement",
-                    onClick="global/resourceCardsConversionClicked",
-                    position="100 135 "..buttonDepth,rotation=uiRotation,
-                    width=105,height=90,scale="0.30 0.30",fontSize=55,
-                    colors="#454D5D|#69798E|#444C63|#454D5D",
-                    textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                    value=conversion.element}
             end
             xml[#xml+1]={tag="Text",attributes={
                 id="ResourceCardChoice_"..card.guid.."_convertHint",
