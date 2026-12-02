@@ -230,4 +230,62 @@ objects={lore,maximal}
 assert(env.resourceCardsMountainLoreEndTurnBonus(1)==3,"Closed tracker normal Maximal Effect")
 assert(rawget(env,"overlapArea")==nil,"Geometry helper must not leak into Global")
 
+-- Exercise the actual coordinator and Block solver together. The earlier
+-- automatic-pool test used mock probes and could miss integration failures.
+local function upvalue(fn,wanted)
+    for index=1,100 do
+        local name,value=debug.getupvalue(fn,index)
+        if name==wanted then return value end
+        if name==nil then break end
+    end
+    error("Missing upvalue "..wanted)
+end
+local config=upvalue(env.resourceCardsCombatAssignSource,"combatConfig")
+local assignment=upvalue(env.resourceCardsCombatAssignSource,"combatAssignmentState")
+assignment.seat=1
+local enemyData={diggers={name="Diggers",armour=3,attack={P={3}},fortified=true},
+    hags={name="Cursed Hags",armour=5,attack={P={3}},poison=true}}
+env.monsterPugs=enemyData
+local entries={}
+for _,guid in ipairs({"diggers","hags"}) do
+    local data=enemyData[guid]
+    entries[#entries+1]={guid=guid,data=data,perks={},name=data.name,
+        baseArmour=data.armour,elusiveArmour=data.armour*2,x=#entries}
+end
+local diplomacyKey="8c3de6#convertBlock"
+local arrows={[diplomacyKey]={diggers=true},rage={diggers=true},determination={diggers=true}}
+env.attackAssignmentsTargetGUIDs=function(key) return arrows[key] or {} end
+env.attackAssignmentsTargetCounts=function(key) return arrows[key] or {} end
+env.attackAssignmentsIsTargeting=function() return false end
+env.attackAssignmentsEnsureTarget=function(key,guid)
+    arrows[key]=arrows[key] or {} arrows[key][guid]=true
+end
+env.attackAssignmentsClearForObject=function(key) arrows[key]=nil end
+env.attackAssignmentsOrderedTargets=function()
+    return {{sourceKey=diplomacyKey,targetGUID="diggers"}}
+end
+for key in pairs(arrows) do assignment.targets[key]="diggers" assignment.explicit[key]=true end
+local function source(key,amount)
+    return {guid=key,key=key,name=key,kind="card",ranged=0,siege=0,
+        block=amount or 0,attack=0,move=0,psychicInfluence=0,
+        resources={block=amount or 0},details=amount and amount>0 and
+            {{text="Block "..amount,amount=amount,key="block",family="block",icon="MKChoiceBlock",typeKey="P"}} or {}}
+end
+local function calculate(extraBlock)
+    local permission=source(diplomacyKey)
+    permission.guid="8c3de6"
+    permission.autoConversion=true
+    permission.convertedFamily,permission.convertedResource,permission.convertedAmount="block","block",0
+    permission.details={{text="block 0",key="block",family="block",amount=0,icon="MKChoiceBlock",typeKey="P"}}
+    local influence=source("8c3de6")
+    influence.autoInfluencePool=2
+    local sources={source("rage",2),source("determination",extraBlock),influence,permission}
+    config.planAutomaticPools(1,entries,sources,nil)
+    return permission
+end
+assert(calculate(0).convertedAmount==1,"Diplomacy fills exactly the remaining Block")
+assert(calculate(2).convertedAmount==0,"Ordinary Block refunds the automatic spend")
+assert(calculate(0).convertedAmount==1,"Removing Block restores the allocation")
+print("Automatic Diplomacy coordinator and real solver regression passed")
+
 print("Resource Tracker module assembly, lexical boundaries, public API and Mountain Lore audit passed")
