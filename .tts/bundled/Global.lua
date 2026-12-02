@@ -6309,7 +6309,11 @@ function refreshResourceTrackerText()
     local exploreSpent=tonumber(moveState.exploreSpent) or 0
     local travelSpent=tonumber(moveState.travelSpent) or 0
     local exploreCount=tonumber(moveState.exploreCount) or 0
-    local combatMove=resourceCardsEffectiveCombatMove~=nil and resourceCardsEffectiveCombatMove() or 0
+    local combatMove,agilityAttack,agilityRanged=0,0,0
+    if resourceCardsEffectiveCombatMove~=nil then
+        combatMove,agilityAttack,agilityRanged=resourceCardsEffectiveCombatMove()
+    end
+    agilityAttack,agilityRanged=agilityAttack or 0,agilityRanged or 0
 
     -- Terrain Costs is the final row. Do not add bottom breathing room: the
     -- tracker ends immediately after the last visible control.
@@ -6329,7 +6333,11 @@ function refreshResourceTrackerText()
     setResourceTrackerText("MovemExploreText",{"{en}Explore : {it}Esplorazione : {ru}Исследование: {zh-tw}探索：{zh-cn}探索：{ko}탐험 : {es}Explorar : {fr}Exploration : {pt-br}Exploração : {de}Erkunden : ",
             exploreSpent>0 and ("-"..tostring(exploreSpent)) or "0"})
     setResourceTrackerText("CombatMoveText",{"{en}Combat Move : {it}Movimento in combattimento : {ru}Движение в бою: {zh-tw}戰鬥移動：{zh-cn}战斗移动：{ko}전투 이동 : {es}Movimiento en combate : {fr}Déplacement en combat : {pt-br}Movimento em combate : {de}Bewegung im Kampf : ",combatMove})
-    showRow("CombatMove",combatMove>0)
+    showRow("CombatMove",combatMove>0 or agilityAttack+agilityRanged>0)
+    showRow("CombatMoveAgilityAttack",agilityAttack>0)
+    setResourceTrackerText("CombatMoveAgilityAttackText",{"{en}Agility Attack : {it}Attacco Agilità : {ru}Атака Ловкость: {zh-tw}敏捷攻擊：{zh-cn}敏捷攻击：{ko}민첩 공격 : {es}Ataque Agilidad : {fr}Attaque Agilité : {pt-br}Ataque Agilidade : {de}Agilität Angriff : ","-"..tostring(agilityAttack)})
+    showRow("CombatMoveAgilityRanged",agilityRanged>0)
+    setResourceTrackerText("CombatMoveAgilityRangedText",{"{en}Agility Ranged : {it}Agilità a distanza : {ru}Дальняя атака Ловкость: {zh-tw}敏捷遠程攻擊：{zh-cn}敏捷远程攻击：{ko}민첩 원거리 공격 : {es}Agilidad a distancia : {fr}Agilité à distance : {pt-br}Agilidade à distância : {de}Agilität Fernangriff : ","-"..tostring(agilityRanged)})
 
     local elements={{"Physi","physical"},{"Firex","fire"},{"Icexx","ice"},
         {"ColdF","iceFire"},{"Psych","psychic"}}
@@ -24850,6 +24858,26 @@ local function reconcileRemainingSourceTarget(sourceGUID)
     resourceCardsCombatForgetSource(sourceGUID,firstGUID)
 end
 
+-- Agility's two conversion modes share Move, but only one uncommitted
+-- mode may target a given enemy. Keep other enemies and historical Ranged
+-- assignments intact. Reconcile the opposite calculator lock before refresh.
+local function replaceAgilityTarget(sourceGUID,targetGUID)
+    local opposite=sourceGUID=="878d92#convertAttack" and "878d92#convertRanged"
+        or sourceGUID=="878d92#convertRanged" and "878d92#convertAttack" or nil
+    if opposite==nil or (combatCommittedSource~=nil and combatCommittedSource(opposite)) then
+        return false
+    end
+    local removed=false
+    for id,entry in pairs(assignmentRegistry) do
+        if entry.sourceGUID==opposite and entry.targetGUID==targetGUID then
+            assignmentRegistry[id]=nil
+            removed=true
+        end
+    end
+    if removed then reconcileRemainingSourceTarget(opposite) end
+    return removed
+end
+
 local function removeAssignment(id)
 	if assignmentRegistry[id]==nil then return false end
 	local sourceGUID=assignmentRegistry[id].sourceGUID
@@ -25029,6 +25057,8 @@ function attackAssignmentTargetClicked(target,playerColor)
             target=eligible[summoned[4]]
             if target==nil then return end
         end
+        -- Damage may have been committed while a targeting line was pending.
+        if combatCommittedSource~=nil and combatCommittedSource(pending.sourceGUID) then return end
         local currentSource=getObjectFromGUID(assignmentBaseGUID(pending.sourceGUID))
         if target.isDestroyed() or currentSource==nil or currentSource.isDestroyed() then return end
         if resourceCardsCombatTargetAcceptsSource~=nil
@@ -25128,6 +25158,12 @@ function attackAssignmentTargetClicked(target,playerColor)
                 end
             end
         end
+        -- Only after validation and right-click toggle handling: switch the
+        -- opposing Agility permission on this enemy, not the whole card.
+        local replaced=false
+        if pending.sourceGUID=="878d92#convertAttack" or pending.sourceGUID=="878d92#convertRanged" then
+            replaced=replaceAgilityTarget(pending.sourceGUID,target.guid)
+        end
 		local duplicate=false
 		if not pending.additional then
 			for entryId,entry in pairs(assignmentRegistry) do
@@ -25149,8 +25185,8 @@ function attackAssignmentTargetClicked(target,playerColor)
 			assignmentRegistry[id]={id=id,source=currentSource,target=target,
 				sourceGUID=pending.sourceGUID,targetGUID=target.guid,
 				resource=pending.resource,playerColor=playerColor,kind=pending.kind}
-			persistAssignments()
 		end
+        if not duplicate or replaced then persistAssignments() end
 		targetingByPlayer[playerColor]=nil
 		syncTargetButtons()
 		refreshRenderedLines()
@@ -25200,7 +25236,7 @@ function attackAssignmentsForgetBlockLink(skillGUID)
 end
 
 -- Called by the Attack Assignment panel so both interfaces show the same single target.
-function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind)
+function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind,manual)
     if combatCommittedSource~=nil and combatCommittedSource(sourceGUID) then return end
     if resourceCardsPanelOpen~=nil and not resourceCardsPanelOpen() then return end
 	local source,target=getObjectFromGUID(assignmentBaseGUID(sourceGUID)),getObjectFromGUID(targetGUID)
@@ -25210,6 +25246,10 @@ function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind)
             or resourceCardsCombatTargetObjects()[targetGUID]==nil) then return end
     if resourceCardsCombatTargetAcceptsSource~=nil
         and not resourceCardsCombatTargetAcceptsSource(sourceGUID,targetGUID) then return end
+    -- Recovery/automatic arrows are not a fresh player decision.
+    if manual and (sourceGUID=="878d92#convertAttack" or sourceGUID=="878d92#convertRanged") then
+        replaceAgilityTarget(sourceGUID,targetGUID)
+    end
 	for entryId,entry in pairs(assignmentRegistry) do
 		if entry.sourceGUID==sourceGUID then assignmentRegistry[entryId]=nil end
 	end
@@ -25438,15 +25478,20 @@ function attackAssignmentsRemove(id)
 	return removeAssignment(tostring(id))
 end
 
-function attackAssignmentsClearForObject(objectOrGUID)
+-- An exact source cleanup must not cancel another permission on the same card.
+function attackAssignmentsClearForObject(objectOrGUID,exactSource)
 	local guid=type(objectOrGUID)=="string" and objectOrGUID
 		or (objectOrGUID~=nil and objectOrGUID.guid or nil)
 	if guid==nil then return 0 end
+    local function matches(sourceKey)
+        if exactSource then return sourceKey==guid end
+        return assignmentKeyMatches(sourceKey,guid)
+    end
 	local remove={}
 	for id,entry in pairs(assignmentRegistry) do
         if not (combatCommittedSource~=nil and combatCommittedSource(entry.sourceGUID))
-            and (assignmentKeyMatches(entry.sourceGUID,guid)
-                or entry.targetGUID==guid) then remove[#remove+1]=id end
+            and (matches(entry.sourceGUID)
+                or (not exactSource and entry.targetGUID==guid)) then remove[#remove+1]=id end
 	end
     local affected={}
 	for _,id in ipairs(remove) do
@@ -25456,7 +25501,7 @@ function attackAssignmentsClearForObject(objectOrGUID)
     for sourceGUID in pairs(affected) do reconcileRemainingSourceTarget(sourceGUID) end
 	local pendingRemoved=false
 	for color,pending in pairs(targetingByPlayer) do
-		if assignmentKeyMatches(pending.sourceGUID,guid) then
+		if matches(pending.sourceGUID) then
 			targetingByPlayer[color]=nil
 			pendingRemoved=true
 		end
@@ -54935,7 +54980,7 @@ trackerPrivate.divisibleResources=require("PlayingGame.PlayerBoard.ResourceTrack
 
 trackerPrivate.sourceTargetAllocation=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.SourceTargetAllocation")(
     function(key) return attackAssignmentsTargetGUIDs(key) end,
-    function(key) return attackAssignmentsClearForObject(key) end,
+    function(key) return attackAssignmentsClearForObject(key,true) end,
     function(key,guid,source) return resourceCardsCombatTargetAcceptsSource(key,guid,source) end,
     combatGUIDHasCumbersome,combatNearestEnemyGUID,
     function(key) return attackAssignmentsIsTargeting(key) end,
@@ -55081,12 +55126,12 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
         if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
         combatApplyDefend(previewEntries,groups,allocated)
         trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
-        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock)
+        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock,trackerPrivate)
         for _,group in ipairs(groups) do
             for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated or previewEntries[index].rangeDead end
         end
     end
-    trackerPrivate.automaticPools.plan({
+    return trackerPrivate.automaticPools.plan({
         sources=sources,allocated=allocated,rowByGUID=rowByGUID,targets=requests,
         moveReserved=moveReserved,committed=lock~=nil,
         locked=function(key) return lock~=nil and (lock.sourceKeys or {})[key]==true end,
@@ -55109,9 +55154,21 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
         range=function(index,_,source)
             if previewEntries[index].destroyed then return true end
             if previewEntries[index].attackOnly then return false,false end
-            local done,fort=rangeState(index)
+            local done,fort,plan=rangeState(index)
+            -- Use the achieved levels (and ordinary kills in a joined group)
+            -- as the partial-progress threshold. No value for ordinary combat.
+            local progress
+            if plan~=nil then
+                progress=0
+                for _,member in ipairs(groupOf[index].members) do
+                    local entry=previewEntries[member]
+                    if entry.bossLevel~=nil then
+                        progress=progress+(plan.reductions[entry.guid] or 0)
+                    elseif plan.killed[entry.guid] then progress=progress+1 end
+                end
+            end
             -- A ranged permission cannot pay for an illegal Ranged phase.
-            return done,(source.convertedFamily=="siege" and fort<2) or fort==0
+            return done,(source.convertedFamily=="siege" and fort<2) or fort==0,progress
         end,
         beforeBlock=prepareBlock,
         block=function(index,psychic)
@@ -55150,7 +55207,17 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             local probeEntries=combatFrozenCopy(previewEntries)
             trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},{}, {},
                 gStates~=nil and gStates.forkedLightningPhase or nil)
-            return probeGroup.defeated==true
+            local progress
+            if probeGroup.bossSpecial then
+                progress=0
+                for _,member in ipairs(probeGroup.members) do
+                    local entry=probeEntries[member]
+                    if entry.bossLevel~=nil then
+                        progress=progress+(entry.bossAttackLevels or 0)
+                    elseif entry.attackDead or entry.rangeDead then progress=progress+1 end
+                end
+            end
+            return probeGroup.defeated==true,true,progress
         end})
 end
 
@@ -55890,7 +55957,22 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
     end
-    combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
+    local automaticSummary=combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
+    if seatScan~=nil then
+        local attackSpent=automaticSummary~=nil and automaticSummary.attack or 0
+        local rangedSpent=automaticSummary~=nil and 2*automaticSummary.ranged or 0
+        -- After Damage, keep the Move paid for committed Ranged kills, but
+        -- recompute uncommitted Attack conversion from the current pool.
+        if lock~=nil then
+            for _,source in ipairs(lock.sources or {}) do
+                if source.guid=="878d92" and source.autoConversion and source.convertedFamily=="ranged"
+                    and (lock.spentRange or {})[source.key] then
+                    rangedSpent=rangedSpent+2*(source.convertedAmount or 0)
+                end
+            end
+        end
+        seatScan.agilityMoveSpent={attack=attackSpent,ranged=rangedSpent}
+    end
     local scopeRewards={}
     for _,source in ipairs(sources) do
         local spec=source.defeatFameRep
@@ -56130,8 +56212,8 @@ end
 -- Clear every target key owned by a physical card or Unit (including split
 -- keys). Choice changes and borrowed Unit cleanup must not leave hidden locks
 -- that regenerate arrows during the next Combat Calculator scan.
-local function combatForgetPhysicalSourceTargets(unitGUID)
-    return trackerPrivate.combatInteraction.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState)
+local function combatForgetPhysicalSourceTargets(unitGUID,exactSource)
+    return trackerPrivate.combatInteraction.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState,exactSource)
 end
 
 function resourceCardsCombatAssignmentClick(id,mouseButton)
@@ -56272,7 +56354,13 @@ function resourceCardsGeneratedMove()
     return resourceCardsMoveByRole("movement",false)
 end
 function resourceCardsEffectiveCombatMove()
-    return resourceCardsMoveByRole("combat")
+    local generated=resourceCardsMoveByRole("combat")
+    local seat=combatAssignmentActiveSeat()
+    local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
+    local spent=combatCalcOn and scan~=nil and scan.agilityMoveSpent or nil
+    local attack=spent~=nil and (spent.attack or 0) or 0
+    local ranged=spent~=nil and (spent.ranged or 0) or 0
+    return math.max(0,generated-attack-ranged),attack,ranged
 end
 
 -- Active, reconstructable play-area effects, shared with the movement calculator.
@@ -58480,7 +58568,7 @@ function resourceCardsBattleHardenedAttackClicked(player,value,id)
 end
 
 function resourceCardsConversionClicked(player,value,id)
-    return trackerPrivate.combatInteraction.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig)
+    return trackerPrivate.combatInteraction.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig,choiceExpandedByGUID)
 end
 
 -- Explicit decisions for official starting cards that have a secondary effect.
@@ -61234,7 +61322,8 @@ return function(deps)
                 ..tostring(conversion.attack)..":"..tostring(conversion.ranged)..":"
                 ..tostring(conversion.block)..":"..tostring(conversion.element)
                 ..":"..table.concat(conversion.blockUses or {},",")
-                ..":"..table.concat(conversion.elementUses or {},",")) or "")
+                ..":"..table.concat(conversion.elementUses or {},",")
+                ..":"..tostring(choiceExpandedByGUID[card.guid])) or "")
             ..(special~=nil and (":START:"..tostring(special.interaction)..":"
                 ..tostring(special.recruited)..":"..tostring(special.terrain)) or "")
             ..":RECRUIT_COUNT:"..tostring(recruitmentCount)
@@ -61263,7 +61352,13 @@ return function(deps)
                     or attr.id:find("^AttackAssignmentSource_")~=nil) then table.remove(xml,i) end
         end
         local otherControlCount=#xml
-        if conversionValid then visibleAssets[#visibleAssets+1]="target" end
+        if conversionValid then
+            visibleAssets[#visibleAssets+1]="target"
+            if powered and rule.combatConversion=="diplomacy" then
+                visibleAssets[#visibleAssets+1]="block"
+                visibleAssets[#visibleAssets+1]="influence"
+            end
+        end
         if rule~=nil and rule.dodgeAttackSplit and combatCalcOn
             and posture=="upright" and resources~=nil then
             visibleAssets[#visibleAssets+1]="attackReduction"
@@ -61275,6 +61370,60 @@ return function(deps)
             visibleAssets[#visibleAssets+1]="target"
         end
         local assets,blocked=resourceCardsChoiceAssetsFor(card.UI,visibleAssets)
+        local function optionButton(entry,buttonId,x,buttonY,active,callback)
+            local category=entry.category
+            local icon=resourceCardsChoiceIcon(entry.icon)
+            if icon~=nil and blocked[icon.name] then icon=nil end
+            local button={tag="Button",attributes={
+                id=buttonId,onClick=callback,
+                position=tostring(x).." "..tostring(buttonY).." "..buttonDepth,
+                rotation=uiRotation,width=90,height=90,
+                scale=buttonScale,
+                colors=active and "#387D30|#4CA940|#387D30|#387D30"
+                    or "#454D5D|#69798E|#444C63|#454D5D",
+                fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
+            },value=icon==nil and (choiceLetters[category]
+                or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
+            if icon~=nil then
+                if entry.stackedIcons~=nil then
+                    button.children={}
+                    -- Listed back to front: later icons draw over earlier ones.
+                    for _,stackedIcon in ipairs(entry.stackedIcons) do
+                        local stackedAsset=resourceCardsChoiceIcon(stackedIcon)
+                        if stackedAsset~=nil and not blocked[stackedAsset.name] then
+                            local badge=entry.influenceBadge and stackedIcon=="influence"
+                            button.children[#button.children+1]={tag="Image",attributes={
+                                image=stackedAsset.name,width=badge and 48 or 82,height=badge and 48 or 82,
+                                rectAlignment=badge and "UpperRight" or nil,
+                                preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}
+                        end
+                    end
+                else
+                    button.children={{tag="Image",attributes={
+                        image=icon.name,width=82,height=82,preserveAspect="true",
+                        raycastTarget="false",color="#FFFFFF"}}
+                    }
+                end
+                local mark=entry.iconOverlay
+                if mark==nil and (category=="fireAttack" or category=="fireBlock") then
+                    mark="F" -- Existing Battle Versatility fire icons.
+                end
+                if mark~=nil then
+                    button.children[#button.children+1]={tag="Text",attributes={
+                        text=mark,width=82,height=82,
+                        alignment=entry.iconOverlayAlignment or "MiddleCenter",
+                        fontSize=tonumber(entry.iconOverlaySize) or 62,
+                        fontStyle="Bold",color=entry.iconOverlayColor or "#FF564A",
+                        outline="#1C1514",outlineSize="2 -2",
+                        raycastTarget="false"}}
+                end
+            end
+            if entry.roleBadge~=nil then
+                button.children=button.children or {}
+                button.children[#button.children+1]=moveOptions.badgeNode(entry.roleBadge)
+            end
+            return button
+        end
         local multi=#rows>1
         for rowPosition,row in ipairs(rows) do
             local columns,columnByCategory={},{}
@@ -61314,61 +61463,14 @@ return function(deps)
                     buttonY=0
                 end
                 local active=category==row.selected
-                local icon=resourceCardsChoiceIcon(entry.icon)
-                if icon~=nil and blocked[icon.name] then icon=nil end
                 local buttonId="ResourceCardChoice_"..card.guid.."_"
                     ..(row.index>0 and ("set"..row.index.."_")
                         or row.index<0 and ("rep"..(-row.index).."_") or "")..category
                 -- Fixed copied effects still need a visible icon in each row.
                 -- It is deliberately not clickable: there is no alternative.
                 if #row.entries>1 or (repeatLink~=nil and repeatLink.count>1) then
-                    local button={tag="Button",attributes={
-                        id=buttonId,onClick=#row.entries>1
-                            and "global/resourceCardsChoiceClicked" or nil,
-                        position=tostring(x).." "..tostring(buttonY).." "..buttonDepth,
-                        rotation=uiRotation,width=90,height=90,
-                        scale=buttonScale,
-                        colors=active and "#387D30|#4CA940|#387D30|#387D30"
-                            or "#454D5D|#69798E|#444C63|#454D5D",
-                        fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
-                    },value=icon==nil and (choiceLetters[category]
-                        or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
-                    if icon~=nil then
-                        if entry.stackedIcons~=nil then
-                            button.children={}
-                            -- Listed back to front: later icons draw over earlier ones.
-                            for _,stackedIcon in ipairs(entry.stackedIcons) do
-                                local stackedAsset=resourceCardsChoiceIcon(stackedIcon)
-                                if stackedAsset~=nil and not blocked[stackedAsset.name] then
-                                    button.children[#button.children+1]={tag="Image",attributes={
-                                        image=stackedAsset.name,width=82,height=82,
-                                        preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}
-                                end
-                            end
-                        else
-                            button.children={{tag="Image",attributes={
-                                image=icon.name,width=82,height=82,preserveAspect="true",
-                                raycastTarget="false",color="#FFFFFF"}}
-                            }
-                        end
-                        local mark=entry.iconOverlay
-                        if mark==nil and (category=="fireAttack" or category=="fireBlock") then
-                            mark="F" -- Existing Battle Versatility fire icons.
-                        end
-                        if mark~=nil then
-                            button.children[#button.children+1]={tag="Text",attributes={
-                                text=mark,width=82,height=82,
-                                alignment=entry.iconOverlayAlignment or "MiddleCenter",
-                                fontSize=tonumber(entry.iconOverlaySize) or 62,
-                                fontStyle="Bold",color=entry.iconOverlayColor or "#FF564A",
-                                outline="#1C1514",outlineSize="2 -2",
-                                raycastTarget="false"}}
-                        end
-                    end
-                    if entry.roleBadge~=nil then
-                        button.children=button.children or {}
-                        button.children[#button.children+1]=moveOptions.badgeNode(entry.roleBadge)
-                    end
+                    local button=optionButton(entry,buttonId,x,buttonY,active,
+                        #row.entries>1 and "global/resourceCardsChoiceClicked" or nil)
                     -- Text-only alternatives (e.g. Chivalry's Reputation choice) are
                     -- real buttons even when no custom icon asset exists.
                     xml[#xml+1]=button
@@ -61540,7 +61642,31 @@ return function(deps)
                 end
             end
             for _,control in ipairs(controls) do
-                do
+                local suffix=control.index~=nil and tostring(control.index) or ""
+                local elementRow="convertElement"..suffix
+                local elemental=not agility and powered
+                local expanded=elemental and choiceExpandedByGUID[card.guid]==elementRow
+                local optionX=multiDiplomacy and 44 or (#rows>0 and -88 or 0)
+                local targetY=multiDiplomacy and control.y or -12
+                if elemental then
+                    local selected=control.index~=nil and ((conversion.elementUses or {})[control.index] or "F")
+                        or conversion.element
+                    selected=selected=="I" and "I" or "F"
+                    for index,element in ipairs(expanded and {"F","I"} or {selected}) do
+                        local fire=element=="F"
+                        local x=optionX
+                        if expanded then
+                            x=multiDiplomacy and (optionX+(index-1)*buttonSpacing)
+                                or (optionX+(index-1.5)*buttonSpacing)
+                        end
+                        xml[#xml+1]=optionButton({category=fire and "fireBlock" or "iceBlock",
+                            icon="block",stackedIcons={"block","influence"},influenceBadge=true,
+                            iconOverlay=element,iconOverlayColor=fire and "#FF564A" or "#358BFF"},
+                            "ResourceCardChoice_"..card.guid.."_convert"..(fire and "Fire" or "Ice")..suffix,
+                            x,targetY,element==selected,"global/resourceCardsConversionClicked")
+                    end
+                end
+                if not expanded then
                     local targetAsset=resourceCardsChoiceIcon("target")
                     local children={}
                     if targetAsset~=nil and not blocked[targetAsset.name] then
@@ -61553,8 +61679,7 @@ return function(deps)
                     -- and Psychic Influence target buttons independently accessible.
                     local targetX=multiDiplomacy and 66
                         or (agility and (control.part=="Attack" and -66 or 66)
-                            or (#rows>0 and -44 or 0))
-                    local targetY=multiDiplomacy and control.y or -12
+                            or (elemental and (#rows>0 and -44 or 22) or (#rows>0 and -44 or 0)))
                     if agility then
                         children[#children+1]={tag="Text",attributes={
                             text=control.label,width=82,height=82,fontSize=42,
@@ -61573,28 +61698,6 @@ return function(deps)
                         textColor="#FFFFFF",textAlignment="MiddleCenter"},
                         value=#children==0 and "T" or "",children=children}
                 end
-                if multiDiplomacy and powered then
-                    xml[#xml+1]={tag="Button",attributes={
-                        id="ResourceCardChoice_"..card.guid.."_convertElement"..control.index,
-                        onClick="global/resourceCardsConversionClicked",
-                        position="103 "..tostring(control.y).." "..buttonDepth,
-                        rotation=uiRotation,width=105,height=90,
-                        scale="0.30 0.30",fontSize=55,
-                        colors="#454D5D|#69798E|#444C63|#454D5D",
-                        textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                        value=conversion.elementUses~=nil
-                            and conversion.elementUses[control.index] or "F"}
-                end
-            end
-            if not agility and powered and not multiDiplomacy then
-                xml[#xml+1]={tag="Button",attributes={
-                    id="ResourceCardChoice_"..card.guid.."_convertElement",
-                    onClick="global/resourceCardsConversionClicked",
-                    position="100 135 "..buttonDepth,rotation=uiRotation,
-                    width=105,height=90,scale="0.30 0.30",fontSize=55,
-                    colors="#454D5D|#69798E|#444C63|#454D5D",
-                    textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                    value=conversion.element}
             end
             xml[#xml+1]={tag="Text",attributes={
                 id="ResourceCardChoice_"..card.guid.."_convertHint",
@@ -62586,15 +62689,29 @@ end
 -- smallest successful allocation using the real solver, not printed values.
 function M.minimum(maximum,probe)
     maximum=positive(maximum)
-    local done,legal=probe(0)
+    local done,legal,baseline=probe(0)
     if done or legal==false or maximum==0 then return 0 end
-    local complete,possible=probe(maximum)
+    local complete,possible,best=probe(maximum)
     if possible==false then return 0 end
-    if not complete then return maximum end
+    -- Level-based enemies supply a monotonic progress score from the real
+    -- boss solver. When full defeat is impossible, buy the best reachable
+    -- result, not the entire remaining pool. Ordinary enemies retain the
+    -- provisional allocation for an incomplete attack/block.
+    local partial=not complete and type(baseline)=="number" and type(best)=="number"
+    if partial then
+        if best<=baseline then return 0 end
+    elseif not complete then
+        return maximum
+    end
     local lo,hi=1,maximum
     while lo<hi do
         local mid=math.floor((lo+hi)/2)
-        if probe(mid) then hi=mid else lo=mid+1 end
+        local success,allowed,progress=probe(mid)
+        if allowed~=false and (success or (partial and type(progress)=="number" and progress>=best)) then
+            hi=mid
+        else
+            lo=mid+1
+        end
     end
     return lo
 end
@@ -62603,7 +62720,7 @@ function M.plan(ctx)
     local sources,rows=ctx.sources,ctx.allocated
     local byKey,ordered,move,influence,moveUsed={},{},{},{},{}
     local summary={diplomacy=0,psychic=0,attack=0,ranged=0,moveSpent=0,influenceSpent=0}
-    local locked=ctx.locked or function() return false end
+    local locked=ctx.locked or function(_) return false end
     for _,source in ipairs(sources) do
         byKey[source.key]=source
         ordered[#ordered+1]=source
@@ -62705,9 +62822,9 @@ function M.plan(ctx)
         end
         local function probe(amount)
             if amount>0 then M.append(rows,index,M.portion(source,amount,psychic)) end
-            local done,legal=ctx[kind](index,psychic,source)
+            local done,legal,progress=ctx[kind](index,psychic,source)
             if amount>0 then table.remove(row.sources) table.remove(row.details) end
-            return done,legal
+            return done,legal,progress
         end
         local amount=M.minimum(max,probe)
         if amount==0 then return end
@@ -64158,7 +64275,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
         local rowBlock={}
         for _,group in ipairs(groups) do
             local members,blockedAll={},{}
-            local profile
+            local profile=nil
             if tracing then profile=profiler.profileStart() end
             for _,index in ipairs(group.members) do
                 local entry=entries[index]
@@ -64174,7 +64291,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                     group.sources[#group.sources+1]=source
                 end
             end
-            if profile~=nil then profile=profiler.profileCheckpoint("early.resolveBlock",profile) end
+            if profiler~=nil and tracing and profile~=nil then profile=profiler.profileCheckpoint("early.resolveBlock",profile) end
             group.entry,group.attackArmour=combatGroupEntry(members,blockedAll)
             group.rangeTotal,group.rangeArmour,group.rangeDefeated,group.fortification=
                 combatRangeResult(combatRangeGroupEntry(members),group.sources)
@@ -64190,7 +64307,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                     member.rangeDead=plan.killed[member.guid]==true
                 end
             end
-            if profile~=nil then profile=profiler.profileCheckpoint("early.resolveRange",profile) end
+            if profiler~=nil and tracing and profile~=nil then profile=profiler.profileCheckpoint("early.resolveRange",profile) end
             -- Disease resolves after Block, not during Ranged/Siege. Every attack
             -- of the actual enemy must be blocked; an immune enemy gets no effect.
             if not group.rangeDefeated then
@@ -64260,7 +64377,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
             -- the damage assignments establish which Units survive into Attack.
             group.destroyed=not members[1].attackOnly and #group.members==1
                 and entries[group.members[1]].destroyed==true
-            if profile~=nil then profiler.profileFinish("early.postBlockEffects",profile) end
+            if profiler~=nil and tracing and profile~=nil then profiler.profileFinish("early.postBlockEffects",profile) end
         end
         return rowBlock
     end
@@ -68069,8 +68186,12 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
             -- Only Move leaves combat. Preserve Boot's independent Attack.
             sourceKey=roleGUID.."#block"
         end
-        combatForgetPhysicalSourceTargets(sourceKey)
-        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(sourceKey) end
+        -- Agility's Move role changes the available payment, not its independent
+        -- Attack/Ranged permission. Only remove its ordinary Move target.
+        local exactSource=not sideways and rule~=nil and rule.combatConversion=="agility"
+            and requestedMoveRole~=nil
+        combatForgetPhysicalSourceTargets(sourceKey,exactSource)
+        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(sourceKey,exactSource) end
     end
     if data~=nil and rule~=nil and rule.unitReadyLevels~=nil
         and not rule.simultaneousReady and not rule.staffDualChoices then
@@ -73128,17 +73249,17 @@ function M.forgetSource(sourceGUID,replacementTargetGUID,combatConfig,combatAssi
     combatAssignmentState.explicit[sourceGUID]=replacementTargetGUID~=nil or nil
 end
 
-function M.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState)
+function M.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState,exactSource)
     local prefix=unitGUID.."#"
     for key in pairs(combatAssignmentState.targets) do
-        if key==unitGUID or key:sub(1,#prefix)==prefix then
+        if key==unitGUID or (not exactSource and key:sub(1,#prefix)==prefix) then
             combatAssignmentState.targets[key]=nil
             combatAssignmentState.explicit[key]=nil
         end
     end
     local selected=combatAssignmentState.selected
     if type(selected)=="string"
-        and (selected==unitGUID or selected:sub(1,#prefix)==prefix) then
+        and (selected==unitGUID or (not exactSource and selected:sub(1,#prefix)==prefix)) then
         combatAssignmentState.selected=nil
     end
 end
@@ -73201,7 +73322,7 @@ function M.assignmentClick(id,mouseButton,combatAssignmentSlotSources,combatConf
             combatAssignmentState.selected=nil
             attackAssignmentsSetSourceTarget(moved,targetGUID,
                 effectSource~=nil and effectSource.arrow
-                or movedSource~=nil and combatSourceArrowKind(movedSource) or nil)
+                or movedSource~=nil and combatSourceArrowKind(movedSource) or nil,true)
             resourceCardsSourceChanged()
         end
         resourceCardsRefreshCombatEnemies()
@@ -73234,7 +73355,7 @@ function M.battleHardenedAttackClicked(player,value,id,combatAssignmentState,com
     resourceCardsSourceChanged()
 end
 
-function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig)
+function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig,choiceExpandedByGUID)
     if not resourceCardsPanelOpen()
         or not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
     local guid,part,useIndex=nil,nil,nil
@@ -73242,26 +73363,32 @@ function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatCo
         guid,part,useIndex=id:match(
             "^ResourceCardChoice_([0-9a-f]+)_convert([%a]+)(%d*)$")
     end
-    -- The match above uses two captures; do not mistake a missing part for an action.
-    if guid~="878d92" and guid~="8c3de6" then return end
+    if guid~="8c3de6" or (part~="Fire" and part~="Ice") then return end
+    if combatConfig.phaseObjectLocked~=nil and combatConfig.phaseObjectLocked(guid) then return end
     local seat=combatAssignmentActiveSeat()
-    local kind=guid=="878d92" and "agility" or "diplomacy"
-    local conversion,available,valid,record=combatConfig.conversionFor(seat,kind)
+    local conversion,_,valid,record=combatConfig.conversionFor(seat,"diplomacy")
     if not valid or record==nil or conversion==nil then return end
     local index=useIndex~="" and tonumber(useIndex) or nil
-    if index~=nil and (kind~="diplomacy" or record.repeatLink==nil
+    if index~=nil and (record.repeatLink==nil
         or index<1 or index>record.repeatLink.count) then return end
-    if part=="Element" then
-        if kind~="diplomacy" or record.powered~=true then return end
-        if index~=nil then
-            conversion.elementUses[index]=conversion.elementUses[index]=="F" and "I" or "F"
-        else
-            conversion.element=conversion.element=="F" and "I" or "F"
-        end
+    if record.powered~=true or choiceExpandedByGUID==nil then return end
+    local repeated=record.repeatLink~=nil and record.repeatLink.count>1
+    if repeated~=(index~=nil) then return end
+    local row="convertElement"..(index~=nil and tostring(index) or "")
+    local selected=index~=nil and ((conversion.elementUses or {})[index] or "F") or conversion.element
+    local element=part=="Ice" and "I" or "F"
+    if choiceExpandedByGUID[guid]~=row then
+        -- As with ordinary card options, the first click only opens the row.
+        if element~=(selected=="I" and "I" or "F") then return end
+        choiceExpandedByGUID[guid]=row
     else
-        -- Numeric conversion counters were replaced by target permissions.
-        -- Ignore stale UI callbacks from older saves.
-        return
+        if index~=nil then
+            conversion.elementUses=conversion.elementUses or {}
+            conversion.elementUses[index]=element
+        else
+            conversion.element=element
+        end
+        choiceExpandedByGUID[guid]=nil
     end
     resourceCardsSourceChanged()
 end
@@ -83098,7 +83225,7 @@ local automaticLuaErrorSignatures={}
 local automaticLuaErrorBreadcrumbs={}
 local automaticLuaErrorBreadcrumbLimit=10
 local automaticLuaErrorURL="https://script.google.com/macros/s/AKfycbzU1dSg2mafsUbUTNqOHce0cdWId2I8fkYiNO1JUgG73wtV9E2DCvm7uZ02bXviO-vnFw/exec"
-local automaticLuaErrorReporterVersion="475"
+local automaticLuaErrorReporterVersion="476"
 
 -- Per-script-session wall-clock timestamps. They are deliberately not saved:
 -- onLoad / rewind creates a new TTS script session. Keep these helpers together
