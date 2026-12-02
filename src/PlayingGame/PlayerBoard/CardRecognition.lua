@@ -3531,9 +3531,21 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
         range=function(index,_,source)
             if previewEntries[index].destroyed then return true end
             if previewEntries[index].attackOnly then return false,false end
-            local done,fort=rangeState(index)
+            local done,fort,plan=rangeState(index)
+            -- Use the achieved levels (and ordinary kills in a joined group)
+            -- as the partial-progress threshold. No value for ordinary combat.
+            local progress
+            if plan~=nil then
+                progress=0
+                for _,member in ipairs(groupOf[index].members) do
+                    local entry=previewEntries[member]
+                    if entry.bossLevel~=nil then
+                        progress=progress+(plan.reductions[entry.guid] or 0)
+                    elseif plan.killed[entry.guid] then progress=progress+1 end
+                end
+            end
             -- A ranged permission cannot pay for an illegal Ranged phase.
-            return done,(source.convertedFamily=="siege" and fort<2) or fort==0
+            return done,(source.convertedFamily=="siege" and fort<2) or fort==0,progress
         end,
         beforeBlock=prepareBlock,
         block=function(index,psychic)
@@ -3572,7 +3584,17 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             local probeEntries=combatFrozenCopy(previewEntries)
             trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},{}, {},
                 gStates~=nil and gStates.forkedLightningPhase or nil)
-            return probeGroup.defeated==true
+            local progress
+            if probeGroup.bossSpecial then
+                progress=0
+                for _,member in ipairs(probeGroup.members) do
+                    local entry=probeEntries[member]
+                    if entry.bossLevel~=nil then
+                        progress=progress+(entry.bossAttackLevels or 0)
+                    elseif entry.attackDead or entry.rangeDead then progress=progress+1 end
+                end
+            end
+            return probeGroup.defeated==true,true,progress
         end})
 end
 
