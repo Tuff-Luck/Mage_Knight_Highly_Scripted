@@ -90,17 +90,17 @@ function M.forgetSource(sourceGUID,replacementTargetGUID,combatConfig,combatAssi
     combatAssignmentState.explicit[sourceGUID]=replacementTargetGUID~=nil or nil
 end
 
-function M.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState)
+function M.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState,exactSource)
     local prefix=unitGUID.."#"
     for key in pairs(combatAssignmentState.targets) do
-        if key==unitGUID or key:sub(1,#prefix)==prefix then
+        if key==unitGUID or (not exactSource and key:sub(1,#prefix)==prefix) then
             combatAssignmentState.targets[key]=nil
             combatAssignmentState.explicit[key]=nil
         end
     end
     local selected=combatAssignmentState.selected
     if type(selected)=="string"
-        and (selected==unitGUID or selected:sub(1,#prefix)==prefix) then
+        and (selected==unitGUID or (not exactSource and selected:sub(1,#prefix)==prefix)) then
         combatAssignmentState.selected=nil
     end
 end
