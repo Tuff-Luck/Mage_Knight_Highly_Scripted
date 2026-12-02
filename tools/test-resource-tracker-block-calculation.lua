@@ -245,6 +245,14 @@ run("resource-tracker-block-results",function()
     eq(moveDamage,3,"Cumbersome partial Move reduces damage")
     eq(reductions[1],2,"Effective Move recorded")
     eq(moveKeys.moveA,true,"Spent Move committed")
+    local _,_,_,_,_,_,_,_,_,_,_,_,partialMove=calculate(
+        enemy("shortMove",{{key="P",value=2,cumbersome=true}}),
+        {source("movePool",0,{moveCounts=true,move=4})},cache)
+    eq(partialMove.move.movePool,2,"Only two of four Move points are actually spent")
+    local _,_,_,_,_,_,_,_,_,_,_,_,partialPsychic=calculate(
+        enemy("shortPsychic",{{key="M",value=2}}),
+        {source("influencePool",0,{psychicInfluenceCounts=true,psychicInfluence=4})},cache)
+    eq(partialPsychic.influence.influencePool,2,"Only two of four Influence points are actually spent")
     local _,_,_,_,_,_,_,_,_,_,_,replacement=calculate(e,
         {source("moveB",0,{moveCounts=true,move=2})},cache)
     eq(replacement.moveB,true,"Replacement same-valued Move committed")

@@ -12,10 +12,10 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                 local entry=entries[index]
                 local target=allocated[index] or emptyTarget
                 local lines,damage,count,allBlocked,reductions,wrongBlock,unblocked,_,_,shieldBashExcess,
-                    successfulSourceKeys,spentMoveKeys=combatBlockResult(entry,target.sources)
+                    successfulSourceKeys,spentMoveKeys,sharedSpent=combatBlockResult(entry,target.sources)
                 rowBlock[index]={lines=lines,damage=damage,count=count,allBlocked=allBlocked,reductions=reductions,
                     wrongBlock=wrongBlock,unblocked=unblocked,shieldBashExcess=shieldBashExcess,
-                    successfulSourceKeys=successfulSourceKeys,spentMoveKeys=spentMoveKeys,damageItems={}}
+                    successfulSourceKeys=successfulSourceKeys,spentMoveKeys=spentMoveKeys,sharedSpent=sharedSpent,damageItems={}}
                 blockedAll[entry.guid]=allBlocked
                 members[#members+1]=entry
                 for _,source in ipairs(target.sources) do

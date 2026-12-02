@@ -168,6 +168,35 @@ assert(afterTarget==1 and clamped.block==1,
 cards.influenceB.influenceSpent=nil
 state.targets.influenceA="ordinaryEnemy"
 
+-- A current exact Block plan reserves only the spent points of each source.
+state.targets.moveA="enemy1"
+state.explicit.moveA=true
+state.targets.influenceA="enemy2"
+local partial={move={moveA=2},influence={influenceA=1}}
+conversionEnv.combatConfig.sharedReservationsFor=function() return partial end
+local _,partialMove=conversionEnv.combatConfig.conversionFor(1,"agility")
+assert(partialMove==4,"Move 4 with two points reserved leaves two convertible plus free Move 2")
+local _,partialInfluence=conversionEnv.combatConfig.conversionFor(1,"diplomacy")
+assert(partialInfluence==6,"Influence 4 with one point reserved leaves three convertible plus free Influence 3")
+assert(conversionEnv.combatConfig.sharedSpendable("moveA",4,"move",nil,partial)==2,
+    "Physical payment and conversion counter share the exact reservation")
+conversionEnv.combatConfig.phaseKeyLocked=function(key) return key=="moveA" end
+assert(conversionEnv.combatConfig.sharedSpendable("moveA",4,"move",nil,partial)==0,
+    "Committed source remains protected even with an unused remainder")
+conversionEnv.combatConfig.phaseKeyLocked=nil
+conversionEnv.combatConfig.sharedReservationsFor=nil
+conversionEnv.combatConfig.sharedTargetDemand=function() return 2 end
+assert(conversionEnv.combatConfig.sharedSpendable("moveA",4,"move")==2,
+    "Live target bound permits excess Move before exact plan is available")
+conversionEnv.attackAssignmentsTargetCounts=function() return {enemy1=1,enemy3=2} end
+conversionEnv.resourceCardsCombatTargetAcceptsMove=function(guid) return guid=="enemy1" or guid=="enemy3" end
+assert(conversionEnv.combatConfig.sharedSpendable("moveA",6,"move")==2,
+    "Explicit secondary allocations reserve their points plus the primary demand")
+conversionEnv.attackAssignmentsTargetCounts=nil
+conversionEnv.resourceCardsCombatTargetAcceptsMove=function(guid) return guid=="enemy1" end
+conversionEnv.combatConfig.sharedTargetDemand=nil
+state.targets.influenceA="ordinaryEnemy"
+
 -- Also test the actual source-consumption loop: its input order must never
 -- let a reserved source be consumed before an unassigned one.
 local consumeCode=section(reader,

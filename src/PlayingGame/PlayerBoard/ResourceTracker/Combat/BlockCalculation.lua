@@ -395,7 +395,7 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
                         table.insert(variants,1,cached)
                     end
                     if profileCount~=nil then profileCount("block.cache.hit") end
-                    return table.unpack(cached.result,1,12)
+                    return table.unpack(cached.result,1,13)
                 end
             end
         end
@@ -404,12 +404,17 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
         -- Capture only the resources assigned to a successful Block. The later
         -- display of spare/failed Block icons must never commit their sources.
         local successfulSources,successfulOwners,successfulSourceKeys={},{},{}
+        local sharedSpent={move={},influence={}}
         for index,attack in ipairs(attacks) do
             if plan[index]~=nil and plan[index].blocked and not attack.pending then
                 for j,item in ipairs(solved) do
                     if plan[index].used[j] and item.key:sub(1,5)=="block" then
                         successfulSources[item.source.guid]=true
                         successfulSourceKeys[item.source.key]=true
+                        if item.key=="blockPsychic" then
+                            local key=item.source.key
+                            sharedSpent.influence[key]=(sharedSpent.influence[key] or 0)+item.value
+                        end
                         local owners=successfulOwners[item.source.guid] or {}
                         owners[attack.owner or entry.guid]=true
                         successfulOwners[item.source.guid]=owners
@@ -489,7 +494,9 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
             for _,source in ipairs(moveSources) do
                 if remainingMove<=0 then break end
                 spentMoveKeys[source.key]=true
-                remainingMove=remainingMove-source.move
+                local spent=math.min(remainingMove,source.move)
+                sharedSpent.move[source.key]=(sharedSpent.move[source.key] or 0)+spent
+                remainingMove=remainingMove-spent
             end
         end
         local lines,reductions,totalDamage,damageCount,allBlocked={},{},0,0,#attacks>0
@@ -527,11 +534,11 @@ return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBloc
             if variants==nil then variants={} cache[entry.guid]=variants end
             table.insert(variants,1,{key=key,result={
                 lines,totalDamage,damageCount,allBlocked,reductions,wrongBlock,unblocked,
-                successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys}})
+                successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys,sharedSpent}})
             if #variants>4 then table.remove(variants) end
         end
         return lines,totalDamage,damageCount,allBlocked,reductions,wrongBlock,unblocked,
-            successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys
+            successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys,sharedSpent
     end
 
     return combatBlockResult
