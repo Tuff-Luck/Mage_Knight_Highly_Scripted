@@ -360,6 +360,19 @@ eq(UI.getAttribute("InfluPsychicPoolText","text"),"Psychic Block pool : 1",
 eq(UI.getAttribute("InfluAmountPlainText","text"),"Influence : 2",
     "Combat breakdown does not increase generated Influence")
 env.resourceCardsCombatInfluenceDisplay=nil
+env.resourceCardsEffectiveCombatMove=function() return 0,2,4 end
+callback.render()
+size(197,162,"Fully converted Combat Move remains visible with two expenditure rows")
+eq(UI.getAttribute("CombatMoveText","text"),"Combat Move : 0","Headline shows remaining Move")
+eq(UI.getAttribute("CombatMoveAgilityAttackText","text"),"Agility Attack : -2","Melee spends one Move per Attack")
+eq(UI.getAttribute("CombatMoveAgilityRangedText","text"),"Agility Ranged : -4","Ranged spends two Move per Attack")
+env.resourceCardsEffectiveCombatMove=function() return 3,0,0 end
+callback.render()
+size(151,116,"Refund restores Move and hides expenditure rows")
+eq(UI.getAttribute("CombatMoveText","text"),"Combat Move : 3","Refunded Move shown")
+eq(UI.getAttribute("CombatMoveAgilityAttackRow","active"),"false","Zero Attack spend hidden")
+eq(UI.getAttribute("CombatMoveAgilityRangedRow","active"),"false","Zero Ranged spend hidden")
+env.resourceCardsEffectiveCombatMove=function() return 0 end
 env.resourceCardsEnemyPresent=function() return false end
 
 env.gStates.resourceTracker.influence.reputation=-99
