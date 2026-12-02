@@ -163,7 +163,7 @@ function M.assignmentClick(id,mouseButton,combatAssignmentSlotSources,combatConf
             combatAssignmentState.selected=nil
             attackAssignmentsSetSourceTarget(moved,targetGUID,
                 effectSource~=nil and effectSource.arrow
-                or movedSource~=nil and combatSourceArrowKind(movedSource) or nil)
+                or movedSource~=nil and combatSourceArrowKind(movedSource) or nil,true)
             resourceCardsSourceChanged()
         end
         resourceCardsRefreshCombatEnemies()
