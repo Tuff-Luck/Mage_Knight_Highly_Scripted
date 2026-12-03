@@ -43,6 +43,38 @@ function M.process(context)
     local usesCurrentHexBlock, usesCurrentHexHealing, ignoreSiteFortifications = context.usesCurrentHexBlock, context.usesCurrentHexHealing, context.ignoreSiteFortifications
     local unitCombatBoost, preventUnitDamage, allUnitResistances = context.unitCombatBoost, context.preventUnitDamage, context.allUnitResistances
     local heroFirstWoundIgnored = context.heroFirstWoundIgnored
+    local handoff,policy=context.planningHandoff,context.planningHandoffPolicy
+    local function effectTarget(card,result,draftKey,key,spec,rule)
+        local eligible=combatEffectTargetEligible(spec)
+        local intent
+        if handoff and policy and result.complete and not result.repeatLink
+            and not result.compositeAction and not spec.all
+            and combatAssignmentState.seat==seatPos then
+            intent=policy.claimEffect(handoff,draftKey,card.guid,spec,
+                combatAssignmentState.targets[key]~=nil or next(attackAssignmentsTargetGUIDs(key))~=nil
+                    or combatEffectSummonCommitment(key)~=nil,
+                function(guid)
+                    local enemy=monsters[guid]
+                    if not enemy or enemy.is_face_down==true or not trackerPrivate.readyForXZ(enemy) then return false end
+                    local data,mode=combatEnemyData(guid,enemy)
+                    return data~=nil and not data.monsters and not data.attackOnly
+                        and mode~="attackOnly" and mode~="preview" and not combatIsSummonedToken(guid)
+                        and (eligible==nil or eligible(enemy,guid))
+                end)
+        end
+        if intent then
+            combatAssignmentState.targets[key]=intent.enemy
+            combatAssignmentState.explicit[key]=true
+            return monsters[intent.enemy],intent
+        end
+        return combatEffectChosenEnemy(key,footprints[card.guid],monsters,eligible),nil
+    end
+    local function addEffect(card,target,spec,key,intent)
+        local aggregate=enemyEffects[target.guid]
+        local count=aggregate and #aggregate.attackReductions or 0
+        combatEffectAdd(enemyEffects,target.guid,card.guid,spec,key)
+        if intent then policy.recordEffectSlot(handoff,intent,enemyEffects[target.guid],count) end
+    end
     local claimedPossessEnemies={}
     local tracing=trackerPrivate.traceEnabled
     for _,card in ipairs(cards) do
@@ -466,16 +498,14 @@ function M.process(context)
                     result.enemyEffectTargetGUIDs={}
                     for index=1,count do
                         local key=card.guid.."#effect"..index
-                        local target=combatEffectChosenEnemy(key,footprints[card.guid],
-                            monsters,combatEffectTargetEligible({attackReduce=2}))
+                        local target,intent=effectTarget(card,result,key,key,{attackReduce=2},rule)
                         effectRecords.register(result,key)
                         if target~=nil then
                             -- Do not merge the two reductions. When both aim
                             -- at one multi-attack enemy, the calculator can
                             -- select a different printed Attack for each.
                             -- Two selections of the SAME Attack still total -4.
-                            combatEffectAdd(enemyEffects,target.guid,card.guid,
-                                {attackReduce=2},key)
+                            addEffect(card,target,{attackReduce=2},key,intent)
                             effectRecords.link(result,key,target.guid,{primary="first",purple=true})
                         end
                     end
@@ -539,8 +569,12 @@ function M.process(context)
                     end
                 else
                     if not spec.all then effectRecords.register(result,key) end
-                    local target=combatEffectChosenEnemy(key,footprints[card.guid],
-                        monsters,combatEffectTargetEligible(spec))
+                    local draftKey=card.guid.."#effect"
+                    -- Shared Block effects (Ice Shield) use one physical
+                    -- production key for both numeric and effect targeting.
+                    if key==card.guid and handoff and handoff.effects
+                        and handoff.effects[card.guid.."#block"] then draftKey=card.guid.."#block" end
+                    local target,intent=effectTarget(card,result,draftKey,key,spec,rule)
                     if target~=nil then
                         local targetGUID=target.guid
                         for _=1,(result.repeatCount or 1) do
@@ -551,7 +585,7 @@ function M.process(context)
                                     end
                                 end
                             else
-                                combatEffectAdd(enemyEffects,targetGUID,card.guid,spec,key)
+                                addEffect(card,target,spec,key,intent)
                                 if spec.othersArmourReduce~=nil then
                                     for guid,monster in pairs(monsters) do
                                         if guid~=targetGUID and monster~=nil and monster.is_face_down~=true then

@@ -4308,6 +4308,10 @@ local function refreshCombatEnemyPanel(monsters,calculated)
     if calculated==true and handoff and handoff.choicesApplied then
         trackerPrivate.planningHandoff=nil
         if lock==nil and trackerPrivate.planningHandoffPolicy.matches(handoff,turnOrder[gStates.turnNumber],gStates) then
+            for _,entry in ipairs(entries) do
+                trackerPrivate.planningHandoffPolicy.restoreEffectSlots(handoff,entry,combatReductionAttackChoice,
+                    trackerPrivate.enemyAttacks.enemyAttacks)
+            end
             trackerPrivate.planningHandoffPolicy.targets(handoff,sources,entries,combatAssignmentState,combatAssignmentJoined,
                 function(source,target) return resourceCardsCombatTargetAcceptsSource(source.key,target,source) end)
         end
@@ -6658,6 +6662,7 @@ local function renderSeat(seatPos)
         resourceCardsRecruitInfluenceBonus=resourceCardsRecruitInfluenceBonus,
         showChoiceButtons=showChoiceButtons, resourceCardsDetailsOpen=resourceCardsDetailsOpen,
         cardTerrainEffects=cardTerrainEffects,
+        planningHandoff=handoff,planningHandoffPolicy=trackerPrivate.planningHandoffPolicy,
         resourceCardsIgnoreSiteFortification=resourceCardsIgnoreSiteFortification,
         addResourceAmounts=addResourceAmounts, setHighlight=setHighlight,
         usesCurrentHexBlock=usesCurrentHexBlock, usesCurrentHexHealing=usesCurrentHexHealing,

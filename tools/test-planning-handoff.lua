@@ -139,3 +139,40 @@ state={targets={},explicit={}}
 M.targets(snapshot,{influenceSource},{{guid="a",data={attack={M={4}}}}},state,{},function() return true end)
 assert(not state.targets.influence,"Do not import an unrelated Influence conversion")
 print("Combat Influence handoff role and Psychic target validation passed")
+
+-- Only resolved paid effect intent survives, including a private explicit
+-- slot preference. Capture never aliases live/draft tables.
+context.offturn=true
+context.combatPreview={rows={{guid="spear",key="spear#effect",family="effect",
+    effect={stripAttackColor="F",iceSpell=true},target={enemy="a"},slotSignature="fire",attackSlot=2,
+    attackSlots={{index=1,slot=1,key="F"},{index=2,slot=2,key="IF"}}},
+    {guid="quake",key="quake#effect",effect={all=true,armourReduce=2},automatic=true}}}
+context.combatDraft={assignments={["spear#effect"]="a#effect"},
+    attackSlots={["spear#effect"]={enemy="a",signature="fire",index=2}}}
+snapshot=M.capture(context,round)
+assert(snapshot.effects["spear#effect"].slot.index==2 and not snapshot.effects["quake#effect"])
+local intent=M.claimEffect(snapshot,"spear#effect","spear",{stripAttackColor="F",iceSpell=true},false,function(guid) return guid=="a" end)
+assert(intent and intent.enemy=="a" and not snapshot.effects["spear#effect"])
+assert(not M.claimEffect(snapshot,"spear#effect","spear",intent.spec,false,function() return true end))
+local aggregate={attackReductions={{source="other",id="other"},{source="spear",id="spear#effect1"}}}
+M.recordEffectSlot(snapshot,intent,aggregate,1)
+assert(snapshot.effectSlots.a["spear#effect1"].slot.index==2)
+local liveEntry={guid="a",data={},attackReductions=aggregate.attackReductions}
+local liveChoices={}
+local function inspect(_entry,_cancel,requested,observe)
+    observe("spear#effect1",{{index=1,slot=1,key="F"},{index=2,slot=2,key="IF"}},requested["spear#effect1"])
+end
+M.restoreEffectSlots(snapshot,liveEntry,liveChoices,inspect)
+assert(liveChoices.a["spear#effect1"]==2 and not snapshot.effectSlots.a)
+snapshot=M.capture(context,round)
+assert(not M.claimEffect(snapshot,"spear#effect","spear",{stripAttackColor="I",iceSpell=true},false,function() return true end))
+snapshot=M.capture(context,round)
+assert(not M.claimEffect(snapshot,"spear#effect","spear",intent.spec,true,function() return true end))
+snapshot=M.capture(context,round)
+assert(not M.claimEffect(snapshot,"spear#effect","spear",intent.spec,false,function() return false end))
+snapshot=M.capture(context,round)
+M.recordEffectSlot(snapshot,intent,aggregate,1)
+liveChoices={a={["spear#effect1"]=1}}
+M.restoreEffectSlots(snapshot,liveEntry,liveChoices,inspect)
+assert(liveChoices.a["spear#effect1"]==1)
+print("Enemy-effect handover and production attack-slot revalidation passed")

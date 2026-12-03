@@ -12,7 +12,7 @@ end
 function M.capture(context,state)
     if not context or not context.live or not context.offturn or not context.ready then return nil end
     local result={seat=context.seat,hero=context.hero,round=state.currentRound,day=state.dayRound,
-        choices={},unitChoices={},moveRoles={},influenceRoles={},assignments={},manualMelee={},group={},candidates={}}
+        choices={},unitChoices={},moveRoles={},influenceRoles={},assignments={},manualMelee={},group={},candidates={},effects={},effectSlots={}}
     if not (context.lastRead and context.lastRead.error) then
         for guid,role in pairs(context.moveRoles or {}) do
             if role=="combat" or role=="movement" then result.moveRoles[guid]=role end
@@ -53,11 +53,91 @@ function M.capture(context,state)
             result.manualMelee[key]=true
         end
     end
+    -- Capture only resolved, bounded direct-effect intent. Never copy an
+    -- aggregate, resources, damage, or an immunity outcome into live state.
+    if not (context.lastRead and context.lastRead.error) then
+        local preview=context.combatPreview
+        if preview and not preview.deferred and not preview.lockInvalid then
+            for _,row in ipairs(preview.rows or {}) do
+                if row.effect and not row.effect.all and row.target and row.target.enemy then
+                    local spec={}
+                    for key,value in pairs(row.effect) do
+                        if type(value)=="number" or type(value)=="string" or type(value)=="boolean" then spec[key]=value end
+                    end
+                    local intent={source=row.guid,enemy=row.target.enemy,spec=spec}
+                    local preference=context.combatDraft and context.combatDraft.attackSlots
+                        and context.combatDraft.attackSlots[row.key]
+                    if preference and preference.enemy==intent.enemy and preference.index==row.attackSlot
+                        and preference.signature==row.slotSignature then
+                        for _,option in ipairs(row.attackSlots or {}) do
+                            if option.index==row.attackSlot then
+                                intent.slot={index=option.index,slot=option.slot,key=option.key}
+                                break
+                            end
+                        end
+                    end
+                    result.effects[row.key]=intent
+                end
+            end
+        end
+    end
     for guid,chosen in pairs(context.combatDraft and context.combatDraft.group or {}) do
         if chosen==true then result.group[guid]=true end
     end
     for guid in pairs(context.playCandidates or {}) do result.candidates[guid]=true end
     return result
+end
+local function sameSpec(a,b)
+    if not a or not b then return false end
+    for key,value in pairs(a) do if b[key]~=value then return false end end
+    for key,value in pairs(b) do if a[key]~=value then return false end end
+    return true
+end
+-- Called only for a currently paid, upright, non-repeated live card effect.
+-- Map the private row key to the actual production key at the call site.
+function M.claimEffect(snapshot,draftKey,source,spec,existing,eligible)
+    local intent=snapshot and snapshot.effects and snapshot.effects[draftKey]
+    if not intent then return nil end
+    snapshot.effects[draftKey]=nil
+    if existing or intent.source~=source or not sameSpec(intent.spec,spec)
+        or not eligible(intent.enemy) then return nil end
+    return intent
+end
+function M.recordEffectSlot(snapshot,intent,aggregate,previousCount)
+    if not snapshot or not intent or not intent.slot or not aggregate then return end
+    local reduction=aggregate.attackReductions[previousCount+1]
+    if not reduction or reduction.source~=intent.source then return end
+    local byEnemy=snapshot.effectSlots[intent.enemy] or {}
+    snapshot.effectSlots[intent.enemy]=byEnemy
+    byEnemy[reduction.id or tostring(reduction.source)]={source=intent.source,slot=intent.slot}
+end
+-- The production-generated reduction IDs may differ from draft row IDs.
+-- Walk the actual ordered reductions, validating each request after earlier
+-- choices have taken effect. Existing live choices are never replaced.
+function M.restoreEffectSlots(snapshot,entry,choices,enemyAttacks)
+    local pending=snapshot and snapshot.effectSlots and snapshot.effectSlots[entry.guid]
+    if not pending or entry.destroyed or entry.preview or entry.attackOnly or entry.data.monsters then return end
+    snapshot.effectSlots[entry.guid]=nil
+    local selected=choices[entry.guid] or {}
+    for _,reduction in ipairs(entry.attackReductions or {}) do
+        local id=reduction.id or tostring(reduction.source)
+        local intent=pending[id]
+        if intent and intent.source==reduction.source and selected[id]==nil then
+            local requested={}
+            for key,value in pairs(selected) do requested[key]=value end
+            requested[id]=intent.slot.index
+            local valid=false
+            enemyAttacks(entry,false,requested,function(key,options,index)
+                if key==id and index==intent.slot.index then
+                    for _,option in ipairs(options) do
+                        if option.index==index and option.slot==intent.slot.slot and option.key==intent.slot.key then valid=true break end
+                    end
+                end
+            end)
+            if valid then selected[id]=intent.slot.index end
+        end
+    end
+    if next(selected) then choices[entry.guid]=selected end
 end
 function M.matches(snapshot,hero,state)
     return snapshot and hero and hero.seatPos==snapshot.seat and hero.mage==snapshot.hero
