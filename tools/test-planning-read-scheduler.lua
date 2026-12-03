@@ -30,4 +30,11 @@ assert(#reads==3 and reads[3]==2)
 M.object(contexts,objects.old,false,deps)
 contexts[2]=nil tick() tick()
 assert(#reads==3,"Stale session cannot refresh")
+-- Live released dice must not delay powering until resting becomes true.
+contexts[2]=a a.live=true a.expanded=true
+objects.die.resting=false objects.die.face="Blue"
+deps.dieFace=function(o) return o.face end
+M.zone(contexts,{zoneInfo={kind="play",seatPos=2},obj=objects.die,objGUID="die"},deps)
+tick() tick() tick()
+assert(#reads==4 and reads[4]==2,"Stable live mana face must refresh even if die is wobbling")
 print("Planning read scheduler passed")

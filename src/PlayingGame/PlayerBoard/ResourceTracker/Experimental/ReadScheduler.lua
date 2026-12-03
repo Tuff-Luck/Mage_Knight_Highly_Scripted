@@ -10,9 +10,10 @@ function M.queue(context,guid,waitForDie,deps)
     if pending~=nil then
         if guid~=nil then pending.guids[guid]=pending.guids[guid] or waitForDie==true end
         pending.quiet=0
+        if guid~=nil then pending.faces[guid]=nil end
         return
     end
-    pending={guids={},quiet=0,attempts=0}
+    pending={guids={},faces={},quiet=0,attempts=0}
     if guid~=nil then pending.guids[guid]=waitForDie==true end
     context.pendingRead=pending
     local function sample()
@@ -21,7 +22,18 @@ function M.queue(context,guid,waitForDie,deps)
         local ready=true
         for id,die in pairs(pending.guids) do
             local obj=deps.getObject(id)
-            if obj~=nil and (not deps.ready(obj) or (die and obj.resting==false)) then ready=false end
+            if obj~=nil then
+                if not deps.ready(obj) then
+                    ready=false
+                    pending.faces[id]=nil
+                elseif die and context.live and deps.dieFace then
+                    -- Released mana dice can wobble indefinitely. Use the same
+                    -- visible-face recognition as production, not resting=true.
+                    local face=deps.dieFace(obj)
+                    if face==nil or pending.faces[id]~=face then ready=false end
+                    pending.faces[id]=face
+                elseif die and obj.resting==false then ready=false end
+            end
         end
         if ready then pending.quiet=pending.quiet+1 else pending.quiet=0 end
         -- Two quiet samples allow delayed zone/rotation events to coalesce.
@@ -54,6 +66,7 @@ function M.zone(contexts,ctx,deps)
     if ctx.zoneInfo.kind~="play" or not deps.relevant(ctx.obj) then return end
     context.members=context.members or {}
     context.members[ctx.objGUID]=true
+    if deps.rememberPlay then deps.rememberPlay(context,ctx.obj) end
     M.queue(context,ctx.objGUID,ctx.obj.type=="Dice",deps)
 end
 function M.object(contexts,obj,waitForDie,deps)
@@ -61,6 +74,7 @@ function M.object(contexts,obj,waitForDie,deps)
     for _,context in pairs(contexts) do
         if deps.valid(context) and ((context.members~=nil and context.members[obj.guid])
             or deps.inside(context,obj)) then
+            if deps.rememberPlay then deps.rememberPlay(context,obj) end
             M.queue(context,obj.guid,waitForDie==true or obj.type=="Dice",deps)
         end
     end

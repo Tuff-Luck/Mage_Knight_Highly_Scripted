@@ -18,6 +18,7 @@ local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Choi
 local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews")
 local objectControls=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls")
 local highlights=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHighlights")
+local observation=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObservation")
 local originalXml,contexts=nil,nil
 local liveMode,liveWaiting,liveXmlKnown=false,false,false
 local objectDeps={getObject=function(guid) return getObjectFromGUID(guid) end,
@@ -61,6 +62,9 @@ local function publishVisuals(context)
     attackAssignmentsRefreshExperimentVisuals()
 end
 
+local observationDeps={getObject=objectDeps.getObject,kind=physical.resourceObjectKind,
+    ready=physical.readyForXZ,inside=physical.zoneFootprintContainsXZ,
+    enemy=function(obj) return combatRead.isEnemy(obj,monsterPugs or {}) end}
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
     context.readCount=(context.readCount or 0)+1
@@ -82,7 +86,7 @@ local function readBasic(context)
         context.choiceLabel=choices.label(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
-        local objects=zone.getObjects()
+        local objects=context.live and observation.objects(context,zone,observationDeps) or zone.getObjects()
         local highlightObjects={}
         if context.live then for _,obj in ipairs(objects) do highlightObjects[#highlightObjects+1]=obj end end
         local unitState=nil
@@ -300,6 +304,7 @@ local eventDeps={
     end,
     getObject=function(guid) return getObjectFromGUID(guid) end,
     ready=physical.readyForXZ,
+    dieFace=function(obj) return physical.manaColor(obj) end,
     wait=function(callback,frames) safeWaitFrames("MultiplayerCalculatorProbe",callback,frames) end,
     refresh=refreshBasic,
     unitRelevant=function(context,obj)
@@ -308,6 +313,14 @@ local eventDeps={
     end,
     inventoryRelevant=function(context,obj)
         return context.inventoryRead==true and isManaTokenFigurine(obj)
+    end,
+    rememberPlay=function(context,obj)
+        if not context.live then return end
+        local guid=playerPlayAreas and playerPlayAreas[context.seat]
+        local zone=guid and getObjectFromGUID(guid)
+        if zone and physical.zoneFootprintContainsXZ(obj,zone) then
+            observation.remember(context,obj,observationDeps)
+        end
     end,
     relevant=function(obj)
         return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil

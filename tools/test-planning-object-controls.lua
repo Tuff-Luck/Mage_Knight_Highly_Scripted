@@ -33,3 +33,8 @@ controls.clear(context,deps)
 assert(removed.source and removed.def456 and not context.pendingTarget)
 assert(next(context.planningControlObjects)==nil and next(context.planningEnemyObjects)==nil)
 print("Independent physical planning control policy tests passed")
+
+-- Visibility is public; the owning seat is validated in the click callback.
+local f=assert(io.open("src/PlayingGame/PlayerBoard/ResourceTracker/Experimental/PlanningObjectControls.lua","r"))
+local source=f:read("*a") f:close()
+assert(not source:find("visibility=context.color",1,true))
