@@ -146,7 +146,9 @@ function M.assignmentClick(id,mouseButton,combatAssignmentSlotSources,combatConf
                 if candidate.key==moved then movedSource=candidate break end
             end
             local effectSource=combatConfig.effectSources[moved]
-            if effectSource==nil and movedSource~=nil
+            if effectSource==nil and movedSource~=nil and not movedSource.autoConversion
+                and not movedSource.autoPsychic and (movedSource.psychicInfluence or 0)==0
+                and (movedSource.move or 0)>0
                 and movedSource.ranged+movedSource.siege+movedSource.block+movedSource.attack==0
                 and not combatGUIDHasCumbersome(targetGUID) then
                 combatAssignmentState.selected=nil
