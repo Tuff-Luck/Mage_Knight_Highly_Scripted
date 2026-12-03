@@ -514,6 +514,33 @@ function resourceTrackerExperimentSyncLive()
     return liveModes()
 end
 
+-- Read-only console diagnostic, usable without starting the disposable probe.
+function resourceTrackerExperimentStatus()
+    local status={live=liveMode,manual=originalXml~=nil,loading=UI.loading==true,
+        started=gStates~=nil and gStates.firstStarted==true,
+        playerCount=gStates and gStates.playerCount or 0,
+        turn=gStates and gStates.turnNumber or 0,
+        seats={}}
+    local eligible=liveEligible()
+    for index,entry in ipairs(turnOrder or {}) do
+        local seat=entry.seatPos
+        local color=positionToColor(index)
+        local context=contexts and contexts[seat]
+        local registered=eligible[seat]
+        local function attr(id,field)
+            local ok,value=pcall(UI.getAttribute,panels.id(seat,id,true),field)
+            return ok and tostring(value) or "unavailable"
+        end
+        status.seats[#status.seats+1]={seat=seat,hero=entry.mage,color=color,
+            seated=Player[color]~=nil and Player[color].seated==true,
+            eligible=registered~=nil,view=context and context.view or "none",
+            switch=attr("ViewSwitch","active"),panel=attr("ResourceTracker","active"),
+            visibility=attr("ResourceTracker","visibility")}
+    end
+    status.xml=not status.loading and staticXmlAvailable() or false
+    return status
+end
+
 function resourceTrackerExperimentViewerMode(color)
     if not liveMode then return nil end
     return liveModes()[color]

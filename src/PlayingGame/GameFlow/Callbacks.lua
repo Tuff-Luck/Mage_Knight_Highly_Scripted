@@ -1,5 +1,9 @@
 -- Public error-wrapped gameplay and TTS callback boundaries.
 
+-- Experimental branch: load the planning UI with its callback owner. The
+-- editor may round-trip an older Global entry point without the probe require.
+require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Probe")
+
 local validatePublicUICallbacks
 
 --Object-UI Skill claims are not TTS event callbacks, so give them the same automatic error-report boundary.
