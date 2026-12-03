@@ -1,6 +1,7 @@
 -- Attack-phase modifiers, surviving group resources and final defeat calculation.
 -- The coordinator owns committed Damage, physical objects, scenario updates and rewards.
 local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
+local vampiricArmour=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.VampiricArmour")
 return function(combatGroupEntry,combatEnemyHasTrait,combatEnemyFortificationCount,
     combatVampiricArmourGain,combatEffectPostDamageSpecs,combatFrozenCopy,
     attackPhaseSources,combatAttackTotal,combatBossPhasePlan,resourceOps)
@@ -28,15 +29,7 @@ return function(combatGroupEntry,combatEnemyHasTrait,combatEnemyFortificationCou
         -- Unit its own non-Psychic attacks wound. Poison's extra discard/Unit
         -- Wounds do not double this bonus. Rebuild Attack-phase Armor only:
         -- Ranged/Siege kills and Block were settled before damage.
-        local vampiricByOwner={}
-        for _,item in ipairs(damageItems) do
-            if item.type~="M" then
-                local bonus=combatVampiricArmourGain(damageResults[item.key])
-                if bonus>0 then
-                    vampiricByOwner[item.owner]=(vampiricByOwner[item.owner] or 0)+bonus
-                end
-            end
-        end
+        local vampiricByOwner=vampiricArmour.byOwner(damageItems,damageResults,combatVampiricArmourGain)
         for _,group in ipairs(groups) do
             local changed=false
             local members,blockedAll={},{}

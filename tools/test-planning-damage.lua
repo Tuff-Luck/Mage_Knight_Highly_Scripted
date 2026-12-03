@@ -30,3 +30,49 @@ r=run(draft)
 assert(draft.targets["b:1"]==nil)
 assert(M.calculate(nil,draft,units,2,{})==nil and next(draft.targets)==nil)
 print("Independent damage planning passed")
+
+-- End-to-end planning Damage -> late Vampiric Armour, without dealing wounds.
+local combat=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
+local vampire={name="Vampire",pugType="green",attack={P={5}},armour=3,vampiric=true,poison=true}
+local entries={{guid="a",data=vampire,settled=true}}
+local records={observed={{guid="aa11",resources={attack=5}}},unsupported=0}
+local live={position=function() return {0,1,0} end}
+local function fight(targets,resources,foes,combatDraft,eligible)
+    local p=combat.calculate(foes or entries,resources or records,combatDraft or {assignments={}},live)
+    local d=M.calculate(p,{targets=targets or {}},eligible or units,2,{})
+    combat.applyVampiric(p,d)
+    return p,d
+end
+local v,d=fight()
+assert(v.rangeArmour==3 and v.attackArmour==6 and v.vampiricBonus==3 and not v.attackSufficient)
+assert(d.heroWounds==3 and d.discard==3)
+combat.applyVampiric(v,d)
+assert(v.armour==6,"Repeated application must not accumulate growth")
+v,d=fight({["a:1"]={"u"}})
+assert(v.armour==5 and v.attackSufficient and d.heroWounds==1 and d.unitWounds==2)
+v,d=fight({["a:1"]={"g"}})
+assert(v.armour==4 and d.heroWounds==0 and d.unitWounds==2)
+local blocked={observed={{guid="aa11",resources={block=5,attack=3}}},unsupported=0}
+v=fight({},blocked)
+assert(v.blocked and v.armour==3 and v.vampiricBonus==0)
+v=fight({}, {observed={{guid="aa11",resources={ranged=3}}},unsupported=0})
+assert(v.rangeDefeat and v.armour==3 and v.vampiricBonus==0)
+local immune={u={guid="u",name="Immune",armour=5,level=1,resist={},arcaneImmunity=true}}
+v=fight({["a:1"]={"u"}},nil,nil,nil,immune)
+assert(v.armour==3)
+local vulnerable={u={guid="u",name="Vulnerable",armour=5,level=1,resist={P=true},arcaneVulnerability=true}}
+v=fight({["a:1"]={"u"}},nil,nil,nil,vulnerable)
+assert(v.armour==4)
+local psychic={{guid="a",data={name="Psychic",pugType="green",attack={M={4}},armour=3,vampiric=true},settled=true}}
+v=fight({},nil,psychic)
+assert(v.armour==3 and v.vampiricBonus==0)
+local groupEntries={entries[1],{guid="b",data={name="Other",pugType="green",attack={P={2}},armour=3},settled=true}}
+local groupResources={observed={{guid="aa11",resources={attack=8}}},unsupported=0}
+local groupDraft={assignments={["aa11#attack"]="group:a,b#attack"},group={a=true,b=true}}
+v,d=fight({},groupResources,groupEntries,groupDraft)
+assert(v.group.rangeArmour==6 and v.group.armour==9 and not v.group.attackDefeat)
+assert(not v.enemies[1].attackSufficient and not v.enemies[2].attackSufficient)
+v,d=fight({["a:1"]={"g"}},groupResources,groupEntries,groupDraft)
+assert(v.group.armour==7 and v.group.attackDefeat)
+assert(vampire.armour==3,"Catalogue must stay immutable")
+print("Vampiric late Armour, Wound allocation, Psychic exclusion and group recalculation passed")

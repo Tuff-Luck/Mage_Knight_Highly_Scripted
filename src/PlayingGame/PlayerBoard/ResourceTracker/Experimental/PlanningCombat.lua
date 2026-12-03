@@ -6,6 +6,7 @@ local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeR
 local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
 local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
+local vampiricArmour=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.VampiricArmour")
 local influence=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningInfluence")
 local M={}
 local config={
@@ -29,7 +30,7 @@ local solver=blocks.solver(config)
 local ordinary={green=true,grey=true,gray=true,brown=true,tan=true,yellow=true,violet=true,purple=true,white=true,red=true}
 local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true,wallFortified=true,
     unfortified=true,pResist=true,fResist=true,iResist=true,mResist=true,swiftness=true,brutal=true,
-    poison=true,paralyse=true,assassination=true,cumbersome=true,elusive=true,defend=true}
+    poison=true,paralyse=true,assassination=true,cumbersome=true,elusive=true,defend=true,vampiric=true}
 function M.isEnemy(obj,catalog)
     local data=obj and catalog[obj.guid]
     return data~=nil and data.name~="Ruin"
@@ -50,7 +51,7 @@ local function supported(entry)
     local data,perks=entry.data,entry.perks
     if entry.hidden or not entry.settled then return false,"Enemy hidden or moving" end
     if not ordinary[data.pugType] or type(data.attack)~="table" or type(data.armour)~="number"
-        or data.monsters or data.vampiric or data.arcaneImmunity then return false,"Special enemy rules deferred" end
+        or data.monsters or data.arcaneImmunity then return false,"Special enemy rules deferred" end
     for key,value in pairs(perks or {}) do
         if not perkKeys[key] and value~=false then return false,"Special enemy modifiers deferred" end
     end
@@ -151,6 +152,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     return {guid=e.guid,name=data.name,armour=armour,rangeArmour=rangeArmour,attackArmour=attackArmour,
         range=range,attack=attack,damage=damage,damageItems=damageItems,
         defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,moveSpent=moveSpent,influenceSpent=influenceSpent,
+        vampiric=defence.hasTrait(data,perks,"vampiric"),preVampiricAttackArmour=attackArmour,
         blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
         printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
@@ -272,7 +274,7 @@ function M.calculate(entries,result,draft,live)
             end
             return groups
         end
-        group={members=memberSet,count=#members,armour=attackArmour,
+        group={members=memberSet,count=#members,armour=attackArmour,preVampiricArmour=attackArmour,
             rangeArmour=rangeEntry.fullLevelArmour,rangeAssigned=false,attackAssigned=false}
         for _,record in ipairs(groupRecords) do
             if record.phase=="range" then group.rangeAssigned=true
@@ -362,6 +364,49 @@ function M.calculate(entries,result,draft,live)
     return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,group=group,
         targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,focus=focus,
         groupLabel=(selected and "- Group" or "+ Group").." ("..#members..")"}
+end
+-- Complete the late Armour pass only after the actual draft damage resolver
+-- has allocated wounds. Never change early Armour, R/S kills or Block results.
+-- Idempotent: a subsequent damage allocation replaces rather than adds growth.
+function M.applyVampiric(preview,damage)
+    if not preview or preview.deferred or not damage then return end
+    local enemies=preview.enemies or {preview}
+    local gains=vampiricArmour.byOwner(damage.items,damage.results)
+    local group=preview.group
+    local groupGain,any=0,false
+    for _,enemy in ipairs(enemies) do
+        if enemy.vampiric then
+            any=true
+            local bonus=not enemy.rangeDefeat and (gains[enemy.guid] or 0) or 0
+            enemy.vampiricBonus=bonus
+            enemy.attackArmour=enemy.preVampiricAttackArmour+bonus
+            if not enemy.rangeDefeat then enemy.armour=enemy.attackArmour end
+            if group and group.members[enemy.guid] then groupGain=groupGain+bonus end
+        end
+    end
+    if not any then return end
+    if group then
+        group.armour=group.preVampiricArmour+groupGain
+        group.attackDefeat=group.attackAssigned and not group.attackConflict
+            and not group.rangeDefeat and group.attack>=group.armour
+    end
+    for _,enemy in ipairs(enemies) do
+        enemy.groupAttack=group and group.members[enemy.guid] and group.attackDefeat or false
+        enemy.attackSufficient=enemy.groupAttack or enemy.attack>=enemy.armour
+    end
+    local row=enemies[preview.focus or 1]
+    local status=row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
+        or ("Damage "..row.damage..(row.groupAttack and " | Group Attack sufficient" or row.attackSufficient and " | Attack sufficient" or " | Attack short"))
+    local prefix=preview.multi and ((preview.focus or 1).."/"..#enemies.." ") or ""
+    preview.text=prefix..row.name.." | Armour "..row.armour.."\nR/S "..row.range.." | Attack "..row.attack.." | "..status
+    if preview.multi then
+        preview.text=preview.text.."\nTotal damage "..preview.damage.." | "..preview.unassigned.." unassigned"
+    end
+    if row.incomplete then preview.text=preview.text.." | Partial" end
+    if group then
+        preview.text=preview.text.."\nGroup R/S "..(group.rangeConflict and "conflict" or group.range.."/"..group.rangeArmour)
+            .." | A "..(group.attackConflict and "conflict" or group.attack.."/"..group.armour)
+    end
 end
 function M.click(preview,draft,action,button)
     if not preview or not preview.multi then return false end

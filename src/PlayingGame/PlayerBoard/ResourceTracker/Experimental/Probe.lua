@@ -220,6 +220,7 @@ local function readBasic(context)
             local heroArmour=damageRead.heroArmour(level,unitState and unitState.nativeCommandCount)
             local damage=damageRead.calculate(context.combatPreview,damageDraft,eligible,heroArmour,gameCards or {})
             if context.combatPreview then
+                combatRead.applyVampiric(context.combatPreview,damage)
                 context.combatPreview.damagePreview=damage
                 context.combatPreview.damageMode=damageDraft.mode==true
             end

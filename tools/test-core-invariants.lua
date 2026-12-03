@@ -1,5 +1,6 @@
 -- Permanent, focused regression checks for critical table-state invariants.
 -- Run from the repository root: lua5.2 tools/test-core-invariants.lua
+package.path="src/?.lua;"..package.path
 local function equal(actual,expected,message)
     if actual~=expected then error((message or "Mismatch")..": expected "..tostring(expected)..", got "..tostring(actual),2) end
 end

@@ -327,3 +327,7 @@ Each planning seat keeps an independent Interaction/Combat Influence preference.
 ### Combat Influence handover follow-up
 
 Restore only live eligible source role preferences and genuine first Unit activations. Match a planning Influence assignment to the production autoInfluencePool before numeric Psychic Block allocation; require an actual printed/perk Psychic attack and production target permission. Do not transfer other Influence conversions, draft payment amounts, or wound results. Existing production choices take precedence. Tests added; not yet executed.
+
+## Calculation parity: Vampiric Armour
+
+Extracted the existing production Vampiric gain and owner aggregation into Combat/VampiricArmour.lua. The off-turn calculator now runs an idempotent late Armour pass after the shared Damage resolver, before publishing its preview or generating a defense lock. Hero hand Wounds and eligible wounded Units increase only the attacking Vampiric enemy's Attack Armour; Poison discard Wounds, extra Unit Wounds and Psychic attacks do not increase it, and Unit Arcane traits use the same production gain policy. Joined Attack Armour and verdicts are recalculated; R/S and Block remain unchanged. No damage or reward delivery is enabled. Regression cases exercise actual draft damage allocation and late preview. Remaining limitations include incomplete effects and the existing unsupported summon/boss paths. Rebundle Lua. Full suite/live validation pending.

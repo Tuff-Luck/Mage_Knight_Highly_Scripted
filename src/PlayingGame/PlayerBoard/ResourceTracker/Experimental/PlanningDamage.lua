@@ -20,7 +20,8 @@ function M.units(state,catalog)
             for _,name in ipairs(data.resistance or {}) do resist[resistKeys[name] or name]=true end
             units[entry.guid]={guid=entry.guid,name=type(data.name)=="table" and tostring(data.name[1]) or tostring(data.name),
                 armour=tonumber(data.armour),level=math.max(1,tonumber(data.level) or 1),
-                resist=resist,wounded=false,arcaneImmunity=data.arcaneImmunity==true}
+                resist=resist,wounded=false,arcaneImmunity=data.arcaneImmunity==true,
+                arcaneVulnerability=data.arcaneVulnerability==true}
         end
     end
     return units
