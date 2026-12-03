@@ -323,3 +323,7 @@ Capture movement/combat preferences separately from amounts. Restore only eligib
 ## Calculation parity: Psychic Block and Combat Influence
 
 Each planning seat keeps an independent Interaction/Combat Influence preference. New sources default to Combat Influence only while a visible settled enemy has a printed or perk-overridden Psychic attack. The I/CI object role button changes the pool, and the Resource Tracker displays them separately. Combat Influence rows auto-target the nearest eligible Psychic enemy and convert to individual Psychic Block points in the production Block solver, never ordinary Block. Successful Block records the Influence spent; Range defeats spend none. The defense draft lock includes Combat Influence roles and targets. Ordinary printed/perk Psychic attacks only: Diplomacy, faction reward effects, summoned Psychic attacks and multi-enemy pool splitting are not yet modeled. Handover is a separate follow-up. Tests added; full suite/live validation pending.
+
+### Combat Influence handover follow-up
+
+Restore only live eligible source role preferences and genuine first Unit activations. Match a planning Influence assignment to the production autoInfluencePool before numeric Psychic Block allocation; require an actual printed/perk Psychic attack and production target permission. Do not transfer other Influence conversions, draft payment amounts, or wound results. Existing production choices take precedence. Tests added; not yet executed.

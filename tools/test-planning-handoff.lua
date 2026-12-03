@@ -113,3 +113,29 @@ state={targets={},explicit={}}
 M.targets(snapshot,{moveSource},{{guid="a",data={}}},state,{},function() return true end)
 assert(not state.targets.combat)
 print("Combat Move handoff roles and eligible targets passed")
+
+-- Production builds autoInfluencePool before allocating numeric Psychic Block.
+-- Handoff must therefore use that pool, not the initially zero psychicInfluence.
+context.influenceRoles={influence="combat",trade="interaction",gone="combat",unit="combat"}
+context.combatDraft={assignments={["influence#influence"]="a#influence"}}
+snapshot=M.capture(context,round)
+local iroles={trade="interaction"}
+M.influenceRoles(snapshot,iroles,{influence={},trade={},gone={}},
+    {influence="play",trade="play",gone="hand"},function() return true end)
+assert(iroles.influence=="combat" and iroles.trade=="interaction" and not iroles.gone)
+M.unitInfluenceRole(snapshot,iroles,{guid="unit"},"unit#use1",{seatPos=3})
+assert(iroles["unit#use1"]=="combat")
+M.unitInfluenceRole(snapshot,iroles,{guid="unit"},"unit#use2",{seatPos=1})
+assert(not iroles["unit#use2"])
+local influenceSource={guid="influence",key="influence",kind="card",autoInfluencePool=4,autoPsychic=true,psychicInfluence=0}
+state={targets={},explicit={}}
+M.targets(snapshot,{influenceSource},{{guid="a",data={attack={M={4}}}}},state,{},function() return true end)
+assert(state.targets.influence=="a" and state.explicit.influence)
+state={targets={},explicit={}}
+M.targets(snapshot,{influenceSource},{{guid="a",data={attack={P={4}}}}},state,{},function() return true end)
+assert(not state.targets.influence)
+influenceSource.autoPsychic=false
+state={targets={},explicit={}}
+M.targets(snapshot,{influenceSource},{{guid="a",data={attack={M={4}}}}},state,{},function() return true end)
+assert(not state.targets.influence,"Do not import an unrelated Influence conversion")
+print("Combat Influence handoff role and Psychic target validation passed")

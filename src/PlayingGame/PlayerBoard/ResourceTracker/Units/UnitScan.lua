@@ -145,6 +145,9 @@ function M.process(context)
                                 gStates.resourceCardMoveRoles=gStates.resourceCardMoveRoles or {}
                                 context.planningHandoffPolicy.unitMoveRole(context.planningHandoff,
                                     gStates.resourceCardMoveRoles,unit,recordKey,activation)
+                                gStates.resourceCardInfluenceRoles=gStates.resourceCardInfluenceRoles or {}
+                                context.planningHandoffPolicy.unitInfluenceRole(context.planningHandoff,
+                                    gStates.resourceCardInfluenceRoles,unit,recordKey,activation)
                             end
                             break
                         end

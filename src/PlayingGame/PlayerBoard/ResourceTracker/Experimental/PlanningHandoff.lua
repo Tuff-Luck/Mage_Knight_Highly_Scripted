@@ -2,15 +2,23 @@
 -- damage decisions, payment receipts, reward effects or Unit activations are
 -- promoted to authoritative state. The live scanner revalidates the intent.
 local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
+local influence=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningInfluence")
 local M={}
-local families={attack=true,block=true,ranged=true,siege=true,move=true}
+local families={attack=true,block=true,ranged=true,siege=true,move=true,influence=true}
+local function amount(source,family)
+    if family=="influence" then return source.autoPsychic and (tonumber(source.autoInfluencePool) or 0) or 0 end
+    return tonumber(source[family]) or 0
+end
 function M.capture(context,state)
     if not context or not context.live or not context.offturn or not context.ready then return nil end
     local result={seat=context.seat,hero=context.hero,round=state.currentRound,day=state.dayRound,
-        choices={},unitChoices={},moveRoles={},assignments={},manualMelee={},group={},candidates={}}
+        choices={},unitChoices={},moveRoles={},influenceRoles={},assignments={},manualMelee={},group={},candidates={}}
     if not (context.lastRead and context.lastRead.error) then
         for guid,role in pairs(context.moveRoles or {}) do
             if role=="combat" or role=="movement" then result.moveRoles[guid]=role end
+        end
+        for guid,role in pairs(context.influenceRoles or {}) do
+            if role=="combat" or role=="interaction" then result.influenceRoles[guid]=role end
         end
     end
     if not (context.lastRead and context.lastRead.error) and context.unitEpoch==tostring(state.currentRound)..":"..tostring(state.dayRound) then
@@ -86,6 +94,20 @@ function M.unitMoveRole(snapshot,roles,unit,recordKey,activation)
         roles[recordKey]=role
     end
 end
+function M.influenceRoles(snapshot,roles,objects,placements,eligible)
+    for guid,role in pairs(snapshot.influenceRoles or {}) do
+        local obj=objects[guid]
+        if obj and placements[guid]=="play" and eligible(obj) and roles[guid]==nil
+            and (role=="interaction" or role=="combat") then roles[guid]=role end
+    end
+end
+function M.unitInfluenceRole(snapshot,roles,unit,recordKey,activation)
+    local role=snapshot.influenceRoles and snapshot.influenceRoles[unit.guid]
+    if (role=="combat" or role=="interaction") and activation
+        and activation.seatPos==snapshot.seat and not activation.priorTurnSpent
+        and not activation.callOffer and not activation.frozenCounts and not activation.bannerFearSelected
+        and roles[recordKey]==nil then roles[recordKey]=role end
+end
 -- A planning preference is never an activation receipt. Try it against
 -- the production Unit choice policy on a disposable copy, and only apply
 -- a selection that the current real activation can legally produce.
@@ -146,7 +168,7 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
     local candidate,conflicts,sourceCount,reservations={},{},{},{}
     for _,source in ipairs(sources) do
         for family in pairs(families) do
-            if (tonumber(source[family]) or 0)>0 then
+            if amount(source,family)>0 then
                 local key=source.guid.."#"..family
                 sourceCount[key]=(sourceCount[key] or 0)+1
             end
@@ -156,7 +178,7 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
         for family in pairs(families) do
             local key=source.guid.."#"..family
             local raw=snapshot.assignments[key]
-            if type(raw)=="string" and sourceCount[key]==1 and (tonumber(source[family]) or 0)>0 then
+            if type(raw)=="string" and sourceCount[key]==1 and amount(source,family)>0 then
                 local target,phase=raw:match("^(.+)#([^#]+)$")
                 if target==groupKey then target=groupLeader end
                 if target and live[target] and (phase==family
@@ -164,6 +186,8 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
                     and (family~="move" or (snapshot.moveRoles and snapshot.moveRoles[source.guid]=="combat"
                         and ((live[target].data and live[target].data.cumbersome==true)
                             or (live[target].perks and live[target].perks.cumbersome==true))))
+                    and (family~="influence" or (snapshot.influenceRoles and snapshot.influenceRoles[source.guid]=="combat"
+                        and influence.psychic({data=live[target].data,perks=live[target].perks,settled=true})))
                     and accepts(source,target) then
                     if candidate[source.key] and candidate[source.key]~=target then conflicts[source.key]=true end
                     candidate[source.key]=target

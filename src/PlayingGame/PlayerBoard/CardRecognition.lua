@@ -6523,6 +6523,8 @@ local function renderSeat(seatPos)
         trackerPrivate.planningHandoffPolicy.choices(handoff,selectedResourceByGUID,objects,placements,eligiblePlanningSource)
         gStates.resourceCardMoveRoles=gStates.resourceCardMoveRoles or {}
         trackerPrivate.planningHandoffPolicy.moveRoles(handoff,gStates.resourceCardMoveRoles,objects,placements,eligiblePlanningSource)
+        gStates.resourceCardInfluenceRoles=gStates.resourceCardInfluenceRoles or {}
+        trackerPrivate.planningHandoffPolicy.influenceRoles(handoff,gStates.resourceCardInfluenceRoles,objects,placements,eligiblePlanningSource)
         handoff.choicesApplied=true
     end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.observation",scanStage) end
