@@ -7,7 +7,8 @@ local read=require(root.."Experimental.BasicRead")
 local f=assert(io.open("src/Data.lua","r"))
 local text=f:read("*a") f:close()
 local tail=text:sub(assert(text:find("skillResourceDefinitions={",1,true)))
-assert(load(tail:sub(1,assert(tail:find("\n}",1,true))+1)))()
+local finish=assert(tail:find("factionRewardResourceDefinitions={",1,true),"Skill definition table boundary")
+assert(load(tail:sub(1,finish-1)))()
 local function token(guid,flipped)
     return {guid=guid,type="Tile",is_face_down=flipped,getName=function() return guid end}
 end

@@ -1,4 +1,5 @@
 -- Sequential adventure-site encounter regression. Run from repo root with Lua 5.2.
+package.path="src/?.lua;"..package.path
 local function read(path)
     local f=assert(io.open(path,"r"))
     local s=f:read("*a")
@@ -358,14 +359,14 @@ local woundEnv={
 }
 woundEnv.combatConfig.woundLedger=function() return woundEnv.gStates.combatWoundApplication end
 woundEnv.combatConfig.woundPending=function() return {},0,0,false,{handDiscard=false,destroyCount=0,stagedDiscardCount=0,unitCommitPending=false} end
-isolate(recognition,"function resourceCardsApplyCombatWounds(player,onComplete)","function combatWoundsEndTurnReminder(color)",woundEnv)
+isolate(recognition,"function resourceCardsApplyCombatWounds(player,onComplete,transaction)","function combatWoundsEndTurnReminder(color)",woundEnv)
 local completions=0
 eq(woundEnv.resourceCardsApplyCombatWounds({color="Red"},function(ok) eq(ok,true);completions=completions+1 end),true,"Zero-wound trap commits")
 eq(completions,1,"Zero-wound trap completes once")
 woundEnv.zigguratPyramidTrapReady=function() return nil end
 eq(woundEnv.resourceCardsApplyCombatWounds({color="Red"}),false,"Ordinary zero-wound commit remains a no-op")
 assert(combat:find('drawID:sub(1,23)~="zigguratPyramidInteract"',1,true),"Interface-specific camera suppression")
-assert(recognition:find('gStates.combatWoundApplication=nil',1,true),"Encounter damage ledger reset")
+assert(recognition:find('storage.clearSeat(gStates,seat)',1,true),"Encounter damage ledger reset")
 -- Test the actual scan-to-commit handoff, not merely a hand-built GUID list.
 local start=assert(recognition:find("    do\n        local site=zigguratPyramidState",assert(recognition:find("local function renderSeat",1,true)),true))
 local finish=assert(recognition:find('    if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.payments"',start,true))

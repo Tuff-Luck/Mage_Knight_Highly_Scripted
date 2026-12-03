@@ -8,7 +8,8 @@ local links=require(root.."Experimental.PlanningLinks")
 local f=assert(io.open("src/Data.lua","r"))
 local source=f:read("*a") f:close()
 local tail=source:sub(assert(source:find("cardResourceDefinitions={",1,true)))
-assert(load(tail:sub(1,assert(tail:find("\n}",1,true))+1)))()
+local finish=assert(tail:find("gameCards={",1,true),"Card definition table boundary")
+assert(load(tail:sub(1,finish-1)))()
 gameCards={}
 for guid,key in pairs({conc="concentration",will="willFocus",swift="swiftness",rage="rage",imp="improvisation",cost="march"}) do
     gameCards[guid]={resourceKey=key,cardType="Starting",

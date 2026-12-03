@@ -1,5 +1,6 @@
 -- Regression coverage for multi-target permissions and Damage confirmation fingerprints.
 -- Run from repository root: lua5.2 tools/test-combat-target-and-commit.lua
+package.path="src/?.lua;"..package.path
 local testHelpers=dofile("tools/regression-helpers.lua")
 local read,eq=testHelpers.read,testHelpers.eq
 local function isolate(source,first,last,env)
@@ -198,11 +199,9 @@ eq(registry.new.kind,"other","Automatic arrow uses shared colour")
 local c={
     combatConfig={},combatAssignmentState={targets={},explicit={}},
     combatReductionAttackChoice={},
-    gStates={turnNumber=1,attackAssignments={}}
+    gStates={turnNumber=1,attackAssignments={}},turnOrder={{seatPos=1}}
 }
-isolate(recognition,"combatConfig.decisionFingerprint=function",
-    "-- A Damage commit is a deliberate phase boundary",c)
-isolate(recognition,"combatConfig.woundCommitSignature=function",
+isolate(recognition,'combatConfig.decisionFingerprint=require(',
     "combatConfig.woundConfirmClose=function",c)
 local f1=c.combatConfig.decisionFingerprint({b=2,a={x=1,y=2}})
 local f2=c.combatConfig.decisionFingerprint({a={y=2,x=1},b=2})

@@ -490,9 +490,9 @@ eq(saved.resources.attack,nil,"Attack resource must not survive")
 eq(saved.retiredTarget,"enemyA","chosen Ranged target must survive")
 eq(saved.retiredUnitPosition[3],-39,"automatic targeting preserves position")
 local targetPolicy=dofile("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/CombatTargetPolicy.lua")
-eq(targetPolicy.acceptsSource("unitR","enemyA"),true,
+eq(targetPolicy.acceptsSource("unitR","enemyA",combatAssignmentActiveSeat),true,
     "destroyed Unit retains its earlier Ranged/Siege target")
-eq(targetPolicy.acceptsSource("unitR","enemyB"),false,
+eq(targetPolicy.acceptsSource("unitR","enemyB",combatAssignmentActiveSeat),false,
     "destroyed Unit must not redirect its earlier Ranged/Siege attack")
 
 -- Draw Wounds must commit each Paralysis consequence once, including when

@@ -207,8 +207,7 @@ eq(committed.a.block,4,"Commit makes independent deep copy")
 -- state, never only the aggregate point totals. Complex states must opt out.
 local cacheStart=assert(code:find("combatConfig.simpleScanKey=function",1,true))
 local cacheEnd=assert(code:find("local function refreshCombatEnemyPanel(",cacheStart,true))
-local fingerprintStart=assert(code:find("combatConfig.decisionFingerprint=function",1,true))
-local fingerprintEnd=assert(code:find("-- A Damage commit is a deliberate phase boundary",fingerprintStart,true))
+
 local objects={
     cardA={getRotation=function() return {0,90,0} end,getPosition=function() return {0,1,0} end,
         isSmoothMoving=function() return false end},
@@ -226,7 +225,8 @@ local cacheEnv={combatConfig={artifactCombat={}},gStates={turnNumber=1,currentRo
     combatAssignmentJoined={},combatEnemyPage=1,combatExpandedResults={},
     combatReductionAttackChoice={},combatReductionActiveSource={}}
 setmetatable(cacheEnv,{__index=_G})
-assert(load(code:sub(fingerprintStart,fingerprintEnd-1)..code:sub(cacheStart,cacheEnd-1),
+cacheEnv.combatConfig.decisionFingerprint=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint
+assert(load(code:sub(cacheStart,cacheEnd-1),
     "Combat unchanged scan key","t",cacheEnv))()
 local plainEntries={{guid="enemyA",data={armour=4}},{guid="enemyB",data={armour=4}}}
 local plainSource=source("cardA",{kind="card",block=1})
