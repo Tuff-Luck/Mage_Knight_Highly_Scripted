@@ -88,7 +88,7 @@ end
 
 function M.plan(ctx)
     local sources,rows=ctx.sources,ctx.allocated
-    local byKey,ordered,move,influence,moveUsed={},{},{},{},{}
+    local byKey,ordered,move,influence,moveUsed,moveCapacity={},{},{},{},{},{}
     local summary={diplomacy=0,psychic=0,attack=0,ranged=0,moveSpent=0,influenceSpent=0}
     local locked=ctx.locked or function(_) return false end
     for _,source in ipairs(sources) do
@@ -99,6 +99,7 @@ function M.plan(ctx)
         if moveBudget~=nil then move[source.key]=positive(moveBudget)
         elseif not locked(source.key) then
             local raw=positive(source.autoMovePool or source.move)
+            moveCapacity[source.key]=raw
             local reserved=positive((ctx.moveReserved or {})[source.key])
             move[source.key]=math.max(0,raw-reserved)
         end
@@ -215,9 +216,17 @@ function M.plan(ctx)
     -- Respect phase order for Agility, and targeting order within each phase.
     -- Psychic Block and Diplomacy draw from the same Influence budget.
     for _,request in ipairs(requests.range) do allocate(request,"range") end
-    if ctx.beforeBlock~=nil then ctx.beforeBlock() end
+    if ctx.beforeBlock~=nil then ctx.beforeBlock(moveUsed) end
     for _,request in ipairs(requests.block) do allocate(request,"block") end
-    if ctx.beforeAttack~=nil then ctx.beforeAttack() end
+    local finalReservations=ctx.beforeAttack~=nil and ctx.beforeAttack() or nil
+    -- Ranged conversion has already paid its cost. The actual Block result
+    -- may reserve a different amount (e.g. a Cumbersome enemy died in Ranged).
+    -- Re-open only the unspent physical capacity, never the committed pool.
+    if not ctx.committed and finalReservations~=nil then
+        for key,raw in pairs(moveCapacity) do
+            move[key]=math.max(0,raw-(moveUsed[key] or 0)-positive(finalReservations[key]))
+        end
+    end
     for _,request in ipairs(requests.attack) do allocate(request,"attack") end
     for _,source in ipairs(sources) do
         if source.autoConversion then
