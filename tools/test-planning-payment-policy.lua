@@ -33,8 +33,15 @@ r=run({a,b,gold},two,true)
 assert(r.totals.attack==2 and r.totals.block==5 and r.manaAssigned.gold=="det")
 r=run({a,b,gold},two,false)
 assert(r.totals.attack==4 and next(r.manaAssigned)==nil)
-r=run({a,red,obj("skill","Skill",0,1)},one,true)
+r=run({a,red,obj("skill","Skill",0,1.1)},one,true)
 assert(r.manaDeferred and r.totals.block==2 and next(r.manaAssigned)==nil)
+r=run({a,red,obj("skill","Skill",5,1)},one,true)
+assert(not r.manaDeferred and r.totals.attack==4 and r.manaAssigned.red=="rage",
+    "A distant unsupported Skill must not block Rage's payment")
+local unsupported=obj("unsupported","Card",5,1)
+r=run({a,red,unsupported},one,true)
+assert(r.totals.attack==4 and r.manaAssigned.red=="rage",
+    "An unrelated unsupported card must not block ordinary payments")
 a.posture="sideways"
 one.rage.sideways="attack"
 r=run({a},one,true)

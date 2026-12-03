@@ -257,13 +257,15 @@ local function readBasic(context)
             recognized=result.recognized,skipped=result.unsupported,partial=result.partial,totals=result.totals,
             cards=table.concat(details,"; "),unsettled=result.unsettled,
             manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred,unitManaOwners=unitOwners,combat=context.combatPreview}
-        local cards={}
-        for _,obj in ipairs(objects) do
-            if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
+        if not context.live then
+            local cards={}
+            for _,obj in ipairs(objects) do
+                if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
+            end
+            print("Multiplayer read: seat "..context.seat.." / "..tostring(context.hero or "UNUSED")
+                .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
+                .."read="..result.recognized.." skipped="..result.unsupported)
         end
-        print("Multiplayer read: seat "..context.seat.." / "..tostring(context.hero or "UNUSED")
-            .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
-            .."read="..result.recognized.." skipped="..result.unsupported)
     end
     publishVisuals(context)
     panels.render(UI,context)
@@ -285,7 +287,9 @@ local function refreshBasic(context)
     publishVisuals(context)
     panels.render(UI,context)
     if context.live then clearPlanningObjects(context) end
-    print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
+    if not context.live then
+        print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
+    end
     return false
 end
 
@@ -585,7 +589,8 @@ function resourceTrackerExperimentStatus()
             seated=Player[color]~=nil and Player[color].seated==true,
             eligible=registered~=nil,view=context and context.view or "none",
             switch=attr("ViewSwitch","active"),panel=attr("ResourceTracker","active"),
-            visibility=attr("ResourceTracker","visibility")}
+            visibility=attr("ResourceTracker","visibility"),
+            lastRead=context and context.lastRead or nil}
     end
     status.xml=not status.loading and staticXmlAvailable() or false
     return status

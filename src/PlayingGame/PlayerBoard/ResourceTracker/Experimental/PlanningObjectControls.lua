@@ -145,18 +145,18 @@ local function addButton(nodes,context,obj,spec,x,y,rotation,depth,scale,deps,bl
     local icon=spec.icon and deps.icon(spec.icon)
     if icon and blocked[icon.name] then icon=nil end
     local a={id=M.id(context.seat,obj.guid,spec.action),
-        onClick="global/resourceTrackerExperimentObjectClicked",visibility=context.color,
+        onClick="global/resourceTrackerExperimentObjectClicked",
         position=x.." "..y.." "..depth,rotation=rotation,width="90",height="90",scale=scale,
         colors=spec.active and "#387D30|#4CA940|#387D30|#387D30" or "#454D5D|#69798E|#444C63|#454D5D",
         fontSize="55",textColor="#FFFFFF",textAlignment="MiddleCenter",tooltip=spec.tip or ""}
     local node={tag="Button",attributes=a,value=icon and "" or (spec.fallback or "?")}
     if icon then
         node.children={{tag="Image",attributes={image=icon.name,width=82,height=82,
-            preserveAspect="true",raycastTarget="false",color="#FFFFFF",visibility=context.color}}}
+            preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}}
         if spec.mark then
             node.children[#node.children+1]={tag="Text",attributes={text=spec.mark,width=82,height=82,
                 alignment="MiddleCenter",fontSize=62,fontStyle="Bold",color=spec.mark=="I" and "#68BEFF" or "#FF564A",
-                outline="#1C1514",outlineSize="2 -2",raycastTarget="false",visibility=context.color}}
+                outline="#1C1514",outlineSize="2 -2",raycastTarget="false"}}
         end
     end
     nodes[#nodes+1]=node
