@@ -269,7 +269,8 @@ local function renderLive(ui,context)
     local warning=read and (read.error and "Planning: read failed" or
         ((read.skipped or 0)>0 or read.manaDeferred or read.unitManaDeferred or read.unsettled or read.partial)
         and "Planning: incomplete resources")
-    local scopeText=context.coopScope and "Co-op assault: planning" or context.coopIndex and "Co-op: checking defenders" or "Planning only"
+    local scopeText=context.phaseLock and context.phaseLock.coopScope and "Co-op: defence draft locked"
+        or context.coopScope and "Co-op assault: planning" or context.coopIndex and "Co-op: checking defenders" or "Planning only"
     set("Canary","text",warning or scopeText)
     set("Canary","color",warning and "#E2B46B" or "#D8CBB5")
     height=height+23
@@ -325,7 +326,8 @@ local function renderLive(ui,context)
         end
         if preview.incomplete or (enemies[start+1] and enemies[start+1].incomplete) then summary=summary.." | Partial resources" end
     end
-    if locked then summary=(invalid and "LOCKED / DEFENSE CHANGED - " or "LOCKED / Attack only - ")..(summary or "") end
+    if locked then summary=(invalid and "LOCKED / DEFENCE CHANGED - " or preview.coopLocked
+        and "CO-OP DEFENCE LOCKED / Attack only - " or "LOCKED / Attack only - ")..(summary or "") end
     local summaryHeight=mode and 105 or 38
     set("ProbeCombatText","text",summary or "")
     set("ProbeCombatText","preferredHeight",summaryHeight)
@@ -338,7 +340,9 @@ local function renderLive(ui,context)
     set("ProbeEnemy","text",mode and "Next attack" or multi and preview.enemyLabel or "")
     active("ProbeGroup",locked or mode or multi)
     set("ProbeGroup","interactable",locked or (mode and preview.canLock) or (multi and not mode))
-    set("ProbeGroup","text",locked and "Reset (R)" or mode and "Lock draft" or multi and preview.groupLabel or "")
+    set("ProbeGroup","text",locked and "Reset (R)" or mode and (context.coopScope and "Lock defence" or "Lock draft") or multi and preview.groupLabel or "")
+    set("ProbeGroup","tooltip",locked and "Right click: reset lock (no wounds applied)" or mode and
+        (preview.lockReason or "Freeze defence draft; no wounds applied") or "")
     active("ProbeDamage",damage~=nil)
     set("ProbeDamage","text",mode and "Combat" or "Damage")
     set("CombatEnemyPanel","height",32+shown*32+summaryHeight+(controls and 27 or 0)+(targetActive and 27 or 0))

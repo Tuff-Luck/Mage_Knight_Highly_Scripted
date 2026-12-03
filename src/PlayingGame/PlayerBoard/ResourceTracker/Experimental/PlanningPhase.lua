@@ -26,26 +26,35 @@ local function earlyFields(resources)
     end
     return out
 end
-function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epoch)
+function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epoch,scope,entries)
     if not preview or preview.deferred or not preview.damagePreview then return nil,"No supported fight" end
     if (result.unsupported or 0)>0 or result.partial~=nil or result.manaDeferred or result.unsettled
         or result.unitManaDeferred or preview.damagePreview.partial then return nil,"Partial or moving inputs" end
     if preview.group and (preview.group.rangeConflict or preview.group.attackConflict) then return nil,"Group conflict" end
-    -- Effect intent is not yet transferred or frozen by the production
-    -- commitment path. A preview with it is not a committable defence draft.
+    local effects,earlyOwners={},{}
     for _,row in ipairs(preview.rows or {}) do
-        if row.effect or row.family=="effect" then return nil,"Enemy effect draft only" end
+        if row.effect then
+            if not scope then return nil,"Enemy effect draft only" end
+            if not row.automatic and not row.target then return nil,"Unassigned enemy effect" end
+            effects[row.key]={source=row.guid,spec=M.copy(row.effect),
+                target=row.target and row.target.enemy,automatic=row.automatic==true,
+                slot=row.attackSlot,signature=row.slotSignature}
+            earlyOwners[row.guid]=true
+        end
     end
     local early,targets,enemies={},{},{}
     for _,record in ipairs(result.observed or {}) do
         local fields=earlyFields(record.resources)
         if record.moveRole=="combat" and record.resources then fields.move=record.resources.move end
         if record.influenceRole=="combat" and record.resources then fields.influence=record.resources.influence end
-        if next(fields)~=nil then early[record.guid]=fields end
+        if next(fields)~=nil then early[record.guid]=fields earlyOwners[record.guid]=true end
     end
     for _,row in ipairs(preview.rows or {}) do
         if row.target and (row.target.phase=="range" or row.target.phase=="block" or row.target.phase=="move" or row.target.phase=="influence") then
             targets[row.key]=row.target.key
+        elseif scope and (row.family=="block" or row.family=="move" or row.family=="influence"
+            or row.family=="ranged" or row.family=="siege") and not row.target then
+            return nil,"Unassigned early resource"
         end
     end
     for i,enemy in ipairs(preview.enemies or {preview}) do
@@ -57,14 +66,58 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
     end
     local group={}
     for guid,chosen in pairs(combatDraft.group or {}) do if chosen then group[guid]=true end end
-    return {epoch=epoch,early=early,earlyTargets=targets,enemies=enemies,group=group,
+    local candidate={epoch=epoch,early=early,earlyTargets=targets,enemies=enemies,group=group,
         units=M.copy(units),heroArmour=heroArmour,damageTargets=M.copy(damageDraft.targets or {}),
         outcome=damage.defenseOutcome(preview.damagePreview.items),
         damage=M.copy(preview.damagePreview)}
+    if scope then
+        local observedEnemies,resources,payments,choices,earlyResults={},{},{},{},{}
+        local actual={}
+        for _,entry in ipairs(entries or {}) do
+            actual[entry.guid]=true
+            observedEnemies[entry.guid]={data=M.copy(entry.data),perks=M.copy(entry.perks)}
+        end
+        local expected={}
+        for _,guid in ipairs(scope.enemies or {}) do expected[guid]=true end
+        if not next(expected) or not equal(actual,expected) then return nil,"Unverified defender set" end
+        local calculated={}
+        for _,enemy in ipairs(preview.enemies or {preview}) do
+            calculated[enemy.guid]=true
+            earlyResults[enemy.guid]={printedAttacks=enemy.printedAttacks,blockAmounts=enemy.blockAmounts,
+                rangeArmour=enemy.rangeArmour,rangeFortification=enemy.rangeFortification,
+                moveSpent=enemy.moveSpent,influenceSpent=enemy.influenceSpent}
+        end
+        if not equal(actual,calculated) then return nil,"Unverified calculation scope" end
+        for _,record in ipairs(result.observed or {}) do
+            if earlyOwners[record.guid] then
+                resources[record.guid]={rule=record.rule,posture=record.posture,powered=record.powered,
+                    linkedBy=record.linkedBy,linkedTarget=record.linkedTarget,consumedBy=record.consumedBy,
+                    dodgeCount=record.dodgeCount}
+            end
+        end
+        for guid,owner in pairs(result.manaAssigned or {}) do
+            if earlyOwners[owner] then payments[guid]=owner end
+        end
+        for guid,owner in pairs(result.unitManaOwners or {}) do
+            if earlyOwners[owner] then payments[guid]=owner end
+        end
+        for _,row in ipairs(result.choiceRows or {}) do
+            if earlyOwners[row.guid] then choices[row.guid]={selected=row.selected,powered=row.powered,sideways=row.sideways} end
+        end
+        candidate.coopScope=M.copy(scope)
+        candidate.coopDefence={effects=effects,observedEnemies=observedEnemies,resources=resources,
+            payments=payments,choices=choices,earlyResults=earlyResults,
+            rangeGroup=preview.group and {range=preview.group.range,armour=preview.group.rangeArmour,
+                defeat=preview.group.rangeDefeat==true} or nil,
+            damageResults=M.copy(preview.damagePreview.results),
+            heroWounds=preview.damagePreview.heroWounds,unitWounds=preview.damagePreview.unitWounds,
+            discard=preview.damagePreview.discard,paralyse=preview.damagePreview.paralyse}
+    end
+    return candidate
 end
 function M.check(lock,candidate)
     if not lock or not candidate then return false end
-    for _,key in ipairs({"epoch","early","earlyTargets","enemies","group","units","heroArmour","damageTargets"}) do
+    for _,key in ipairs({"epoch","early","earlyTargets","enemies","group","units","heroArmour","damageTargets","coopScope","coopDefence"}) do
         if not equal(lock[key],candidate[key]) then return false end
     end
     return damage.defenseOutcomeMatches(lock.outcome,candidate.damage.items)
@@ -78,7 +131,9 @@ end
 function M.attackRows(preview)
     local rows={}
     for _,row in ipairs(preview and preview.rows or {}) do
-        if row.family~="block" and row.family~="move" and row.family~="influence" and row.family~="effect" and (not row.target or row.target.phase~="range") then
+        if not row.effect and not row.automatic and not row.family:match("^effect")
+            and row.family~="block" and row.family~="move" and row.family~="influence"
+            and (not row.target or row.target.phase~="range") then
             local copy=M.copy(row)
             copy.options={}
             for _,option in ipairs(row.options) do

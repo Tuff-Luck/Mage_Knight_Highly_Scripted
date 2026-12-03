@@ -243,12 +243,23 @@ local function readBasic(context)
                 context.combatPreview.damageMode=damageDraft.mode==true
             end
             result.unitManaDeferred=unitManaDeferred
-            local candidate,reason=phase.candidate(context.combatPreview,result,combatDraft,damageDraft,eligible,heroArmour,epoch)
+            result.unitManaOwners=unitOwners
+            local candidate,reason
+            -- A pending co-op participant with an unverified defender set
+            -- must not be offered even a reversible cooperative lock.
+            if (context.coopIndex or (context.phaseLock and context.phaseLock.coopScope))
+                and not context.coopScope then
+                reason=context.coopScopeReason or "Co-op permission changed"
+            else
+                candidate,reason=phase.candidate(context.combatPreview,result,combatDraft,damageDraft,
+                    eligible,heroArmour,epoch,context.coopScope,enemies)
+            end
             context.phaseCandidate=candidate
             if context.phaseLock then
                 if phase.check(context.phaseLock,candidate) then
                     context.combatDraft=combatDraft
                     context.combatPreview.locked=true
+                    context.combatPreview.coopLocked=context.phaseLock.coopScope~=nil
                     context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)
                     context.combatPreview.damageMode=context.damageDraft.mode==true
                     context.combatPreview.attackRows=phase.attackRows(context.combatPreview)
@@ -257,7 +268,8 @@ local function readBasic(context)
                     -- Keep the frozen damage even when a physical change makes
                     -- the new calculation invalid. No new verdict or arrows.
                     context.combatPreview={locked=true,lockInvalid=true,
-                        text="Draft locked: defense changed\nRestore early resources or reset draft",
+                        coopLocked=context.phaseLock.coopScope~=nil,
+                        text="Draft locked: defence or authorization changed\nRestore early resources or reset draft",
                         damagePreview=phase.copy(context.phaseLock.damage),damageMode=context.damageDraft.mode==true}
                 end
             elseif context.combatPreview then
@@ -645,6 +657,8 @@ function resourceTrackerExperimentStatus()
             coopIndex=context and coopIndex(context) or nil,
             coopScope=context and context.coopIndex==coopIndex(context) and context.coopScope or nil,
             coopScopeReason=context and context.coopScopeReason or nil,
+            coopDefenceLocked=context and context.phaseLock~=nil and context.phaseLock.coopScope~=nil
+                and phase.check(context.phaseLock,context.phaseCandidate) and coopIndex(context)==context.phaseLock.coopScope.index or false,
             lastRead=context and context.lastRead or nil}
     end
     status.xml=not status.loading and staticXmlAvailable() or false
@@ -785,7 +799,10 @@ function resourceTrackerExperimentClick(player,button,id)
                 if not displayed then return end
                 -- Refresh the current physical snapshot before locking.
                 if not refreshBasic(context) or not phase.check(displayed,context.phaseCandidate) then return end
+                if displayed.coopScope and coopIndex(context)~=displayed.coopScope.index then return end
                 context.phaseLock=phase.begin(context.phaseCandidate)
+                context.pendingTarget=nil
+                context.openChoice=nil
                 context.damageDraft.mode=false
             end
         elseif context.phaseLock and action=="damageMode" then

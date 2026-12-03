@@ -34,3 +34,47 @@ local rows=phase.attackRows({rows={
 }})
 assert(#rows==1 and #rows[1].options==2 and rows[1].options[2].phase=="attack")
 print("Independent phase lock passed")
+
+-- Verified city participants may freeze supported direct effects, but
+-- ordinary off-turn planning remains a reversible numeric-only draft.
+local scope={index=2,seat=1,hero="Krang",city="city",round=1,day=true,initiator=1,enemies={"enemy"}}
+local entries={{guid="enemy",data={armour=3,attack={P={4}}},settled=true}}
+preview.damagePreview.heroWounds=0
+preview.damagePreview.results={}
+preview.rows={{guid="slow",key="slow#effect1",family="effect1",effect={attackReduce=2},
+    target={enemy="enemy",key="enemy#effect1",phase="effect1"},attackSlot=1,slotSignature="slow"}}
+result.observed[3]={guid="slow",resources={},powered=true,posture="upright"}
+result.manaAssigned={mana="slow"}
+assert(not candidate())
+local function coop()
+    return phase.candidate(preview,result,draft,dmg,{},2,"turn1",scope,entries)
+end
+local verified=assert(coop())
+local frozen=phase.begin(verified)
+assert(frozen.coopScope.seat==1 and frozen.coopDefence.effects["slow#effect1"].slot==1)
+assert(phase.check(frozen,coop()))
+result.observed[2].resources.attack=9
+assert(phase.check(frozen,coop()),"Late Attack remains editable")
+preview.rows[1].attackSlot=2
+assert(not phase.check(frozen,coop()))
+preview.rows[1].attackSlot=1
+preview.rows[1].effect.attackReduce=3
+assert(not phase.check(frozen,coop()))
+preview.rows[1].effect.attackReduce=2
+result.manaAssigned={otherMana="slow"}
+assert(not phase.check(frozen,coop()))
+result.manaAssigned={mana="slow"}
+preview.damagePreview.heroWounds=1
+assert(not phase.check(frozen,coop()),"Co-op wound outcome must remain identical")
+preview.damagePreview.heroWounds=0
+entries[1].data.attack.P[1]=5
+assert(not phase.check(frozen,coop()))
+entries[1].data.attack.P[1]=4
+scope.city="other"
+assert(not phase.check(frozen,coop()))
+scope.city="city"
+assert(phase.check(frozen,coop()))
+assert(not phase.check(frozen,candidate()))
+assert(#phase.attackRows(preview)==0,"Split effect targeting cannot survive defence lock")
+assert(frozen.coopDefence.effects["slow#effect1"].spec.attackReduce==2)
+print("Verified cooperative defence lock and effect isolation passed")
