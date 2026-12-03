@@ -3555,8 +3555,25 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
         if plan~=nil then dead=plan.full end
         return dead,fort,plan
     end
-    local function prepareBlock()
+    local function prepareBlock(moveUsed)
         if lock~=nil then return end -- committed Block is never reprobed
+        -- Ranged Agility has already spent these physical Move points. They
+        -- cannot also reduce a Cumbersome attack in the upcoming Block phase.
+        -- Explicit secondary portions were reserved before Ranged, so the
+        -- conversion can only consume the remaining primary portion.
+        for _,source in ipairs(previewSources) do
+            local spent=moveUsed[source.key] or 0
+            if spent>0 then
+                source.move=math.max(0,(source.move or 0)-spent)
+                source.resources.move=source.move
+                for _,detail in ipairs(source.details) do
+                    if detail.key=="move" then
+                        detail.amount=source.move
+                        detail.text="Move "..source.move
+                    end
+                end
+            end
+        end
         -- Apply the same Ranged-earned effects and surviving-enemy counts as
         -- the real phase, once after all Ranged permissions have been allocated.
         combatConfig.applyExplosiveBoltRange(previewEntries,groups,allocated,previewSources,true)
@@ -3608,6 +3625,28 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
         -- Damage does not depend on melee spending. Resolve it once, not on
         -- every binary-search probe, and reuse the same late phase preparation.
         if not hasAttackRequest then return end
+        local finalReservations=nil
+        if lock==nil then
+            finalReservations={}
+            for index,row in pairs(allocated) do
+                local group=groupOf[index]
+                local alive=not rangeDead[index] and not group.destroyed and not previewEntries[index].destroyed
+                local block=earlyRows[index]
+                local spent=block~=nil and block.sharedSpent~=nil and block.sharedSpent.move or {}
+                for _,source in ipairs(row.sources) do
+                    if source.moveCounts and source.move>0 then
+                        local amount=alive and (spent[source.key] or 0) or 0
+                        -- Explicit secondary arrows are distributed before
+                        -- phase evaluation by the real calculator. Preserve
+                        -- their portions even when the secondary enemy dies.
+                        if combatAssignmentState.targets[source.key]~=previewEntries[index].guid then
+                            amount=source.move
+                        end
+                        finalReservations[source.key]=(finalReservations[source.key] or 0)+amount
+                    end
+                end
+            end
+        end
         if observation.units==nil then
             observation.units,observation.commands=combatDamageUnits(seat)
         end
@@ -3624,6 +3663,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
             previewEntries,groups,earlyRows,previewSources,seatScan,lock,phase,damageItems,damageResults,
             observation.otherWounds or 0)
         paralysisAttackCards,woundedBeforeAttack=paralyzed,wounded
+        return finalReservations
     end
     return trackerPrivate.automaticPools.plan({
         sources=sources,allocated=allocated,rowByGUID=rowByGUID,targets=requests,
