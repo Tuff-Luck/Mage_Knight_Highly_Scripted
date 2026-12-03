@@ -1918,27 +1918,11 @@ end
 
 -- Ranged and Siege only count in the Ranged/Siege phase against enemies that are not
 -- (doubly) fortified; one phase total is resisted as a whole.
+trackerPrivate.rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
 local function combatRangeResult(entry,sources)
-    -- Forked Lightning must use every bolt in the SAME phase. When the
-    -- player selects melee, none of its bolts can score a Ranged-phase kill.
-    local eligible={}
-    for _,source in ipairs(sources) do
-        if not source.planningMeleeOnly and not source.damagePhaseWound and (not source.forkedLightning
-            or (gStates==nil or gStates.forkedLightningPhase~="attack")) then
-            eligible[#eligible+1]=source
-        end
-    end
-    sources=eligible
-    local data,perks=entry.data,entry.perks
-    local fortification=combatEnemyFortificationCount(data,perks)
-    local groups={}
-    if fortification==0 then groups[#groups+1]={sources=sources,category="ranged"} end
-    if fortification<2 then groups[#groups+1]={sources=sources,category="siege"} end
-    local total=combatAttackTotal(groups,data,perks,"range")
-    local armour=combatEnemyHasTrait(data,perks,"elusive") and entry.elusiveArmour or entry.baseArmour
-    return total,armour,total>0 and total>=(entry.fullLevelArmour or armour),fortification
+    return trackerPrivate.rangeResult.resolve(entry,sources,trackerPrivate.enemyDefences,
+        gStates~=nil and gStates.forkedLightningPhase or nil)
 end
-
 -- Block cells hold block, the Ranged/Siege cell holds range/siege only once it can legally
 -- defeat the enemy, and everything else is generic Attack.
 local function combatDetailPhase(detail,rangeDefeated,fortification,source)
@@ -4251,15 +4235,13 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         if data~=nil and monsters[guid]~=nil and monsters[guid].is_face_down~=true
             and not combatIsSummonedToken(guid) then
             local perks=gStates~=nil and gStates.monsterPerks~=nil and gStates.monsterPerks[guid] or nil
-            local baseArmour=tonumber(data.armour) or 0
-            local armourBonus=perks~=nil and (tonumber(perks.armour) or 0) or 0
-            local armour=baseArmour+armourBonus
+            local armour,elusiveArmour=trackerPrivate.rangeResult.armour(data,perks)
             local bossType,bossLevel,bossHead=combatBossIdentity(guid,data,perks,mode)
             entries[#entries+1]={guid=guid,name=tostring(data.name or "Enemy"),
                 attackOnly=mode=="attackOnly" or bossType=="control",preview=mode=="preview",
                 bossType=bossType,bossLevel=bossLevel,bossHead=bossHead,
-                armour=tostring(armour),unmodifiedArmour=armour,baseArmour=baseArmour+armourBonus,
-                elusiveArmour=baseArmour*2+armourBonus,data=data,perks=perks,
+                armour=tostring(armour),unmodifiedArmour=armour,baseArmour=armour,
+                elusiveArmour=elusiveArmour,data=data,perks=perks,
                 summoned=data.monsters~=nil and combatSummonedFor(guid) or nil}
         end
     end

@@ -122,3 +122,29 @@ assert(deferred.deferred and deferred.targetOnly and #deferred.rows==3)
 assert(#visual.specs(deferred)==3 and controls.target({combatPreview=deferred},"aa11","attack"),
     "Unsupported enemies must not hide all physical targeting controls")
 print("Live single/multi enemy automatic targets and target-only fallback passed")
+
+-- Shared production Armour and R/S rules: Elusive bonuses apply once,
+-- including in a joined attack, and only full Block lowers Attack Armour.
+local elusive={name="Tracker",pugType="green",attack={P={4}},armour=3,elusive=true}
+local e=run(elusive,{{ranged=5}},{armour=1})
+assert(e.rangeArmour==7 and not e.rangeDefeat and e.attackArmour==7)
+e=run(elusive,{{ranged=7}},{armour=1})
+assert(e.rangeDefeat and e.damage==0 and e.armour==7)
+e=run(elusive,{{block=4},{attack=4}},{armour=1})
+assert(e.blocked and e.attackArmour==4 and e.attackSufficient)
+e=run(elusive,{{block=3},{attack=4}},{armour=1})
+assert(not e.blocked and e.attackArmour==7 and not e.attackSufficient)
+local multiAttack={name="Sprites",pugType="green",attack={I={1,1}},armour=1,elusive=true}
+e=run(multiAttack,{{blockFire=1},{attack=1}})
+assert(not e.blocked and e.attackArmour==2 and not e.attackSufficient)
+e=run(multiAttack,{{blockFire=1},{blockFire=1},{attack=1}})
+assert(e.blocked and e.attackArmour==1 and e.attackSufficient)
+local elusiveGroup={{guid="a",data=elusive,perks={armour=1},settled=true},enemies[2]}
+local gDraft={assignments={["aa11#attack"]="group:a,b#attack",["bb22#block"]="a#block"},group={a=true,b=true}}
+local gResources={observed={{guid="aa11",resources={attack=7}},{guid="bb22",resources={block=4}}},unsupported=0}
+local g=M.calculate(elusiveGroup,gResources,gDraft,live)
+assert(g.group.armour==7 and g.group.rangeArmour==10 and g.group.attackDefeat)
+gResources.observed[2].resources.block=3
+g=M.calculate(elusiveGroup,gResources,gDraft,live)
+assert(g.group.armour==10 and not g.group.attackDefeat)
+print("Shared Elusive and grouped Armour parity passed")
