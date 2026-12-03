@@ -285,3 +285,35 @@ sr.observed[3]=nil state.summonStates.a="SummonDone" state.summonDrawPlans.a={co
 sp=M.calculate(observed({objects[1]}),sr,{assignments={}},live)
 assert(not sp.summonPending and sp.blocked and sp.damage==0)
 print("Summon ownership, pending protection and shared attack records passed")
+
+-- Individual level-based enemies share the production level-count rule.
+local leader={guid="a",data={name="Leader",pugType="leader",attack={P={4}},armour=3,arcaneImmunity=true},settled=true,bossType="leader",bossLevel=3}
+local function bossFight(amounts,enemy)
+    local observed={}
+    for i,a in ipairs(amounts) do observed[i]={guid="bossSource"..i,resources=a} end
+    return M.calculate({enemy or leader},{observed=observed,unsupported=0},{assignments={}},live)
+end
+local bp=bossFight({{ranged=4},{attack=3}})
+assert(bp.bossRangeLevels==1 and bp.bossAttackLevels==1 and not bp.rangeDefeat and not bp.attackSufficient)
+assert(bp.damage==4 and bp.attack==3,"Spent R/S must not be reused")
+bp=bossFight({{ranged=2},{attack=4}})
+assert(bp.bossRangeLevels==0 and bp.bossAttackLevels==2 and bp.attack==6)
+bp=bossFight({{ranged=9}})
+assert(bp.rangeDefeat and bp.bossRangeLevels==3 and bp.damage==0)
+bp=bossFight({{attack=99}})
+assert(bp.bossAttackLevels==3 and bp.attackSufficient)
+local fortifiedBoss={guid="a",data=leader.data,perks={fortified=true},bossLevel=3,bossType="leader",settled=true}
+bp=bossFight({{ranged=3},{siege=3}},fortifiedBoss)
+assert(bp.bossRangeLevels==1 and bp.attack==3 and bp.bossAttackLevels==1)
+local dragon={guid="a",data={name="Head",pugType="dragonHead",armour=3,attack={P={4}}},
+    perks={dragonGround=true,dragonGroundLevel=2,dragonLevelFame=1},bossLevel=2,bossType="dragon",settled=true}
+bp=bossFight({{attack=6}},dragon)
+assert(bp.bossAttackLevels==2 and bp.attackSufficient)
+local clone=M.observe({{guid="clone"}},{},{},function() return true end,{},function()
+    return {data=leader.data,bossType="leader",bossLevel=2,preview=true}
+end)
+assert(#clone==1 and clone[1].preview and clone[1].bossLevel==2)
+local joinedBoss=M.calculate({leader,enemies[2]},{observed={{guid="aa11",resources={attack=9}}},unsupported=0},
+    {assignments={},group={a=true,b=true}},live)
+assert(joinedBoss.deferred and joinedBoss.targetOnly and joinedBoss.multi)
+print("Individual boss reductions, spent R/S, fortification, preview and joined guard passed")

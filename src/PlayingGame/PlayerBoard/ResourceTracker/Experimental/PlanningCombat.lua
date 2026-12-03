@@ -3,6 +3,8 @@
 local properties=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyProperties")
 local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation")
 local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
+local bossFactory=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BossAllocation")
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
 local summons=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSummons")
@@ -28,21 +30,29 @@ local config={
 local defence=properties.defences(config)
 local attacks=properties.attacks(config.attackTypes,defence.hasTrait,defence.fortificationCount)
 local solver=blocks.solver(config)
+local boss=bossFactory(defence.hasTrait)
 local ordinary={green=true,grey=true,gray=true,brown=true,tan=true,yellow=true,violet=true,purple=true,white=true,red=true}
 local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true,wallFortified=true,
     unfortified=true,pResist=true,fResist=true,iResist=true,mResist=true,swiftness=true,brutal=true,
     poison=true,paralyse=true,assassination=true,cumbersome=true,elusive=true,defend=true,vampiric=true}
-function M.isEnemy(obj,catalog)
+function M.isEnemy(obj,catalog,bossLookup)
     local data=obj and catalog[obj.guid]
-    return data~=nil and data.name~="Ruin"
+    if data~=nil then return data.name~="Ruin" end
+    return obj~=nil and bossLookup~=nil and bossLookup(obj)~=nil
 end
-function M.observe(objects,catalog,perks,ready,summonState)
+function M.observe(objects,catalog,perks,ready,summonState,bossLookup)
     local list,seen={},{}
     for _,obj in ipairs(objects or {}) do
-        if M.isEnemy(obj,catalog) and not seen[obj.guid] then
-            seen[obj.guid]=true
-            list[#list+1]={guid=obj.guid,data=catalog[obj.guid],perks=perks and perks[obj.guid],
-                hidden=obj.is_face_down==true,settled=ready(obj)}
+        if not seen[obj.guid] then
+            local identity=bossLookup and bossLookup(obj)
+            local data=identity and identity.data or catalog[obj.guid]
+            if data and data.name~="Ruin" then
+                seen[obj.guid]=true
+                list[#list+1]={guid=obj.guid,data=data,perks=perks and perks[obj.guid],
+                    hidden=obj.is_face_down==true,settled=ready(obj),
+                    bossType=identity and identity.bossType,bossLevel=identity and identity.bossLevel,
+                    bossHead=identity and identity.bossHead,preview=identity and identity.preview}
+            end
         end
     end
     table.sort(list,function(a,b) return a.guid<b.guid end)
@@ -51,10 +61,17 @@ end
 local function supported(entry)
     local data,perks=entry.data,entry.perks
     if entry.hidden or not entry.settled then return false,"Enemy hidden or moving" end
-    if not ordinary[data.pugType] or (type(data.attack)~="table" and not data.monsters) or type(data.armour)~="number"
-        or (data.monsters and not entry.summonObserved) or data.arcaneImmunity then return false,"Special enemy rules deferred" end
+    local levelBoss=(entry.bossType=="leader" or entry.bossType=="dragon")
+        and type(entry.bossLevel)=="number" and entry.bossLevel>0
+    if (not ordinary[data.pugType] and not levelBoss)
+        or (type(data.attack)~="table" and not data.monsters) or type(data.armour)~="number"
+        or (data.monsters and not entry.summonObserved) or (data.arcaneImmunity and not levelBoss) then
+        return false,"Special enemy rules deferred"
+    end
     for key,value in pairs(perks or {}) do
-        if not perkKeys[key] and value~=false then return false,"Special enemy modifiers deferred" end
+        local bossMetadata=entry.bossType=="dragon" and
+            (key=="dragonGround" or key=="dragonGroundLevel" or key=="dragonLevelFame" or key=="dragonControlBonus")
+        if not perkKeys[key] and not bossMetadata and value~=false then return false,"Special enemy modifiers deferred" end
     end
     for _,child in ipairs(entry.summoned or {}) do
         -- A summoned token contributes attacks only; its defensive traits
@@ -97,12 +114,15 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
             end
         end
     end
+    local bossRangeLevels,rangeSpent,rangeFortification=0,false,0
     local function total(families,phase,fallback)
         local groups={}
         for _,category in ipairs(families) do
             local eligible={}
             for _,source in ipairs(sources) do
-                if source.phase==nil or source.phase==phase or (fallback and source.phase=="range") then
+                local earlier=source.phase==nil or source.phase=="range"
+                local spent=rangeSpent and earlier and phasePolicy.legal(category,rangeFortification)
+                if not spent and (source.phase==nil or source.phase==phase or (fallback and source.phase=="range")) then
                     eligible[#eligible+1]=source
                 end
             end
@@ -115,7 +135,14 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
         if source.phase==nil or source.phase=="range" then rangeSources[#rangeSources+1]=source end
     end
     local rangeEntry=entry.defendMeleeBonus and defence.rangeGroupEntry({entry}) or entry
-    local range,rangeArmour,rangeDefeat=rangeResult.resolve(rangeEntry,rangeSources,defence)
+    local range,rangeArmour,rangeDefeat,fortification=rangeResult.resolve(rangeEntry,rangeSources,defence)
+    rangeFortification=fortification
+    local bossLevel=e.bossLevel
+    if bossLevel then
+        bossRangeLevels=boss.levelCount(range,rangeArmour,bossLevel)
+        rangeSpent=bossRangeLevels>0
+        rangeDefeat=bossRangeLevels>=bossLevel
+    end
     local killed=groupRangeDefeat==true or rangeDefeat
     -- Match the production fallback: unspent R/S can be used in Attack.
     -- Recompute combined resistance rather than adding rounded phase totals.
@@ -165,16 +192,23 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     end
     local _,attackArmour=defence.groupEntry({entry},{[e.guid]=blocked},false)
     local armour=killed and rangeArmour or attackArmour
+    local bossAttackLevels=bossLevel and (not killed and not summonPending
+        and boss.levelCount(attack,attackArmour,bossLevel-bossRangeLevels) or 0) or nil
+    local sufficient=not summonPending and (bossLevel and (bossRangeLevels+bossAttackLevels>=bossLevel)
+        or (not bossLevel and (groupAttackDefeat==true or attack>=armour)))
     local incomplete=summonPending or (result.unsupported or 0)>0 or result.partial~=nil or result.manaDeferred or result.unsettled
     local text=data.name.." | Armour "..armour.."\nR/S "..range.." | Attack "..attack.."\n"
     if killed then text=text.."R/S defeat"
     else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
+    if bossLevel then text=text.."\nLevels "..(bossRangeLevels+bossAttackLevels).."/"..bossLevel end
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,rangeArmour=rangeArmour,attackArmour=attackArmour,
+        bossType=e.bossType,bossLevel=bossLevel,bossRangeLevels=bossRangeLevels,bossAttackLevels=bossAttackLevels,
+        rangeFortification=rangeFortification,preview=e.preview,
         range=range,attack=attack,damage=damage,damageItems=damageItems,
         defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,moveSpent=moveSpent,influenceSpent=influenceSpent,
         vampiric=defence.hasTrait(data,perks,"vampiric"),preVampiricAttackArmour=attackArmour,
-        summonPending=summonPending,blocked=blocked,rangeDefeat=killed,attackSufficient=not summonPending and (groupAttackDefeat==true or attack>=armour),incomplete=incomplete,text=text,
+        summonPending=summonPending,blocked=blocked,rangeDefeat=killed,attackSufficient=sufficient,incomplete=incomplete,text=text,
         printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
 -- Live planning uses the same row/arrow path for one or several enemies.
@@ -251,6 +285,17 @@ function M.calculate(entries,result,draft,live)
     if #entries==1 then draft.group={} end
     local members,groupKey=targeting.group(entries,draft)
     local rows=targeting.rows(entries,result.observed,draft,groupKey,defaultTarget)
+    -- The production joined-boss allocator also removes early-defeated
+    -- ordinary members. Until that survivor pass is shared, do not guess.
+    if groupKey then
+        for _,entry in ipairs(members) do
+            if entry.bossLevel then
+                return {text="Joined boss attack deferred - right-click Group to clear",
+                    deferred=true,targetOnly=true,multi=true,rows=rows,enemies=entries,
+                    targetLabel=targeting.label(rows,draft),enemyLabel="Enemy",groupLabel="Clear group (R)"}
+            end
+        end
+    end
     local recordsByEnemy,unassigned={},0
     for _,row in ipairs(rows) do
         if row.target then
@@ -370,7 +415,10 @@ function M.calculate(entries,result,draft,live)
                 local target=row.target.enemy
                 local defeated=target==groupKey and group and group.rangeDefeat
                     or byGUID[target] and byGUID[target].rangeDefeat
-                row.resolvedPhase=defeated and "range" or "attack"
+                local targetEnemy=byGUID[target]
+                local spent=targetEnemy and targetEnemy.bossLevel and targetEnemy.bossRangeLevels>0
+                    and phasePolicy.legal(row.family,targetEnemy.rangeFortification)
+                row.resolvedPhase=(defeated or spent) and "range" or "attack"
             elseif row.target then row.resolvedPhase=row.target.phase end
         end
     end
@@ -427,13 +475,21 @@ function M.applyVampiric(preview,damage)
     end
     for _,enemy in ipairs(enemies) do
         enemy.groupAttack=group and group.members[enemy.guid] and group.attackDefeat or false
-        enemy.attackSufficient=not enemy.summonPending and (enemy.groupAttack or enemy.attack>=enemy.armour)
+        if enemy.bossLevel then
+            enemy.bossAttackLevels=not enemy.rangeDefeat and not enemy.summonPending
+                and boss.levelCount(enemy.attack,enemy.attackArmour,enemy.bossLevel-enemy.bossRangeLevels) or 0
+            enemy.attackSufficient=not enemy.summonPending
+                and enemy.bossRangeLevels+enemy.bossAttackLevels>=enemy.bossLevel
+        else
+            enemy.attackSufficient=not enemy.summonPending and (enemy.groupAttack or enemy.attack>=enemy.armour)
+        end
     end
     local row=enemies[preview.focus or 1]
     local status=row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
         or ("Damage "..row.damage..(row.groupAttack and " | Group Attack sufficient" or row.attackSufficient and " | Attack sufficient" or " | Attack short"))
     local prefix=preview.multi and ((preview.focus or 1).."/"..#enemies.." ") or ""
     preview.text=prefix..row.name.." | Armour "..row.armour.."\nR/S "..row.range.." | Attack "..row.attack.." | "..status
+    if row.bossLevel then preview.text=preview.text.."\nLevels "..(row.bossRangeLevels+row.bossAttackLevels).."/"..row.bossLevel end
     if preview.multi then
         preview.text=preview.text.."\nTotal damage "..preview.damage.." | "..preview.unassigned.." unassigned"
     end

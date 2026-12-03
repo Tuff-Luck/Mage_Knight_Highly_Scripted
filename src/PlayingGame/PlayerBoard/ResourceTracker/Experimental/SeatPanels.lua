@@ -300,6 +300,11 @@ local function renderLive(ui,context)
                 Armour=e.armour,Range=e.range,EnemyAttack=e.rangeDefeat and "-" or e.printedAttacks,
                 Block=e.rangeDefeat and "-" or e.blockAmounts,Attack=e.rangeDefeat and "-" or e.attack,
                 Result=e.rangeDefeat and "R/S defeat" or e.summonPending and "Summon pending" or (e.attackSufficient and "Attack sufficient" or "Attack short")..(e.damage>0 and " / Dmg "..e.damage or "")}
+            if e.bossLevel and not e.summonPending then
+                values.Result="Levels "..(e.bossRangeLevels+e.bossAttackLevels).."/"..e.bossLevel
+                    ..(e.damage>0 and " / Dmg "..e.damage or "")
+                if e.rangeDefeat then values.Result="R/S defeat "..e.bossLevel.."/"..e.bossLevel end
+            end
             for _,key in ipairs(liveColumns) do set(row..key,"text",values[key] or "") end
         end
     end

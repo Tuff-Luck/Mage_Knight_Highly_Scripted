@@ -67,7 +67,7 @@ end
 
 local observationDeps={getObject=objectDeps.getObject,kind=physical.resourceObjectKind,
     ready=physical.readyForXZ,inside=physical.zoneFootprintContainsXZ,
-    enemy=function(obj) return combatRead.isEnemy(obj,monsterPugs or {}) end}
+    enemy=function(obj) return combatRead.isEnemy(obj,monsterPugs or {},resourceTrackerExperimentBossObservation) end}
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
     context.readCount=(context.readCount or 0)+1
@@ -196,7 +196,8 @@ local function readBasic(context)
             units.append(result,records,rows,context.choiceControls)
         end
         if context.combatRead then
-            local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ,gStates)
+            local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ,gStates,
+                resourceTrackerExperimentBossObservation)
             if context.live then
                 result.totals.move,result.totals.combatMove=movement.update(context,result.observed,enemies)
                 result.totals.influence,result.totals.combatInfluence=influence.update(context,result.observed,enemies)
@@ -336,7 +337,7 @@ local eventDeps={
     end,
     relevant=function(obj)
         return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil
-            or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj) or combatRead.isEnemy(obj,monsterPugs or {})
+            or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj) or combatRead.isEnemy(obj,monsterPugs or {},resourceTrackerExperimentBossObservation)
     end,
     inside=function(context,obj)
         local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil

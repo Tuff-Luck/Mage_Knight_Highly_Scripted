@@ -462,6 +462,19 @@ local function combatBossIdentity(guid,data,perks,mode)
     return nil,nil,nil
 end
 
+-- Read-only boss identity for a seat's physical observation. Preview clones
+-- resolve through the same real Leader data as the production calculator.
+-- No manual reductions, reward state or active calculator state is changed.
+function resourceTrackerExperimentBossObservation(obj)
+    if obj==nil or gStates==nil then return nil end
+    local data,mode=combatEnemyData(obj.guid,obj)
+    if data==nil then return nil end
+    local perks=gStates.monsterPerks and gStates.monsterPerks[obj.guid]
+    local kind,level,head=combatBossIdentity(obj.guid,data,perks,mode)
+    if kind==nil then return nil end
+    return {data=data,bossType=kind,bossLevel=level,bossHead=head,preview=mode=="preview"}
+end
+
 local function combatTypeRich(text,typeKey,reduced)
     local colors=combatConfig.typeColors[typeKey]
     if colors==nil then return text end

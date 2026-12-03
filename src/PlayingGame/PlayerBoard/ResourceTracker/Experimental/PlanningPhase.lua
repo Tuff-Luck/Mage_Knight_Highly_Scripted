@@ -45,7 +45,9 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
     end
     for i,enemy in ipairs(preview.enemies or {preview}) do
         if enemy.incomplete then return nil,"Partial enemy result" end
+        if enemy.preview then return nil,"Leader preview only" end
         enemies[i]={guid=enemy.guid,armour=enemy.armour,range=enemy.range,
+            bossLevel=enemy.bossLevel,bossRangeLevels=enemy.bossLevel and enemy.bossRangeLevels or nil,
             rangeDefeat=enemy.rangeDefeat==true,blocked=enemy.blocked==true,damage=enemy.damage}
     end
     local group={}
