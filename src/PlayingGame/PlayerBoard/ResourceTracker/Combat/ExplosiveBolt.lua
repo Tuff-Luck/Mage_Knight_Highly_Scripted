@@ -8,7 +8,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
     -- A fixed-point pass only unlocks a new bonus after an independently legal
     -- Ranged/Siege defeat; two attacks that both need the other's bonus cannot
     -- manufacture a kill. Each defeated enemy grants -1 even under Maximal Effect.
-    local function applyExplosiveBoltRange(entries,groups,allocated,sources)
+    local function applyExplosiveBoltRange(entries,groups,allocated,sources,previewOnly)
         local active={}
         for _,source in ipairs(sources) do
             if (tonumber(source.explosiveBolt) or 0)>0 then
@@ -93,7 +93,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
                 if target~=nil then
                     -- Also recolour an existing saved follow-up arrow; reconciliation
                     -- preserves the chosen target and skips committed/pending sources.
-                    attackAssignmentsReconcileEffectTarget(key,target.guid,"other")
+                    if not previewOnly then attackAssignmentsReconcileEffectTarget(key,target.guid,"other") end
                     local already=appliedBySource[source.guid] or 0
                     local desired=(earned[source.guid] or 0)*(source.explosiveBolt or 0)
                     local immune=combatEnemyHasTrait(target.data,target.perks,"fResist")
