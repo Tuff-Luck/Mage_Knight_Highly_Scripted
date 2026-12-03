@@ -2246,8 +2246,10 @@ function resourceTrackerSyncLayout(expanded,changedPanel,changedActive)
     local terrainVisible=changedPanel=="MoveCosts" and changedActive
         or (changedPanel~="MoveCosts" and UI.getAttribute("MoveCosts","active")=="true")
     local detailHeight=math.max(38,resourceTrackerVisibleHeight)+(terrainVisible and 240 or 0)
-    UI.setAttribute("ResourceTracker","height",tostring(expanded and detailHeight+35 or 35))
+    local totalHeight=expanded and detailHeight+35 or 35
+    UI.setAttribute("ResourceTracker","height",tostring(totalHeight))
     UI.setAttribute("ResourceTrackerDetail","height",tostring(detailHeight))
+    if resourceTrackerExperimentActiveLayoutChanged~=nil then resourceTrackerExperimentActiveLayoutChanged(totalHeight) end
 end
 
 -- Restore geometry before revealing details after a TTS rewind.

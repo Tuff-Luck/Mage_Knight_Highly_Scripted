@@ -24,10 +24,23 @@ assert(not panels.click({[1]=red},"Blue","-1",panels.id(1,"DisplayResourceTracke
 assert(not panels.click({[1]=red},"Red","-1",panels.id(1,"DisplayResourceTrackerDetails")))
 assert(panels.click({[1]=red},"Red","-1",panels.id(1,"DisplayResourceTrackerDetails",true))==red)
 local attrs={}
-local ui={setAttribute=function(id,k,v) attrs[id]=attrs[id] or {} attrs[id][k]=v end}
+local ui={getAttribute=function(id,k) return attrs[id] and attrs[id][k] or "100" end,
+    setAttribute=function(id,k,v) attrs[id]=attrs[id] or {} attrs[id][k]=v end}
 panels.liveVisibility(ui,1,red)
 assert(attrs[panels.id(1,"ViewSwitch",true)].visibility=="Red")
 assert(attrs[panels.id(1,"ResourceTracker",true)].active=="true")
+red.expanded=true
+red.lastRead={totals={move=6,block=2,blockFire=3,healing=1},skipped=0}
+panels.render(ui,red)
+assert(attrs[panels.id(1,"MovemAmountPlainText",true)].text=="Move : 6")
+assert(attrs[panels.id(1,"BlockAmountPlainText",true)].text=="Block : 5")
+assert(attrs[panels.id(1,"BlockAmountFirexRow",true)].active=="true")
+assert(attrs[panels.id(1,"SiegeAmountPlainRow",true)].active=="false")
+assert(attrs[panels.id(1,"ViewSwitch",true)].offsetXY=="135 "..tostring(-80-red.panelHeight-6))
+red.view="current"
+panels.switchPosition(ui,red,200)
+assert(attrs[panels.id(1,"ViewSwitch",true)].offsetXY=="135 -286")
+red.view="own"
 panels.liveVisibility(ui,1,nil)
 assert(attrs[panels.id(1,"ResourceTracker",true)].active=="false")
 assert(attrs[panels.id(1,"CombatEnemyPanel",true)].active=="false")

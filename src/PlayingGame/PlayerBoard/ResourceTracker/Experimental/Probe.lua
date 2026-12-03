@@ -209,7 +209,7 @@ local function readBasic(context)
                 ..(entry.consumedBy and " discarded by "..entry.consumedBy or "")
         end
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
-            recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
+            recognized=result.recognized,skipped=result.unsupported,partial=result.partial,totals=result.totals,
             cards=table.concat(details,"; "),unsettled=result.unsettled,
             manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred,unitManaOwners=unitOwners,combat=context.combatPreview}
         local cards={}
@@ -539,6 +539,14 @@ function resourceTrackerExperimentStatus()
     end
     status.xml=not status.loading and staticXmlAvailable() or false
     return status
+end
+
+-- Called from the production tracker layout only when its height changes.
+function resourceTrackerExperimentActiveLayoutChanged(height)
+    if not liveMode or UI.loading then return end
+    for _,context in pairs(contexts or {}) do
+        if context.canSwitch and context.view=="current" then panels.switchPosition(UI,context,height) end
+    end
 end
 
 function resourceTrackerExperimentViewerMode(color)

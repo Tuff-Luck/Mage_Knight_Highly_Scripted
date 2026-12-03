@@ -90,13 +90,15 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
         or forts==1 and total({"siege"},"range") or 0
     local attack=total({"attack","ranged","siege"},"attack")
     local killed=groupRangeDefeat==true or range>=armour
-    local damage,blocked,lines,damageItems=0,true,{},{}
+    local damage,blocked,lines,damageItems,printedAttacks,blockAmounts=0,true,{},{},{},{}
     if not killed then
         local plan,solved=solver.solve(enemyAttacks,items,0)
         for i,a in ipairs(enemyAttacks) do
             local step=plan[i]
             local need=a.value*(a.swift and 2 or 1)
             local spent=solver.spent(a,solved,step.used)
+            printedAttacks[#printedAttacks+1]=a.key.." "..a.value
+            blockAmounts[#blockAmounts+1]=tostring(spent).."/"..need
             if not step.blocked then
                 local value=a.value*(a.brutal and 2 or 1)
                 damage=damage+value
@@ -113,7 +115,8 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,range=range,attack=attack,damage=damage,damageItems=damageItems,
-        blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text}
+        blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
+        printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
 -- Keep the established single-enemy preview; multi-enemy planning requires
 -- explicit phase assignments so a Ranged source cannot be spent twice.
@@ -219,7 +222,7 @@ function M.calculate(entries,result,draft)
     end
     local selected=draft.group and draft.group[row.guid]==true
     return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,group=group,
-        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,
+        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,focus=focus,
         groupLabel=(selected and "- Group" or "+ Group").." ("..#members..")"}
 end
 function M.click(preview,draft,action,button)

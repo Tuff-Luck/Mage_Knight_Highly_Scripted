@@ -219,7 +219,123 @@ function M.click(contexts,color,button,id)
     else return nil end
     return context
 end
+local liveFamilies={{"Movem","move","Move"},{"Siege","siege","Siege"},{"Range","ranged","Ranged"},{"Block","block","Block"},{"Attac","attack","Attack"},{"Influ","influence","Influence"},{"Heali","healing","Healing"}}
+local liveElements={{"Physi","","Physical"},{"Firex","Fire","Fire"},{"Icexx","Ice","Ice"},{"ColdF","ColdFire","Cold Fire"},{"Psych","Psychic","Psychic"}}
+local liveColumns={"Name","Armour","Range","EnemyAttack","Block","Attack","Result"}
+function M.switchPosition(ui,context,activeHeight)
+    if not context or not context.live then return end
+    local height=context.view=="current" and (tonumber(activeHeight) or tonumber(ui.getAttribute("ResourceTracker","height")) or 35)
+        or (context.panelHeight or 35)
+    ui.setAttribute(M.id(context.seat,"ViewSwitch",true),"offsetXY","135 "..tostring(-80-height-6))
+end
+local function renderLive(ui,context)
+    local function set(id,field,value) ui.setAttribute(M.id(context.seat,id,true),field,tostring(value)) end
+    local function active(id,value) set(id,"active",value and "true" or "false") end
+    local totals=context.lastRead and context.lastRead.totals or {}
+    local height=0
+    for _,family in ipairs(liveFamilies) do
+        local prefix,key,label=family[1],family[2],family[3]
+        local typed=prefix=="Siege" or prefix=="Range" or prefix=="Block" or prefix=="Attac"
+        local sum,types,single=tonumber(totals[key]) or 0,0,nil
+        if typed then
+            sum=0
+            for _,element in ipairs(liveElements) do
+                local value=tonumber(totals[key..element[2]]) or 0
+                sum=sum+value
+                if value>0 then types=types+1 single=element[3] end
+            end
+        end
+        local row=prefix.."AmountPlain"
+        active(row.."Row",sum>0)
+        set(row.."Text","text",label.." : "..sum)
+        if sum>0 then height=height+35 end
+        if typed then
+            set(prefix.."SingleElement","text",types==1 and single~="Physical" and single or "")
+            for _,element in ipairs(liveElements) do
+                local value=tonumber(totals[key..element[2]]) or 0
+                local sub=prefix.."Amount"..element[1]
+                local visible=types>1 and value>0
+                active(sub.."Row",visible)
+                set(sub.."Text","text",element[3].." : "..value)
+                if visible then height=height+23 end
+            end
+        end
+    end
+    local choice=context.choiceControls and context.choiceGUID~=nil
+    active("ProbeChoice",choice)
+    set("ProbeChoiceText","text",context.choiceLabel or "")
+    if choice then height=height+27 end
+    local read=context.lastRead
+    local warning=read and (read.error and "Planning: read failed" or
+        ((read.skipped or 0)>0 or read.manaDeferred or read.unitManaDeferred or read.unsettled or read.partial)
+        and "Planning: incomplete resources")
+    set("Canary","text",warning or "Planning only")
+    set("Canary","color",warning and "#E2B46B" or "#D8CBB5")
+    height=height+23
+    context.panelHeight=context.expanded and height+35 or 35
+    set("ResourceTracker","height",context.panelHeight)
+    set("ResourceTrackerDetail","height",height)
+    active("ResourceTrackerDetail",context.expanded)
+    M.switchPosition(ui,context)
+    local preview=context.combatPreview
+    active("CombatEnemyPanel",context.expanded and preview~=nil)
+    if not preview then return end
+    local damage=preview.damagePreview
+    local mode=damage and preview.damageMode
+    local locked=preview.locked==true
+    local invalid=preview.lockInvalid==true
+    local multi=preview.multi==true
+    local targetActive=(mode and not locked) or (multi and not mode and not invalid)
+    local controls=damage~=nil or multi or locked
+    local enemies=not mode and not invalid and not preview.deferred and (preview.enemies or (preview.guid and {preview})) or {}
+    local start=math.floor(((preview.focus or 1)-1)/6)*6
+    local shown=0
+    for n=1,6 do
+        local e=enemies[start+n]
+        local row="EnemyRow"..n
+        active(row,e~=nil)
+        if e then
+            shown=shown+1
+            local values={Name=(multi and start+n==(preview.focus or 1) and "> " or "")..tostring(e.name),
+                Armour=e.armour,Range=e.range,EnemyAttack=e.rangeDefeat and "-" or e.printedAttacks,
+                Block=e.rangeDefeat and "-" or e.blockAmounts,Attack=e.rangeDefeat and "-" or e.attack,
+                Result=e.rangeDefeat and "R/S defeat" or (e.attackSufficient and "Attack sufficient" or "Attack short")..(e.damage>0 and " / Dmg "..e.damage or "")}
+            for _,key in ipairs(liveColumns) do set(row..key,"text",values[key] or "") end
+        end
+    end
+    local summary
+    if mode then summary=damage.text
+    elseif invalid or preview.deferred then summary=preview.text
+    else
+        summary="Planning only"
+        if multi then summary=summary.." | Damage "..preview.damage.." | "..preview.unassigned.." unassigned" end
+        if preview.group then
+            local group=preview.group
+            summary=summary.." | Group R/S "..(group.rangeConflict and "conflict" or group.range.."/"..group.rangeArmour)
+                .." | Attack "..(group.attackConflict and "conflict" or group.attack.."/"..group.armour)
+        end
+        if preview.incomplete or (enemies[start+1] and enemies[start+1].incomplete) then summary=summary.." | Partial resources" end
+    end
+    if locked then summary=(invalid and "LOCKED / DEFENSE CHANGED - " or "LOCKED / Attack only - ")..(summary or "") end
+    local summaryHeight=mode and 105 or 38
+    set("ProbeCombatText","text",summary or "")
+    set("ProbeCombatText","preferredHeight",summaryHeight)
+    active("DraftControls",controls)
+    active("ProbeTarget",targetActive)
+    set("ProbeTarget","interactable",targetActive and ((mode and #damage.candidates>0) or (not mode and #(locked and preview.attackRows or preview.rows)>0)))
+    set("ProbeTarget","text",mode and damage.unitLabel or multi and preview.targetLabel or "")
+    set("ProbeTarget","tooltip",mode and "Left: add/remove Unit / Right: next Unit" or "Left: cycle destination / Right: next resource")
+    active("ProbeEnemy",targetActive)
+    set("ProbeEnemy","text",mode and "Next attack" or multi and preview.enemyLabel or "")
+    active("ProbeGroup",locked or mode or multi)
+    set("ProbeGroup","interactable",locked or (mode and preview.canLock) or (multi and not mode))
+    set("ProbeGroup","text",locked and "Reset (R)" or mode and "Lock draft" or multi and preview.groupLabel or "")
+    active("ProbeDamage",damage~=nil)
+    set("ProbeDamage","text",mode and "Combat" or "Damage")
+    set("CombatEnemyPanel","height",32+shown*32+summaryHeight+(controls and 27 or 0)+(targetActive and 27 or 0))
+end
 function M.render(ui,context)
+    if context.live then return renderLive(ui,context) end
     local function set(id,field,value)
         ui.setAttribute(M.id(context.seat,id,context.live),field,value)
     end
@@ -277,6 +393,7 @@ function M.render(ui,context)
 end
 -- Reapply known values and active states once the rebuilt UI is ready.
 function M.initialize(ui,context)
+    if context.live then return renderLive(ui,context) end
     local function set(id,field,value) ui.setAttribute(M.id(context.seat,id,context.live),field,value) end
     for _,id in ipairs({"ResourceTracker","DisplayResourceTrackerDetails","resourceTrackerText",
         "MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText"}) do
@@ -291,15 +408,33 @@ function M.initialize(ui,context)
     M.render(ui,context)
 end
 -- These IDs are preallocated in UI/MultiplayerCalculator.xml.
-local liveIds={"ViewSwitch","ResourceTracker","ResourceTrackerDetail","DisplayResourceTrackerDetails",
-    "resourceTrackerText","MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText",
-    "Canary","ProbeChoice","CombatEnemyPanel","ProbeCombatText","ProbeTarget","ProbeEnemy","ProbeGroup","ProbeDamage"}
+local liveIds={"ViewSwitch","ViewSwitchText","ResourceTracker","ResourceTrackerDetail","DisplayResourceTrackerDetails",
+    "DisplayResourceTrackerDetailsImage","resourceTrackerText","Canary","ProbeChoice","ProbeChoiceText",
+    "CombatEnemyPanel","ProbeCombatText","DraftControls","ProbeTarget","ProbeEnemy","ProbeGroup","ProbeDamage"}
+for _,family in ipairs(liveFamilies) do
+    local prefix=family[1]
+    liveIds[#liveIds+1]=prefix.."AmountPlainRow"
+    liveIds[#liveIds+1]=prefix.."AmountPlainText"
+    if prefix=="Siege" or prefix=="Range" or prefix=="Block" or prefix=="Attac" then
+        liveIds[#liveIds+1]=prefix.."SingleElement"
+        for _,element in ipairs(liveElements) do
+            liveIds[#liveIds+1]=prefix.."Amount"..element[1].."Row"
+            liveIds[#liveIds+1]=prefix.."Amount"..element[1].."Text"
+        end
+    end
+end
+for _,key in ipairs(liveColumns) do liveIds[#liveIds+1]="Header"..key end
+for n=1,6 do
+    liveIds[#liveIds+1]="EnemyRow"..n
+    for _,key in ipairs(liveColumns) do liveIds[#liveIds+1]="EnemyRow"..n..key end
+end
 function M.liveVisibility(ui,seat,context)
     local function set(id,field,value) ui.setAttribute(M.id(seat,id,true),field,value) end
     local color=context and context.color or "Black"
     for _,id in ipairs(liveIds) do set(id,"visibility",color) end
     set("ViewSwitch","active",context and context.canSwitch and "true" or "false")
-    set("ViewSwitch","text",context and context.view=="current" and "View My Board" or "View Current Turn")
+    set("ViewSwitchText","text",context and context.view=="current" and "View My Board" or "View Current Turn")
+    if context then M.switchPosition(ui,context) end
     set("ResourceTracker","active",context and context.visible and "true" or "false")
     if not context or not context.visible then set("CombatEnemyPanel","active","false") end
 end
