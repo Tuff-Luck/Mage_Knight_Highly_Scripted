@@ -1568,6 +1568,13 @@ function resourceCardsCombatTargetRejectMessage(sourceKey,targetGUID)
         local reason=combatConfig.flexibleDefenseTargetRejection(sourceKey,targetGUID)
         if reason~=nil then return reason end
     end
+    for _,source in ipairs(combatAssignmentSources(combatAssignmentActiveSeat())) do
+        if source.key==sourceKey then
+            local reason=trackerPrivate.combatTargetPolicy.resourceTargetRejection(source,targetGUID,combatConfig)
+            if reason~=nil then return reason end
+            break
+        end
+    end
     return trackerPrivate.combatTargetPolicy.rejectMessage(sourceKey,targetGUID,combatAssignmentActiveSeat)
 end
 
@@ -3435,19 +3442,69 @@ trackerPrivate.combatPanelRenderer=require("PlayingGame.PlayerBoard.ResourceTrac
 
 trackerPrivate.automaticPools=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.AutomaticPools")
 
+-- Resolve Damage and prepare the Attack phase for either the actual calculator
+-- or a disposable automatic-allocation preview. Neither helper publishes UI,
+-- deals Wounds, changes the damage ledger or rewrites target assignments.
+combatConfig.resolveDamagePhase=function(seat,seatScan,damageItems,damageUnits,nativeCommandCount,lock)
+    local mitigation,elementMitigation=trackerPrivate.damagePreparation.mitigationFor(seatScan,damageItems,gStates)
+    local results
+    if lock~=nil and lock.damageResults~=nil then
+        results=combatFrozenCopy(lock.damageResults)
+        trackerPrivate.damagePreparation.restoreMitigations(results,mitigation,elementMitigation)
+    else
+        results=combatDamageResolve(damageItems,damageUnits,
+            combatHeroArmour(nativeCommandCount),attackAssignmentsDamageTargetsOf or function() return {} end,
+            mitigation,elementMitigation,seatScan~=nil and seatScan.heroFirstWoundIgnored,
+            gStates~=nil and gStates.combatWoundApplication~=nil
+                and gStates.combatWoundApplication.seat==seat
+                and gStates.combatWoundApplication.applied or nil)
+    end
+    return results,mitigation,elementMitigation
+end
+
+combatConfig.prepareLateAttack=function(entries,groups,rowBlock,sources,seatScan,lock,phase,
+    damageItems,damageResults,otherWounds)
+    trackerPrivate.lateCombatPhase.vampiric(entries,groups,rowBlock,damageItems,damageResults)
+    trackerPrivate.lateCombatPhase.lateEffects(entries,groups,rowBlock,lock,seatScan,
+        combatEffectPostDamageSpecs~=nil)
+    trackerPrivate.lateCombatPhase.dodgeAfterDamage(sources,damageResults)
+    local heroWounds,discardWounds=0,0
+    for _,result in pairs(damageResults) do
+        heroWounds=heroWounds+(tonumber(result.heroWounds) or 0)
+        discardWounds=discardWounds+(tonumber(result.discard) or 0)
+    end
+    trackerPrivate.lateCombatPhase.woundAttackBonuses(sources,heroWounds+otherWounds,damageItems,damageResults)
+    local currentPlayer=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    local handLimit=math.max(1,tonumber(currentPlayer~=nil and currentPlayer.baseHand) or 5)
+    local knockout=heroWounds+otherWounds>=handLimit
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
+        and zigguratPyramidState().phase~="fight" then knockout=false end
+    return heroWounds,discardWounds,knockout,
+        combatConfig.paralysisAttackCards(sources,damageResults,lock,knockout,phase),
+        combatConfig.unitsWoundedByDamage(damageResults)
+end
+
 -- Resolve permissions against a fresh ordinary allocation before freezing
 -- the phase preview. All probes operate on copies, not committed combat.
-combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
+combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
     local requests=attackAssignmentsOrderedTargets~=nil and attackAssignmentsOrderedTargets() or {}
     local relevant={}
     for _,source in ipairs(sources) do
         if source.autoConversion or source.autoPsychic then relevant[source.key]=true end
     end
-    local hasRequest=false
+    local hasRequest,hasAttackRequest=false,false
     for _,request in ipairs(requests) do
-        if relevant[request.sourceKey] then hasRequest=true break end
+        if relevant[request.sourceKey] then
+            hasRequest=true
+            for _,source in ipairs(sources) do
+                if source.key==request.sourceKey and source.autoConversion
+                    and source.convertedFamily=="attack" then hasAttackRequest=true break end
+            end
+        end
     end
     if not hasRequest then return end
+    observation=observation or {}
+    local seatScan=seat~=nil and resourceCardScanBySeat[seat] or nil
     local previewEntries=combatFrozenCopy(entries)
     local previewSources=combatFrozenCopy(sources)
     if lock~=nil then previewSources=combatPhaseLockSources(lock,previewSources) end
@@ -3487,8 +3544,10 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
         end
     end
     local defendedEntries,rangeDead,earlyRows=nil,{},nil
+    local woundedBeforeAttack,paralysisAttackCards={},{}
     local function rangeState(index)
         local copy=combatFrozenCopy(previewEntries)
+        combatConfig.applyExplosiveBoltRange(copy,groups,allocated,previewSources,true)
         combatApplyDefend(copy,groups,allocated)
         local group=groupOf[index]
         local members,assigned=trackerPrivate.enemyGroups.collect(group,copy,allocated)
@@ -3498,8 +3557,11 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
         return dead,fort,plan
     end
     local function prepareBlock()
+        -- Apply the same Ranged-earned effects and surviving-enemy counts as
+        -- the real phase, once after all Ranged permissions have been allocated.
+        combatConfig.applyExplosiveBoltRange(previewEntries,groups,allocated,previewSources,true)
+        trackerPrivate.flameWave(previewEntries,groups,allocated,previewSources)
         defendedEntries=combatFrozenCopy(previewEntries)
-        trackerPrivate.flameWave(defendedEntries,groups,allocated,previewSources)
         combatApplyDefend(defendedEntries,groups,allocated)
         for _,group in ipairs(groups) do
             local members,assigned=trackerPrivate.enemyGroups.collect(group,defendedEntries,allocated)
@@ -3527,18 +3589,41 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             for i,saved in ipairs(lock.earlyEntries or {}) do
                 if previewEntries[i]~=nil then previewEntries[i]=combatFrozenCopy(saved) end
             end
-            return
+            for _,group in ipairs(groups) do
+                local _,assigned=trackerPrivate.enemyGroups.collect(group,previewEntries,allocated)
+                group.sources=assigned
+            end
+        else
+            -- Use the same early-phase services to include conditional Block,
+            -- Elusive, Disease and Shield Bash in the later Attack threshold.
+            local rangedBeforeBlock,changed=trackerPrivate.conditionalBlockEffects.destroyAfterBlock(previewEntries,groups,allocated)
+            if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
+            combatApplyDefend(previewEntries,groups,allocated)
+            trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
+            earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock,trackerPrivate)
         end
-        -- Use the same early-phase services to include conditional Block,
-        -- Elusive, Disease and Shield Bash in the later Attack threshold.
-        local rangedBeforeBlock,changed=trackerPrivate.conditionalBlockEffects.destroyAfterBlock(previewEntries,groups,allocated)
-        if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
-        combatApplyDefend(previewEntries,groups,allocated)
-        trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
-        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock,trackerPrivate)
         for _,group in ipairs(groups) do
             for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated or previewEntries[index].rangeDead end
         end
+        -- Damage does not depend on melee spending. Resolve it once, not on
+        -- every binary-search probe, and reuse the same late phase preparation.
+        if not hasAttackRequest then return end
+        if observation.units==nil then
+            observation.units,observation.commands=combatDamageUnits(seat)
+        end
+        local units=combatFrozenCopy(observation.units)
+        local selfWoundsEarly=combatConfig.selfWoundingUnitChoices(seat,groups)
+        local _,damageItems=trackerPrivate.damagePreparation.build(previewEntries,groups,earlyRows,units,selfWoundsEarly)
+        local damageResults=combatConfig.resolveDamagePhase(seat,seatScan,damageItems,units,observation.commands,lock)
+        local phase=lock
+        if phase==nil then
+            phase={sources=combatFrozenCopy(sources),enemyEffects=combatFrozenCopy(seatScan~=nil and seatScan.enemyEffects or {})}
+            trackerPrivate.earlyCombatPhase.snapshot(previewEntries,groups,groupOf,earlyRows,nil,phase)
+        end
+        local _,_,_,paralyzed,wounded=combatConfig.prepareLateAttack(
+            previewEntries,groups,earlyRows,previewSources,seatScan,lock,phase,damageItems,damageResults,
+            observation.otherWounds or 0)
+        paralysisAttackCards,woundedBeforeAttack=paralyzed,wounded
     end
     return trackerPrivate.automaticPools.plan({
         sources=sources,allocated=allocated,rowByGUID=rowByGUID,targets=requests,
@@ -3602,10 +3687,11 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             return total
         end,
         beforeAttack=prepareAttack,
-        attack=function(index)
+        attack=function(index,_,source)
             local group=groupOf[index]
             if group==nil or previewEntries[index].attackOnly then return false,false end
             if group.rangeDefeated or group.destroyed or previewEntries[index].rangeDead then return true end
+            if woundedBeforeAttack[source.guid] or paralysisAttackCards[source.guid] then return false,false end
             local probeGroup=combatFrozenCopy(group)
             probeGroup.sources={}
             for _,member in ipairs(group.members) do
@@ -3614,8 +3700,8 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
                 end
             end
             local probeEntries=combatFrozenCopy(previewEntries)
-            trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},{}, {},
-                gStates~=nil and gStates.forkedLightningPhase or nil)
+            trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},
+                woundedBeforeAttack,paralysisAttackCards,gStates~=nil and gStates.forkedLightningPhase or nil)
             local progress
             if probeGroup.bossSpecial then
                 progress=0
@@ -3844,22 +3930,12 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     attackAssignmentsDamageSync(damageSpec)
     if damageProfile~=nil then trackerPrivate.profileFinish("damage.targetSync",damageProfile) end
     local seatScan=damageSeat~=nil and resourceCardScanBySeat[damageSeat] or nil
-    local mitigation,elementMitigation=trackerPrivate.damagePreparation.mitigationFor(seatScan,damageItems,gStates)
     damageProfile=trackerPrivate.traceEnabled and (trackerPrivate.profileStart() or true) or nil
-    local damageResults
+    local damageResults,mitigation,elementMitigation=combatConfig.resolveDamagePhase(
+        damageSeat,seatScan,damageItems,damageUnits,nativeCommandCount,earlyLock)
     if earlyLock~=nil and earlyLock.damageResults~=nil then
-        -- Do not recalculate the committed Damage phase just to discard it.
-        -- Restore the mitigation controls from the same authoritative results.
-        damageResults=combatFrozenCopy(earlyLock.damageResults)
-        trackerPrivate.damagePreparation.restoreMitigations(damageResults,mitigation,elementMitigation)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.frozen") end
     else
-        damageResults=combatDamageResolve(damageItems,damageUnits,
-            combatHeroArmour(nativeCommandCount),attackAssignmentsDamageTargetsOf,
-            mitigation,elementMitigation,seatScan~=nil and seatScan.heroFirstWoundIgnored,
-            gStates~=nil and gStates.combatWoundApplication~=nil
-                and gStates.combatWoundApplication.seat==damageSeat
-                and gStates.combatWoundApplication.applied or nil)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.resolved") end
         if combatConfig.phasePreview~=nil then
             combatConfig.phasePreview.damageResults=combatFrozenCopy(damageResults)
@@ -3872,34 +3948,13 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if damageProfile~=nil then trackerPrivate.profileFinish("damage.phase",damageProfile) end
 
     if stageProfile~=nil then stageProfile=trackerPrivate.profileCheckpoint("rows.damage",stageProfile) end
-    trackerPrivate.lateCombatPhase.vampiric(entries,groups,rowBlock,damageItems,damageResults)
-
-    trackerPrivate.lateCombatPhase.lateEffects(entries,groups,rowBlock,earlyLock,seatScan,combatEffectPostDamageSpecs~=nil)
-
-    trackerPrivate.lateCombatPhase.dodgeAfterDamage(sources,damageResults)
-    -- An unblocked Paralyzing Wound or Knockout removes planned hand-card
-    -- Attacks in the later phase. A successful Block or a Unit assignment
-    -- can restore these resources while damage has not been committed.
-    -- Wounds received from played-card costs DURING this combat count
-    -- toward Knockout alongside enemy hits, but never double-count the
-    -- calculated Wounds already delivered by the damage transaction.
-    local totalHeroWounds,totalDiscardWounds=0,0
-    for _,result in pairs(damageResults) do
-        totalHeroWounds=totalHeroWounds+(tonumber(result.heroWounds) or 0)
-        totalDiscardWounds=totalDiscardWounds+(tonumber(result.discard) or 0)
-    end
     local otherCombatWounds=combatConfig.combatOtherWounds(damageSeat)
-    trackerPrivate.lateCombatPhase.woundAttackBonuses(sources,totalHeroWounds+otherCombatWounds,damageItems,damageResults)
-    local currentPlayer=turnOrder~=nil and gStates~=nil
-        and turnOrder[gStates.turnNumber] or nil
-    local handLimit=math.max(1,tonumber(currentPlayer~=nil and currentPlayer.baseHand) or 5)
-    local knockout=totalHeroWounds+otherCombatWounds>=handLimit
-    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
-        and zigguratPyramidState().phase~="fight" then knockout=false end
+    local totalHeroWounds,totalDiscardWounds,knockout,paralysisAttackCards,woundedBeforeAttack=
+        combatConfig.prepareLateAttack(entries,groups,rowBlock,sources,seatScan,earlyLock,combatConfig.phasePreview,
+            damageItems,damageResults,otherCombatWounds)
     if earlyLock~=nil and earlyLock.flexibleDefense~=nil and knockout then
         defenseValid=false
     end
-    local paralysisAttackCards=combatConfig.paralysisAttackCards(sources,damageResults,earlyLock,knockout)
     local stagedAttackCards={}
     if earlyLock~=nil and earlyLock.attackDiscards~=nil then
         stagedAttackCards=earlyLock.attackDiscards
@@ -3907,9 +3962,6 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         stagedAttackCards=combatConfig.knockoutStagedAttackCards(
             sources,paralysisAttackCards,damageSeat,combatConfig.phasePreview)
     end
-    -- Blocks: only suppress remaining Unit attacks after *actual* wounds.
-    -- Resisted assignments that cause no Wound leave the Unit eligible.
-    local woundedBeforeAttack=combatConfig.unitsWoundedByDamage(damageResults)
     -- Self-wounding Attack 6 happens only if the Unit survived damage and
     -- still has an enemy to attack. It does not cancel its own Attack 6.
     local selfWounds={}
@@ -4366,7 +4418,24 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
     end
-    local automaticSummary=combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
+    -- Retire obsolete Psychic-only arrows before the planner consumes target
+    -- requests. Mixed numeric sources keep their independent valid targets.
+    if lock==nil and attackAssignmentsPruneSourceTargets~=nil then
+        for _,source in ipairs(sources) do
+            if source.autoInfluencePool~=nil and not source.autoConversion
+                and (source.ranged or 0)+(source.siege or 0)+(source.attack or 0)+(source.block or 0)==0 then
+                local eligible={}
+                for _,entry in ipairs(entries) do
+                    if trackerPrivate.combatTargetPolicy.resourceTargetRejection(source,entry.guid,combatConfig)==nil then
+                        eligible[entry.guid]=true
+                    end
+                end
+                attackAssignmentsPruneSourceTargets(source.key,eligible)
+            end
+        end
+    end
+    local observation={otherWounds=otherWounds}
+    local automaticSummary=combatConfig.planAutomaticPools(currentSeat,entries,sources,lock,observation)
     if seatScan~=nil then
         local attackSpent=automaticSummary~=nil and automaticSummary.attack or 0
         local rangedSpent=automaticSummary~=nil and 2*automaticSummary.ranged or 0
@@ -4389,9 +4458,9 @@ local function refreshCombatEnemyPanel(monsters,calculated)
             scopeRewards[#scopeRewards+1]={guid=source.guid,defeatFameRep=combatFrozenCopy(spec)}
         end
     end
-    local observedDamageUnits,observedCommandCount,scanKey
+    local observedDamageUnits,observedCommandCount,scanKey=observation.units,observation.commands,nil
     if calculated==true and lock==nil and seatScan~=nil and seatScan.unitState==nil then
-        observedDamageUnits,observedCommandCount=combatDamageUnits(currentSeat)
+        if observedDamageUnits==nil then observedDamageUnits,observedCommandCount=combatDamageUnits(currentSeat) end
         scanKey=combatConfig.simpleScanKey(currentSeat,entries,sources,seatScan,
             otherWounds,observedDamageUnits,observedCommandCount)
         if scanKey~=nil and scanKey==combatConfig.lastSimpleScanKey then
