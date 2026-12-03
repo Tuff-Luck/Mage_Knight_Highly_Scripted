@@ -16,8 +16,16 @@ local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Planni
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews")
+local objectControls=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls")
 local originalXml,contexts=nil,nil
 local liveMode,liveWaiting,liveXmlKnown=false,false,false
+local objectDeps={getObject=function(guid) return getObjectFromGUID(guid) end,
+    xml=resourceObjectUiXmlTable,setXml=resourceObjectUiSetTable,same=resourceObjectUiSameXML,
+    removePrefixes=resourceObjectUiRemovePrefixes,icon=resourceCardsChoiceIcon,assets=resourceCardsChoiceAssetsFor,
+    posture=physical.cardPosture,kind=physical.resourceObjectKind,ready=physical.readyForXZ,owner=Global}
+local function syncObjectControls(context)
+    if context.live then objectControls.sync(context,objectDeps) end
+end
 
 local function publishVisuals(context)
     if resourceTrackerExperimentVisualSpecs==nil or not context.combatRead then return end
@@ -222,6 +230,7 @@ local function readBasic(context)
     end
     publishVisuals(context)
     panels.render(UI,context)
+    syncObjectControls(context)
     return true
 end
 
@@ -238,6 +247,7 @@ local function refreshBasic(context)
     context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
     publishVisuals(context)
     panels.render(UI,context)
+    if context.live then objectControls.clear(context,objectDeps) end
     print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
     return false
 end
@@ -437,6 +447,7 @@ function resourceTrackerExperimentOnLoad()
     end
     if staticXmlAvailable() then
         for seat=1,4 do panels.liveVisibility(UI,seat,nil) end
+        if gStates and (gStates.playerCount or 0)>1 then objectControls.cleanupSaved(getAllObjects(),objectDeps) end
     end
     resourceTrackerRefreshViewerVisibility()
 end
@@ -472,6 +483,7 @@ function resourceTrackerExperimentSyncLive()
     for seat=1,4 do
         local entry,context=eligible[seat],contexts[seat]
         if context and (not entry or context.hero~=entry.hero) then
+            objectControls.clear(context,objectDeps)
             scheduler.cancel(context)
             resourceTrackerExperimentVisualSpecs[seat]=nil
             cleared=true
@@ -493,6 +505,7 @@ function resourceTrackerExperimentSyncLive()
                     panels.render(UI,context)
                 end
             else
+                objectControls.clear(context,objectDeps)
                 scheduler.cancel(context)
                 if resourceTrackerExperimentVisualSpecs[seat]~=nil then
                     resourceTrackerExperimentVisualSpecs[seat]=nil
@@ -542,6 +555,60 @@ function resourceTrackerExperimentStatus()
 end
 
 -- Called from the production tracker layout only when its height changes.
+function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
+    if not liveMode then return end
+    local context=contexts and contexts[nextSeat]
+    if context then objectControls.clear(context,objectDeps) scheduler.cancel(context) end
+end
+
+local function planningOwner(seat,color)
+    if not liveMode or not contexts or UI.loading then return nil end
+    local context=contexts[seat]
+    local entry=liveEligible()[seat]
+    if not context or not entry or not entry.offturn or entry.color~=color or entry.hero~=context.hero
+        or context.color~=color or not context.visible or not context.expanded or not context.ready then return nil end
+    return context
+end
+
+-- Refresh before applying a physical click: a card can have changed mana,
+-- orientation, or mat since the previous rendered control.
+function resourceTrackerExperimentObjectClicked(player,button,id)
+    if not player or (button~="-1" and button~="-2") then return end
+    local seat,guid,action=objectControls.parse(id)
+    local context=seat and planningOwner(seat,player.color)
+    if not context or not context.planningControlObjects or not context.planningControlObjects[guid] then return end
+    if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
+    if not refreshBasic(context) or not context.planningControlObjects[guid] then return end
+    if action=="options" then
+        if not objectControls.choice(context,guid) then return end
+        context.openChoice=context.openChoice==guid and nil or guid
+        context.pendingTarget=nil
+        syncObjectControls(context)
+        return
+    end
+    local key=action:match("^choose_(.+)$")
+    local family=action:match("^target_(.+)$")
+    if key then
+        if button~="-1" or context.openChoice~=guid or not objectControls.select(context,guid,key) then return end
+    elseif family then
+        if not objectControls.beginTarget(context,guid,family,button) then return end
+    else return end
+    refreshBasic(context)
+end
+
+function resourceTrackerExperimentEnemyClicked(obj,color,alt)
+    if not liveMode or not obj then return end
+    for seat,context in pairs(contexts or {}) do
+        if context.color==color and context.planningEnemyObjects and context.planningEnemyObjects[obj.guid]
+            and planningOwner(seat,color)==context then
+            if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
+            if refreshBasic(context) and context.planningEnemyObjects[obj.guid]
+                and objectControls.finishTarget(context,obj.guid,alt==true) then refreshBasic(context) end
+            return
+        end
+    end
+end
+
 function resourceTrackerExperimentActiveLayoutChanged(height)
     if not liveMode or UI.loading then return end
     for _,context in pairs(contexts or {}) do
@@ -646,6 +713,7 @@ function resourceTrackerExperimentClick(player,button,id)
             if context.unitRead and not context.expanded and not context.phaseLock then units.reset(context) end
             publishVisuals(context)
             panels.render(UI,context)
+            syncObjectControls(context)
         end
     end
 end
@@ -713,5 +781,7 @@ end
 publishPublicUICallbacks({
     resourceTrackerExperimentClick=resourceTrackerExperimentClick,
     resourceTrackerExperimentViewClick=resourceTrackerExperimentViewClick,
-    resourceTrackerExperimentNoop=resourceTrackerExperimentNoop
+    resourceTrackerExperimentNoop=resourceTrackerExperimentNoop,
+    resourceTrackerExperimentObjectClicked=resourceTrackerExperimentObjectClicked,
+    resourceTrackerExperimentEnemyClicked=resourceTrackerExperimentEnemyClicked
 })

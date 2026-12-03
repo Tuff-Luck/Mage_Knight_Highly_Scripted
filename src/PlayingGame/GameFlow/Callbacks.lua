@@ -230,6 +230,7 @@ local expectedProtectedUICallbacks={
 	"proxyManaChoiceSelect","pursuingRampagers","unitReplacementCancel","unitReplacementSelectClicked","resourceCardsCombatWoundsSkipChanged","randomizedDragonHeadsSelection","randomSetup","resourceTracker","riseOfTheForgemasterOption",
 	"scenarioSelection","setBugReportComment","switchSetup","toggleDropDown","toggleScenarioEndAchieved","valueAdjust",
     "resourceTrackerExperimentClick","resourceTrackerExperimentViewClick","resourceTrackerExperimentNoop",
+    "resourceTrackerExperimentObjectClicked","resourceTrackerExperimentEnemyClicked",
 	"volkarePartial","volkareRetreat","wallAssaultChoice","zigguratPyramidInteract","MKRollDieButton",
 	--Dynamic Object UI / scenario controls
 	"adjustCityLevel","adjustOverkill","againstDragonAttackComplete","againstDragonAttendFull",

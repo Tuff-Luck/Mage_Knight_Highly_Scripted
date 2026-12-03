@@ -7225,6 +7225,7 @@ end
 -- Clear the outgoing seat before changing turnNumber so rewards, overlays,
 -- damage previews and locks cannot leak into the next player's combat.
 function resourceCardsBeforeTurnHandoff(nextSeat)
+    if resourceTrackerExperimentBeforeTurnHandoff~=nil then resourceTrackerExperimentBeforeTurnHandoff(nextSeat) end
     if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
     return trackerPrivate.trackerLifecycle.beforeTurnHandoff(nextSeat,function()
         selectedResourceByGUID={}

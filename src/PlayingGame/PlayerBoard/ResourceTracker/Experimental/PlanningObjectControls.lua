@@ -1,0 +1,261 @@
+-- Physical planning controls. Distinct IDs, per-seat draft data and no
+-- production assignment/choice callbacks. Preserve all unrelated object UI.
+local M={}
+local prefix="MKPlanning_"
+local enemyCallback="resourceTrackerExperimentEnemyClicked"
+local function seatPrefix(seat) return prefix..seat.."_" end
+function M.id(seat,guid,action)
+    return seatPrefix(seat)..guid.."_"..action
+end
+function M.parse(id)
+    if type(id)~="string" then return nil end
+    local seat,guid,action=id:match("^"..prefix.."(%d+)_([%da-fA-F]+)_(.+)$")
+    return tonumber(seat),guid,action
+end
+local function enabled(context)
+    return context.live and context.visible and context.expanded and context.ready
+end
+function M.choice(context,guid)
+    if context.phaseLock then return nil end
+    for _,row in ipairs(context.choiceRows or {}) do
+        if row.guid==guid then return row end
+    end
+end
+function M.targetRows(context)
+    local preview=context.combatPreview
+    if not preview or preview.deferred or preview.lockInvalid or preview.damageMode then return {} end
+    return (preview.locked and preview.attackRows or preview.rows) or {}
+end
+function M.target(context,guid,family)
+    for _,row in ipairs(M.targetRows(context)) do
+        if row.guid==guid and row.family==family then return row end
+    end
+end
+function M.select(context,guid,key)
+    local row=M.choice(context,guid)
+    if not row then return false end
+    for _,option in ipairs(row.options) do
+        if option.key==key then
+            local selected=context.selections[guid] or {}
+            if row.sideways then selected.sideways=key else selected.effect=key end
+            context.selections[guid]=selected
+            context.openChoice=nil
+            context.pendingTarget=nil
+            return true
+        end
+    end
+    return false
+end
+function M.beginTarget(context,guid,family,button)
+    local row=M.target(context,guid,family)
+    if not row or (button~="-1" and button~="-2") then return false end
+    local ranged=family=="ranged" or family=="siege"
+    if button=="-2" and not ranged then
+        context.combatDraft.assignments[row.key]=nil
+        context.pendingTarget=nil
+        return true
+    end
+    local phase=ranged and ((button=="-2" or context.phaseLock) and "attack" or "range") or family
+    local possible=false
+    for _,option in ipairs(row.options) do
+        if option.enemy and option.phase==phase then possible=true break end
+    end
+    if not possible then return false end
+    local pending=context.pendingTarget
+    if pending and pending.guid==guid and pending.family==family and pending.phase==phase then
+        context.pendingTarget=nil
+    else
+        context.pendingTarget={guid=guid,family=family,phase=phase}
+    end
+    context.openChoice=nil
+    return true
+end
+function M.pendingRow(context)
+    local pending=context.pendingTarget
+    local row=pending and M.target(context,pending.guid,pending.family)
+    if row then
+        for _,option in ipairs(row.options) do
+            if option.enemy and option.phase==pending.phase then return row,pending end
+        end
+    end
+    context.pendingTarget=nil
+end
+function M.finishTarget(context,guid,alt)
+    local row,pending=M.pendingRow(context)
+    if not row then return false end
+    for _,option in ipairs(row.options) do
+        if option.enemy==guid and option.phase==pending.phase then
+            if alt or context.combatDraft.assignments[row.key]==option.key then
+                context.combatDraft.assignments[row.key]=nil
+            else
+                context.combatDraft.assignments[row.key]=option.key
+            end
+            context.pendingTarget=nil
+            return true
+        end
+    end
+    return false
+end
+local function optionIcon(option)
+    local key=option.key:lower()
+    local label=(option.label or ""):lower()
+    for _,family in ipairs({"siege","ranged","block","attack","influence","healing","move"}) do
+        if key:find(family,1,true) or label:find(family,1,true) then
+            local elemental=key.." "..label
+            local fire=elemental:find("fire",1,true)~=nil
+            local ice=elemental:find("ice",1,true)~=nil
+            local cold=elemental:find("cold",1,true)~=nil
+            return family, (fire and (ice or cold)) and "IF" or fire and "F" or ice and "I" or nil
+        end
+    end
+    return nil
+end
+local function removeNative(obj)
+    local indexes={}
+    for _,button in ipairs(obj.getButtons() or {}) do
+        if button.click_function==enemyCallback then indexes[#indexes+1]=button.index end
+    end
+    table.sort(indexes,function(a,b) return a>b end)
+    for _,index in ipairs(indexes) do obj.removeButton(index) end
+end
+local function removeObject(guid,seat,deps)
+    local obj=deps.getObject(guid)
+    if obj and obj.UI then deps.removePrefixes(obj,{seatPrefix(seat)}) end
+end
+function M.clear(context,deps)
+    for guid in pairs(context.planningControlObjects or {}) do removeObject(guid,context.seat,deps) end
+    for guid in pairs(context.planningEnemyObjects or {}) do
+        local obj=deps.getObject(guid)
+        if obj then removeNative(obj) end
+    end
+    context.planningControlObjects={}
+    context.planningEnemyObjects={}
+    context.pendingTarget=nil
+    context.openChoice=nil
+end
+-- Clear serialized draft-only controls on multiplayer reload, without touching
+-- ordinary object controls. One load-time pass, not part of the scan loop.
+function M.cleanupSaved(objects,deps)
+    for _,obj in ipairs(objects or {}) do
+        if obj.UI then deps.removePrefixes(obj,{prefix}) end
+        if obj.getButtons then removeNative(obj) end
+    end
+end
+local function addButton(nodes,context,obj,spec,x,y,rotation,depth,scale,deps,blocked)
+    local icon=spec.icon and deps.icon(spec.icon)
+    if icon and blocked[icon.name] then icon=nil end
+    local a={id=M.id(context.seat,obj.guid,spec.action),
+        onClick="global/resourceTrackerExperimentObjectClicked",visibility=context.color,
+        position=x.." "..y.." "..depth,rotation=rotation,width="90",height="90",scale=scale,
+        colors=spec.active and "#387D30|#4CA940|#387D30|#387D30" or "#454D5D|#69798E|#444C63|#454D5D",
+        fontSize="55",textColor="#FFFFFF",textAlignment="MiddleCenter",tooltip=spec.tip or ""}
+    local node={tag="Button",attributes=a,value=icon and "" or (spec.fallback or "?")}
+    if icon then
+        node.children={{tag="Image",attributes={image=icon.name,width=82,height=82,
+            preserveAspect="true",raycastTarget="false",color="#FFFFFF",visibility=context.color}}}
+        if spec.mark then
+            node.children[#node.children+1]={tag="Text",attributes={text=spec.mark,width=82,height=82,
+                alignment="MiddleCenter",fontSize=62,fontStyle="Bold",color=spec.mark=="I" and "#68BEFF" or "#FF564A",
+                outline="#1C1514",outlineSize="2 -2",raycastTarget="false",visibility=context.color}}
+        end
+    end
+    nodes[#nodes+1]=node
+end
+local function renderObject(context,obj,specs,deps)
+    local old=deps.xml(obj.UI)
+    local nodes={}
+    local p=seatPrefix(context.seat)
+    for _,node in ipairs(old) do
+        local id=node.attributes and node.attributes.id
+        if type(id)~="string" or id:sub(1,#p)~=p then nodes[#nodes+1]=node end
+    end
+    local categories={}
+    for _,spec in ipairs(specs) do if spec.icon then categories[#categories+1]=spec.icon end end
+    local assets,blocked=deps.assets(obj.UI,categories)
+    blocked=blocked or {}
+    local posture=deps.posture(obj)
+    local rotation=posture=="sideways" and ((obj.getRotation()[2]%360<180) and "0 0 90" or "0 0 270") or "0 0 180"
+    local skill=deps.kind(obj)=="skill"
+    if obj.is_face_down then rotation="0 180 180" end
+    local depth=skill and (obj.is_face_down and "12" or "-12") or "-35"
+    local scale=skill and "0.58 0.58" or "0.25 0.25"
+    local spacing=skill and 65 or 44
+    for i,spec in ipairs(specs) do
+        local x=((#specs+1)/2-i)*spacing
+        addButton(nodes,context,obj,spec,x,skill and 0 or -12,rotation,depth,scale,deps,blocked)
+    end
+    if assets or not deps.same(old,nodes) then deps.setXml(obj.UI,nodes,assets) end
+end
+function M.sync(context,deps)
+    if not enabled(context) then M.clear(context,deps) return end
+    local desired={}
+    local function add(guid,spec)
+        desired[guid]=desired[guid] or {}
+        desired[guid][#desired[guid]+1]=spec
+    end
+    if not context.phaseLock then
+        for _,row in ipairs(context.choiceRows or {}) do
+            local expanded=context.openChoice==row.guid
+            for i,option in ipairs(row.options) do
+                local selected=option.key==row.selected
+                if expanded or selected or (not row.selected and i==1) then
+                    local icon,mark=optionIcon(option)
+                    add(row.guid,{action=expanded and "choose_"..option.key or "options",icon=icon,mark=mark,
+                        active=selected,fallback=(option.label or "?"):sub(1,2),tip=option.label})
+                end
+            end
+        end
+    end
+    local row,pending=M.pendingRow(context)
+    for _,target in ipairs(M.targetRows(context)) do
+        if context.openChoice~=target.guid then
+            local ranged=target.family=="ranged" or target.family=="siege"
+            add(target.guid,{action="target_"..target.family,icon="target",fallback="+",
+                active=pending and pending.guid==target.guid and pending.family==target.family,
+                tip=ranged and "Left: ranged/siege; right: regular attack. Then click an enemy."
+                    or "Click to target an enemy; right click clears."})
+        end
+    end
+    local prior=context.planningControlObjects or {}
+    local now={}
+    for guid,specs in pairs(desired) do
+        local obj=deps.getObject(guid)
+        if obj and obj.UI and deps.ready(obj) then
+            renderObject(context,obj,specs,deps)
+            now[guid]=true
+        end
+    end
+    for guid in pairs(prior) do if not now[guid] then removeObject(guid,context.seat,deps) end end
+    context.planningControlObjects=now
+    local enemies={}
+    if row then
+        for _,option in ipairs(row.options) do
+            local guid=option.enemy
+            if guid and option.phase==pending.phase and not guid:find("^group:") then
+                local obj=deps.getObject(guid)
+                if obj and deps.ready(obj) then
+                    enemies[guid]=true
+                    local present=false
+                    for _,button in ipairs(obj.getButtons() or {}) do
+                        if button.click_function==enemyCallback then present=true break end
+                    end
+                    if not present then
+                        local bounds=obj.getBounds()
+                        local scale=obj.getScale()
+                        local size=(bounds and bounds.size and bounds.size[1] or 1.5)/((scale and scale.x) or 1)*500
+                        obj.createButton({click_function=enemyCallback,function_owner=deps.owner,
+                            label="",position={0,0.25,0},rotation={0,0,0},width=size,height=size,color={0,0,0,0}})
+                    end
+                end
+            end
+        end
+    end
+    for guid in pairs(context.planningEnemyObjects or {}) do
+        if not enemies[guid] then
+            local obj=deps.getObject(guid)
+            if obj then removeNative(obj) end
+        end
+    end
+    context.planningEnemyObjects=enemies
+end
+return M
