@@ -65,9 +65,10 @@ end
 -- Readying permits more uses, but never a second combat activation of the
 -- same Unit during the turn. A printed multi-effect activation still counts
 -- as ONE use; noncombat choices in later uses remain available.
-function unitHistoryIsCombatAbility(ability,moveRole)
+function unitHistoryIsCombatAbility(ability,moveRole,influenceRole)
     if ability==nil then return false end
     if moveRole=="combat" and (tonumber(ability.move) or 0)>0 then return true end
+    if influenceRole=="combat" and (tonumber(ability.influence) or 0)>0 then return true end
     if ability.enemyEffect~=nil or ability.targetableEnemy==true
         or ability.attackTransform~=nil or ability.boostOtherUnits==true
         or ability.grantUnitResistances==true then return true end
@@ -81,22 +82,22 @@ function unitHistoryIsCombatAbility(ability,moveRole)
     return false
 end
 
-function unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+function unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
     if abilities==nil or decision==nil then return false end
     if abilities.multi==true then
         for index,chosen in pairs(decision.selected or {}) do
-            if chosen==true and unitHistoryIsCombatAbility(abilities[index],moveRole) then
+            if chosen==true and unitHistoryIsCombatAbility(abilities[index],moveRole,influenceRole) then
                 return true
             end
         end
         return false
     end
-    return unitHistoryIsCombatAbility(abilities[decision.index],moveRole)
+    return unitHistoryIsCombatAbility(abilities[decision.index],moveRole,influenceRole)
 end
 
 -- A choice change to an earlier use immediately changes eligibility; nothing
 -- here mutates the stored selections, paid mana snapshots, or target history.
-function unitHistoryCombatConflict(guid,useIndex,abilities,decisionFor,roleFor)
+function unitHistoryCombatConflict(guid,useIndex,abilities,decisionFor,roleFor,influenceRoleFor)
     if useIndex==nil or useIndex<=1 or type(decisionFor)~="function" then return false end
     local group=groupOf(guid)
     if group==nil then return false end
@@ -104,7 +105,8 @@ function unitHistoryCombatConflict(guid,useIndex,abilities,decisionFor,roleFor)
         local earlier=group.uses[index]
         if earlier~=nil and earlier.priorTurnSpent~=true
             and unitHistoryDecisionHasCombat(abilities,decisionFor(earlier),
-                roleFor~=nil and roleFor(unitHistoryKey(guid,index)) or nil) then
+                roleFor~=nil and roleFor(unitHistoryKey(guid,index)) or nil,
+                influenceRoleFor~=nil and influenceRoleFor(unitHistoryKey(guid,index),false) or nil) then
             return true
         end
     end
@@ -263,6 +265,7 @@ function unitHistoryTrim(guid,keep)
         local key=unitHistoryKey(guid,i)
         group.uses[i]=nil
         if gStates.resourceCardMoveRoles~=nil then gStates.resourceCardMoveRoles[key]=nil end
+        if gStates.resourceCardInfluenceRoles~=nil then gStates.resourceCardInfluenceRoles[key]=nil end
         if entry~=nil and entry.readiedBy~=nil then
             local link=gStates.unitReadyLinks and gStates.unitReadyLinks[entry.readiedBy]
             if link~=nil and link.unitGUID==guid then
@@ -432,6 +435,7 @@ function unitHistoryReleaseUnit(guid)
     end
     if gStates.unitResourceActivations~=nil then gStates.unitResourceActivations[guid]=nil end
     if gStates.resourceCardMoveRoles~=nil then gStates.resourceCardMoveRoles[guid]=nil end
+    if gStates.resourceCardInfluenceRoles~=nil then gStates.resourceCardInfluenceRoles[guid]=nil end
     if resourceCardsCombatForgetSource~=nil then resourceCardsCombatForgetSource(guid) end
     if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(guid) end
     if resourceUnitsPruneHistoricalTargets~=nil then resourceUnitsPruneHistoricalTargets(guid) end

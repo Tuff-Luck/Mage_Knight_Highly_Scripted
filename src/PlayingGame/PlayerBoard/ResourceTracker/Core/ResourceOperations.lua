@@ -195,7 +195,7 @@ function M.allocateInfluenceSpend(records,amount)
     local ordered={}
     for key,record in pairs(records) do
         record.influenceSpent=nil
-        if (tonumber((record.resources or {}).influence) or 0)>0 then
+        if record.influenceRole~="combat" and (tonumber((record.resources or {}).influence) or 0)>0 then
             ordered[#ordered+1]=key
         end
     end

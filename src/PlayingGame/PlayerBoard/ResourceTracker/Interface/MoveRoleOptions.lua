@@ -6,6 +6,40 @@ function M.producesMove(option,category)
         or (option.shapeshiftTargetGUID~=nil and category=="move"))
 end
 
+-- Influence shares the source-role choice contract but uses its own saved
+-- role: one physical source may contribute several resource families.
+function M.producesInfluence(option)
+    return option~=nil and (tonumber(option.influence) or 0)>0
+end
+
+function M.influenceAvailable(config,key)
+    return config~=nil and config.influenceRoleAvailable~=nil
+        and config.influenceRoleAvailable(key)==true
+end
+
+function M.influenceRole(config,key)
+    return config~=nil and config.influenceRole~=nil
+        and config.influenceRole(key,false) or "interaction"
+end
+
+function M.resolveInfluence(produces,available,requested)
+    if requested=="combat" then
+        if produces and available then return "combat",true end
+        return nil,false
+    end
+    return produces and "interaction" or nil,true
+end
+
+function M.influenceCategory(category,role)
+    return role=="combat" and "combatInfluence"..category or category
+end
+
+function M.decodeInfluenceCategory(category)
+    local original=category:match("^combatInfluence(.+)$")
+    if original~=nil then return original,"combat" end
+    return category,nil
+end
+
 function M.hasAlternative(producesMove,available)
     return producesMove and not not available
 end
@@ -36,7 +70,7 @@ function M.visibleRoles(dual,expanded,role)
 end
 
 function M.badge(role)
-    return role=="combat" and "C" or "M"
+    return role=="combat" and "C" or role=="interaction" and "I" or "M"
 end
 
 function M.badgeNode(letter)

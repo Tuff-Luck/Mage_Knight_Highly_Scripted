@@ -40,7 +40,9 @@ return function(deps)
         local combatBlocked=combatConfig.unitCombatBlocked~=nil
             and combatConfig.unitCombatBlocked(unit,abilities,useIndex) or false
         local moveRole=resourceCardsMoveRole(unitHistoryKey(unit.guid,useIndex),false)
-        local deniedCombat=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+        local influenceRole=moveOptions.influenceRole(combatConfig,unitHistoryKey(unit.guid,useIndex))
+        local combatInfluenceAvailable=moveOptions.influenceAvailable(combatConfig,unitHistoryKey(unit.guid,useIndex))
+        local deniedCombat=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
         local targetSpecs={}
         do
             local function addTarget(index)
@@ -57,6 +59,7 @@ return function(deps)
                 if category=="move" and resourceCardsMoveRole(numericKey,false)~="combat" then
                     category=nil
                 end
+                if category=="influence" and influenceRole~="combat" then category=nil end
                 if category~=nil and not resourceCardsHideAutomaticEnemyTarget(
                     numericKey,category,false) then
                     targetSpecs[#targetSpecs+1]={index=index,category=category,
@@ -87,7 +90,12 @@ return function(deps)
                 break
             end
         end
+        local hasInfluenceAbility=false
+        for _,index in ipairs(available) do
+            if moveOptions.producesInfluence(abilities[index]) then hasInfluenceAbility=true break end
+        end
         local hasChoices=#available>=2 or decision.ambiguous or hasMoveAbility
+            or (hasInfluenceAbility and combatInfluenceAvailable)
         if not hasChoices and #targetSpecs==0 then
             if choiceButtonShown[unit.guid]~="hidden" then
                 removeChoiceButtons(unit)
@@ -101,7 +109,8 @@ return function(deps)
         local combatMoveAvailable=combatConfig.moveRoleAvailable(unitHistoryKey(unit.guid,useIndex))==true
         local expanded=(decision.ambiguous and decision.index==nil and not abilities.paidChoiceExpandable)
             or (choiceExpandedByGUID[unit.guid]==true
-                and (#available>1 or (hasMoveAbility and combatMoveAvailable)))
+                and (#available>1 or (hasMoveAbility and combatMoveAvailable)
+                    or (hasInfluenceAbility and combatInfluenceAvailable)))
         local selectedKeys={}
         for i in pairs(decision.selected or {}) do selectedKeys[#selectedKeys+1]=tostring(i) end
         table.sort(selectedKeys)
@@ -114,6 +123,7 @@ return function(deps)
             ..":use="..tostring(useIndex)
             ..":move="..resourceCardsMoveRole(unitHistoryKey(unit.guid,useIndex),false)
             ..":combatMove="..tostring(combatMoveAvailable)
+            ..":influence="..influenceRole..":"..tostring(combatInfluenceAvailable)
             ..":cumbersome="..tostring(combatCalcOn and combatCumbersomeActive)
             ..":psychic="..tostring(combatPsychicActive)
             ..":combatBlocked="..tostring(combatBlocked)
@@ -128,9 +138,11 @@ return function(deps)
                 for _,index in ipairs(expanded and available or {selected or available[1]}) do
                     local dualMove=moveOptions.hasAlternative(moveOptions.producesMove(abilities[index]),combatMoveAvailable)
                     local id="ResourceCardChoice_"..unit.guid.."_unit"..index
-                    local showMovement,showCombat=moveOptions.visibleRoles(dualMove,expanded,moveRole)
+                    local dualInfluence=moveOptions.producesInfluence(abilities[index]) and combatInfluenceAvailable
+                    local showMovement,showCombat=moveOptions.visibleRoles(dualMove or dualInfluence,expanded,
+                        dualInfluence and influenceRole or moveRole)
                     if showMovement then needed[id]=true end
-                    if showCombat then needed[id.."Combat"]=true end
+                    if showCombat then needed[id..(dualInfluence and "InfluenceCombat" or "Combat")]=true end
                 end
             end
             if #targetLabels>0 then
@@ -166,8 +178,7 @@ return function(deps)
                 visibleAssets[#visibleAssets+1]="move"
                 seen.move=true
             end
-            if combatPsychicActive and ability.key=="influence"
-                and (tonumber(ability.influence) or 0)>0 then
+            if combatInfluenceAvailable and moveOptions.producesInfluence(ability) then
                 if not seen.block then visibleAssets[#visibleAssets+1]="block" seen.block=true end
                 if not seen.influence then
                     visibleAssets[#visibleAssets+1]="influence" seen.influence=true
@@ -231,19 +242,6 @@ return function(deps)
                     button.children={{tag="Image",attributes={
                         image=icon.name,width=82,height=82,preserveAspect="true",
                         raycastTarget="false",color="#FFFFFF"}}}
-                    if combatPsychicActive and ability.key=="influence"
-                        and (tonumber(ability.influence) or 0)>0 then
-                        local shield=resourceCardsChoiceIcon("block")
-                        local influence=resourceCardsChoiceIcon("influence")
-                        if shield~=nil and influence~=nil
-                            and not blocked[shield.name] and not blocked[influence.name] then
-                            button.children={{tag="Image",attributes={
-                                image=shield.name,width=82,height=82,preserveAspect="true",
-                                raycastTarget="false",color="#FFFFFF"}},
-                                {tag="Image",attributes={image=influence.name,width=82,height=82,
-                                    preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}}
-                        end
-                    end
                     if ability.iconOverlay~=nil then
                         button.children[#button.children+1]={tag="Text",attributes={
                             text=ability.iconOverlay,width=82,height=82,
@@ -253,9 +251,11 @@ return function(deps)
                             raycastTarget="false"}}
                     end
                 end
-                if moveOptions.producesMove(ability) then
-                    local phase=moveRole
-                    local showMovement,showCombat=moveOptions.visibleRoles(combatMoveAvailable,expanded,phase)
+                local influenceChoice=moveOptions.producesInfluence(ability) and combatInfluenceAvailable
+                if moveOptions.producesMove(ability) or influenceChoice then
+                    local phase=influenceChoice and influenceRole or moveRole
+                    local dual=influenceChoice or combatMoveAvailable
+                    local showMovement,showCombat=moveOptions.visibleRoles(dual,expanded,phase)
                     -- Only the chosen role is visible in the collapsed menu.
                     local isMovement=phase~="combat"
                     button.attributes.colors=active and isMovement and invalidCombat
@@ -264,10 +264,10 @@ return function(deps)
                         and "#387D30|#4CA940|#387D30|#387D30"
                         or "#454D5D|#69798E|#444C63|#454D5D"
                     button.children=button.children or {}
-                    button.children[#button.children+1]=moveOptions.badgeNode(moveOptions.badge("movement"))
-                    if combatMoveAvailable then
+                    button.children[#button.children+1]=moveOptions.badgeNode(moveOptions.badge(influenceChoice and "interaction" or "movement"))
+                    if dual then
                         local combatButton={tag="Button",attributes={
-                        id="ResourceCardChoice_"..unit.guid.."_unit"..index.."Combat",
+                        id="ResourceCardChoice_"..unit.guid.."_unit"..index..(influenceChoice and "InfluenceCombat" or "Combat"),
                         onClick="global/resourceUnitsChoiceClicked",
                         position=tostring(baseX-(expanded and (#indices+columnIndex-1) or 0)*columnSpacing)
                             .." "..tostring(y).." -35",
@@ -279,13 +279,21 @@ return function(deps)
                             or "#454D5D|#69798E|#444C63|#454D5D",
                         fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"},
                         value="C"}
-                        local movement=resourceCardsChoiceIcon("move")
+                        local movement=resourceCardsChoiceIcon(influenceChoice and "block" or "move")
                         if movement~=nil and not blocked[movement.name] then
                             combatButton.value=""
                             combatButton.children={{tag="Image",attributes={
                                 image=movement.name,width=82,height=82,preserveAspect="true",
                                 raycastTarget="false",color="#FFFFFF"}},
                                 moveOptions.badgeNode(moveOptions.badge("combat"))}
+                            if influenceChoice then
+                                local influence=resourceCardsChoiceIcon("influence")
+                                if influence~=nil and not blocked[influence.name] then
+                                    table.insert(combatButton.children,2,{tag="Image",attributes={
+                                        image=influence.name,width=48,height=48,preserveAspect="true",
+                                        raycastTarget="false",color="#FFFFFF"}})
+                                end
+                            end
                         end
                         if showMovement then xml[#xml+1]=button end
                         if showCombat then xml[#xml+1]=combatButton end

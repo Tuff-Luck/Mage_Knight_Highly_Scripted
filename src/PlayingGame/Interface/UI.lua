@@ -2558,10 +2558,12 @@ function refreshResourceTrackerText()
     setResourceTrackerText("InfluAmountPlainText",{RESOURCE_TRACKER_FIELDS.InfluAmountPlain[3],influenceBase})
     showRow("InfluAmountPhysi",influenceGenerated~=influenceBase)
     setResourceTrackerText("InfluAmountPhysiText",{RESOURCE_TRACKER_FIELDS.InfluAmountPhysi[3],influenceGenerated})
-    local diplomacyBlock,psychicPool
+    local diplomacyBlock,psychicPool,combatInfluence
     if resourceCardsCombatInfluenceDisplay~=nil then
-        diplomacyBlock,psychicPool=resourceCardsCombatInfluenceDisplay()
+        diplomacyBlock,psychicPool,combatInfluence=resourceCardsCombatInfluenceDisplay()
     end
+    showRow("CombatInfluence",(combatInfluence or 0)>0)
+    setResourceTrackerText("CombatInfluenceText",{"{en}Combat Influence : {it}Influenza in combattimento : {ru}Влияние в бою: {zh-tw}戰鬥影響力：{zh-cn}战斗影响力：{ko}전투 영향력 : {es}Influencia en combate : {fr}Influence en combat : {pt-br}Influência em combate : {de}Einfluss im Kampf : ",combatInfluence or 0})
     showRow("InfluDiplomacyBlock",diplomacyBlock~=nil)
     setResourceTrackerText("InfluDiplomacyBlockText",{"{en}Diplomacy Block : {it}Blocco Diplomazia : {ru}Блок дипломатии: {zh-tw}外交格檔：{zh-cn}外交格挡：{ko}외교 방어 : {es}Bloqueo Diplomacia : {fr}Bloc Diplomatie : {pt-br}Bloqueio Diplomacia : {de}Diplomatie-Block : ",diplomacyBlock or 0})
     showRow("InfluPsychicPool",psychicPool~=nil and (psychicPool>0 or diplomacyBlock~=nil))
@@ -2614,6 +2616,7 @@ function resetResourceTrackerState()
 								influence=	{generated=0, reputation=0, cityShields=0},
 								healing=	{healing=0}}
 		gStates.resourceCardMoveRoles={}
+		gStates.resourceCardInfluenceRoles={}
 		gStates.moveCost={["plains"]=2, ["hills"]=3, ["forest"]=5, ["wasteland"]=4, ["desert"]=3, ["swamp"]=5, ["lake"]=999, ["mountain"]=999, ["city"]=2, ["explore"]=2}
 		if gStates.dayRound==true then gStates.moveCost={["plains"]=2, ["hills"]=3, ["forest"]=3, ["wasteland"]=4, ["desert"]=5, ["swamp"]=5, ["lake"]=999, ["mountain"]=999, ["city"]=2, ["explore"]=2} end
 end

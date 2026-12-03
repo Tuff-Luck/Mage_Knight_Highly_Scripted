@@ -346,6 +346,37 @@ combatConfig.moveRoleAvailable=function(guid)
         or (gStates~=nil and gStates.resourceCardMoveRoles~=nil
             and gStates.resourceCardMoveRoles[guid]=="combat")
 end
+-- Influence mirrors Move's persistent source role. Only a live Psychic
+-- attack or a resolved Diplomacy enables a new Combat Influence choice.
+combatConfig.influenceCanUse=function()
+    if not combatCalcOn then return false end
+    if combatPsychicActive then return true end
+    local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    local scan=active~=nil and resourceCardScanBySeat[active.seatPos] or nil
+    local cards=combatConfig.influenceScanRecords or (scan~=nil and scan.cards)
+    local diplomacy=cards~=nil and cards["8c3de6"] or nil
+    return diplomacy~=nil and diplomacy.combatConversion=="diplomacy"
+end
+combatConfig.influenceRoleAvailable=function(guid)
+    return combatConfig.influenceCanUse()
+        or (gStates~=nil and gStates.resourceCardInfluenceRoles~=nil
+            and gStates.resourceCardInfluenceRoles[guid]=="combat")
+        or false
+end
+combatConfig.influenceRole=function(guid,assign)
+    if gStates==nil or guid==nil then return "interaction" end
+    local roles=gStates.resourceCardInfluenceRoles or {}
+    local role=roles[guid]
+    if role~="interaction" and role~="combat" then
+        role=combatConfig.influenceCanUse() and "combat" or "interaction"
+        if assign then
+            gStates.resourceCardInfluenceRoles=roles
+            roles[guid]=role
+        end
+    end
+    return role
+end
+
 function resourceCardsEnemyPresent()
     return combatEnemyInPlay==true
 end
@@ -603,7 +634,8 @@ combatConfig.conversionFor=function(seat,kind,preview,reservations)
             if kind=="agility" and amount>0 and resourceCardsMoveRole(sourceGUID,true)~="combat" then
                 amount=0
             elseif field=="influence" then
-                amount=math.max(0,amount-(tonumber(record.influenceSpent) or 0))
+                amount=record.influenceRole=="combat"
+                    and math.max(0,amount-(tonumber(record.influenceSpent) or 0)) or 0
             end
             -- Split-target cards put Move/Influence on their Block source.
             -- Use the same reservation in the counter and physical payment.
@@ -755,7 +787,7 @@ local function combatAssignmentSources(seat)
             end
             local psychicInfluence=tonumber(effective.influence) or 0
             local diplomacyCard=scan~=nil and scan.cards["8c3de6"] or nil
-            if psychicInfluence>0 and (combatPsychicActive
+            if psychicInfluence>0 and record.influenceRole=="combat" and (combatPsychicActive
                 or (diplomacyCard~=nil and diplomacyCard.combatConversion=="diplomacy")) then
                 local source=ensureSource("block")
                 source.autoInfluencePool=psychicInfluence
@@ -4608,17 +4640,20 @@ end
 -- Display the shared Influence pool without adding converted points to
 -- ordinary generated Block (or counting Psychic Influence twice).
 function resourceCardsCombatInfluenceDisplay()
-    if not resourceCardsPanelOpen() or not combatCalcOn then return nil,nil end
+    if not resourceCardsPanelOpen() then return nil,nil,0 end
     local seat=combatAssignmentActiveSeat()
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
-    if scan==nil or scan.cards==nil then return nil,nil end
+    if scan==nil or scan.cards==nil then return nil,nil,0 end
     local card=scan.cards["8c3de6"]
-    local diplomacy=card~=nil and card.combatConversion=="diplomacy"
+    local diplomacy=combatCalcOn and card~=nil and card.combatConversion=="diplomacy"
     local pool=0
     for _,record in pairs(scan.cards) do
-        pool=pool+math.max(0,(tonumber(record.resources~=nil and record.resources.influence) or 0)
-            -(tonumber(record.influenceSpent) or 0))
+        if record.influenceRole=="combat" then
+            pool=pool+math.max(0,(tonumber(record.resources~=nil and record.resources.influence) or 0)
+                -(tonumber(record.influenceSpent) or 0))
+        end
     end
+    if not combatCalcOn then return nil,nil,pool end
     local lock=combatPhaseLock(seat)
     local preview=lock or combatConfig.phasePreview
     local converted=0
@@ -4632,7 +4667,7 @@ function resourceCardsCombatInfluenceDisplay()
     end
     converted=math.min(pool,converted)
     local psychic=math.max(0,pool-converted)
-    return diplomacy and converted or nil,combatPsychicActive and psychic or nil
+    return diplomacy and converted or nil,combatPsychicActive and psychic or nil,pool
 end
 
 function resourceCardsCurrentTotals()
@@ -4990,8 +5025,7 @@ combatConfig.compositeChoicePhase=function(guid,choice)
     local data=gameCards[guid]
     local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
     if found.influence then
-        if combatCalcOn and (combatPsychicActive
-            or (rule~=nil and rule.combatConversion=="diplomacy")) then
+        if combatConfig.influenceRole~=nil and combatConfig.influenceRole(guid,false)=="combat" then
             return "block"
         end
         return "influence"
@@ -6189,7 +6223,8 @@ combatConfig.unitCombatBlocked=function(unit,abilities,useIndex)
     return unitHistoryCombatConflict(unit.guid,useIndex,abilities,function(activation)
         return unitManaDecision(unit,abilities,activation,
             activation.frozenCounts or activation.lastCounts)
-    end,function(key) return resourceCardsMoveRole(key,false) end)
+    end,function(key) return resourceCardsMoveRole(key,false) end,
+        combatConfig.influenceRole)
 end
 
 -- A Source die used earlier this turn disallows Who Needs Magic?'s +3.
@@ -6553,6 +6588,7 @@ local function renderSeat(seatPos)
     end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.payments",scanStage) end
     local current,records,totals={}, {}, {}
+    combatConfig.influenceScanRecords=records
     local usesCurrentHexBlock=false
     local usesCurrentHexHealing=false
     local ignoreSiteFortifications=false
@@ -6760,6 +6796,8 @@ local function renderSeat(seatPos)
         end,
     })
 
+    -- Assign physical Influence to its role before any interaction spending.
+    trackerPrivate.unitScan.splitInfluenceRoles(records,totals,combatConfig.influenceRole)
     local ruthlessReadySpent,readyNeedsRescan,influenceAction
     ruthlessReadySpent,readyNeedsRescan,influenceAction=
         trackerPrivate.unitScan.payReadyInfluence({
@@ -6785,6 +6823,7 @@ local function renderSeat(seatPos)
             .." units="..tostring(unitState~=nil and #(unitState.units or {}) or 0)
             ,descriptions)
     end
+    combatConfig.influenceScanRecords=nil
     trackerPrivate.scanPublication.publish({
         seatPos=seatPos, records=records, resourceCardsMoveRole=resourceCardsMoveRole,
         defenseManaPayments=usedMana,
@@ -7080,7 +7119,7 @@ function resourceUnitsPruneHistoricalTargets(unitGUID)
 end
 
 function resourceUnitsChoiceClicked(player,value,id)
-    return trackerPrivate.unitManagement.choiceClicked(player,value,id,combatConfig.moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat)
+    return trackerPrivate.unitManagement.choiceClicked(player,value,id,combatConfig.moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat,combatConfig)
 end
 
 -- Release a temporary offered Unit without touching Command activations.

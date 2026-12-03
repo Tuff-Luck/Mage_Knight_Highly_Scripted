@@ -135,8 +135,9 @@ function M.process(context)
                 end
                 local decision=unitManaDecision(unit,abilities,activation,counts)
                 local moveRole=combatConfig.unitMoveRole(recordKey,false)
+                local influenceRole=combatConfig.influenceRole~=nil and combatConfig.influenceRole(recordKey,false) or nil
                 local deniedCombat=combatConfig.unitCombatBlocked(unit,abilities,useIndex)
-                    and unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+                    and unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
                 if activation.callOffer and unitSiteMode=="one"
                     and chosenSiteUnit==nil then
                     chosenSiteUnit=unitGUID
@@ -161,6 +162,10 @@ function M.process(context)
                     if selected~=nil and (tonumber(selected.move) or 0)>0
                         and unitAbilityPaid(selected,counts) then
                         combatConfig.unitMoveRole(recordKey,true)
+                    end
+                    if selected~=nil and (tonumber(selected.influence) or 0)>0
+                        and unitAbilityPaid(selected,counts) and combatConfig.influenceRole~=nil then
+                        combatConfig.influenceRole(recordKey,true)
                     end
                     local resources=not deniedCombat and selected~=nil
                         and trackerPrivate.unitEffects.unitAbilityResources(selected,counts,crystalCounts,
@@ -369,6 +374,21 @@ function M.markTransforms(context)
             end
         end
     end
+end
+
+-- Partition once per scan before ordinary Ready/Heal and recruitment costs.
+-- Printed resource records remain intact for the card and Unit controls.
+function M.splitInfluenceRoles(records,totals,roleFor)
+    local combat=0
+    for key,record in pairs(records) do
+        local amount=math.max(0,tonumber((record.resources or {}).influence) or 0)
+        if amount>0 then
+            record.influenceRole=roleFor(key,true)
+            if record.influenceRole=="combat" then combat=combat+amount end
+        end
+    end
+    totals.combatInfluence=combat
+    totals.influence=(tonumber(totals.influence) or 0)-combat
 end
 
 function M.payReadyInfluence(context)
