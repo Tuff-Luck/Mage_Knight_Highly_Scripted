@@ -848,7 +848,7 @@ local function combatAssignmentSources(seat)
     end
     local record=scan~=nil and scan.cards["8c3de6"] or nil
     if record~=nil and record.combatConversion=="diplomacy" then
-        local diplomacy=combatConfig.conversionFor(seat,"diplomacy",false,{})
+        local diplomacy=combatConfig.conversionFor(seat,"diplomacy",false,{}) or {element="F"}
         local key=not record.powered and "block"
             or diplomacy.element=="I" and "blockIce" or "blockFire"
         if record.repeatLink~=nil and record.repeatLink.count>1 then
@@ -3510,7 +3510,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
     if not hasRequest then return end
     observation=observation or {}
     local seatScan=seat~=nil and resourceCardScanBySeat[seat] or nil
-    local previewEntries=combatFrozenCopy(entries)
+    local previewEntries=combatFrozenCopy(entries) or {}
     local previewSources=combatFrozenCopy(sources)
     if lock~=nil then previewSources=combatPhaseLockSources(lock,previewSources) end
     local rowByGUID={}
@@ -3548,7 +3548,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
             end
         end
     end
-    local defendedEntries,rangeDead,earlyRows=nil,{},nil
+    local defendedEntries,rangeDead,earlyRows={},{},{}
     local woundedBeforeAttack,paralysisAttackCards={},{}
     local function rangeState(index)
         local copy=combatFrozenCopy(previewEntries)
@@ -3584,7 +3584,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
         -- the real phase, once after all Ranged permissions have been allocated.
         combatConfig.applyExplosiveBoltRange(previewEntries,groups,allocated,previewSources,true)
         trackerPrivate.flameWave(previewEntries,groups,allocated,previewSources)
-        defendedEntries=combatFrozenCopy(previewEntries)
+        defendedEntries=combatFrozenCopy(previewEntries) or {}
         combatApplyDefend(defendedEntries,groups,allocated)
         for _,group in ipairs(groups) do
             local members,assigned=trackerPrivate.enemyGroups.collect(group,defendedEntries,allocated)
@@ -3599,7 +3599,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
     end
     local function prepareAttack()
         if lock~=nil then
-            earlyRows=combatFrozenCopy(lock.rowBlock or {})
+            earlyRows=combatFrozenCopy(lock.rowBlock or {}) or {}
             for i,saved in ipairs(lock.earlyGroups or {}) do
                 local group=groups[i]
                 if group~=nil then
@@ -3738,14 +3738,14 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
             if group==nil or previewEntries[index].attackOnly then return false,false end
             if group.rangeDefeated or group.destroyed or previewEntries[index].rangeDead then return true end
             if woundedBeforeAttack[source.guid] or paralysisAttackCards[source.guid] then return false,false end
-            local probeGroup=combatFrozenCopy(group)
+            local probeGroup=combatFrozenCopy(group) or {}
             probeGroup.sources={}
             for _,member in ipairs(group.members) do
                 for _,source in ipairs((allocated[member] or {sources={}}).sources) do
                     probeGroup.sources[#probeGroup.sources+1]=combatFrozenCopy(source)
                 end
             end
-            local probeEntries=combatFrozenCopy(previewEntries)
+            local probeEntries=combatFrozenCopy(previewEntries) or {}
             trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},
                 woundedBeforeAttack,paralysisAttackCards,gStates~=nil and gStates.forkedLightningPhase or nil)
             local progress
