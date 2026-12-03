@@ -5,7 +5,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     attackAssignmentsIsTargeting,attackAssignmentsEnsureTarget,combatSourceArrowKind,
     combatEnemyAttacks,divisibleResources,scanOfActiveSeat,combatSourceKeepsLock)
     local function clearUnavailableMoveTarget(source,state)
-        if not source.phaseLocked and (source.move or 0)>0 and (source.ranged or 0)+(source.siege or 0)
+        if not source.phaseLocked and not source.autoPsychic and (source.move or 0)>0 and (source.ranged or 0)+(source.siege or 0)
             +(source.block or 0)+(source.attack or 0)+(source.psychicInfluence or 0)==0 then
             state.explicit[source.key]=nil
             state.targets[source.key]=nil
@@ -75,7 +75,8 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             attackAssignmentsClearForObject(source.key)
             targetGUID,targetIndex=nil,nil
         end
-        if (source.forkedLightning or source.flexibleDefense) and targetIndex~=nil
+        if (source.forkedLightning or source.flexibleDefense or source.autoInfluencePool~=nil)
+            and not source.phaseLocked and targetIndex~=nil
             and not resourceCardsCombatTargetAcceptsSource(source.key,targetGUID,source) then
             combatAssignmentState.targets[source.key]=nil
             combatAssignmentState.explicit[source.key]=nil
