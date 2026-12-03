@@ -4802,12 +4802,20 @@ local function setHighlight(obj,kind,powered)
         return
     end
     local choice=kind..(powered and "Bright" or "Normal")
-    if shown[obj.guid]==choice then return end
+    local reclaimed=resourceTrackerExperimentRelinquishHighlight~=nil and resourceTrackerExperimentRelinquishHighlight(obj.guid)
+    if shown[obj.guid]==choice and not reclaimed then return end
     -- Omit duration: TTS keeps this highlight until highlightOff() is called.
     obj.highlightOn(trackerPrivate.palette[kind][powered and 2 or 1])
     shown[obj.guid]=choice
 end
 
+
+-- Read-only access for the experimental planning renderer.
+function resourceCardsProductionHighlightOwns(guid) return shown[guid]~=nil end
+function resourceCardsProductionHighlightColor(kind,powered)
+    local colors=trackerPrivate.palette[kind]
+    return colors and colors[powered and 2 or 1] or nil
+end
 
 -- Only a deliberately tilted card can pay a discard cost, not an upright
 -- action or a fully sideways +1 play (notably Improvisation).

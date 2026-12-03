@@ -17,14 +17,41 @@ local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Re
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews")
 local objectControls=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls")
+local highlights=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHighlights")
 local originalXml,contexts=nil,nil
 local liveMode,liveWaiting,liveXmlKnown=false,false,false
 local objectDeps={getObject=function(guid) return getObjectFromGUID(guid) end,
     xml=resourceObjectUiXmlTable,setXml=resourceObjectUiSetTable,same=resourceObjectUiSameXML,
     removePrefixes=resourceObjectUiRemovePrefixes,icon=resourceCardsChoiceIcon,assets=resourceCardsChoiceAssetsFor,
     posture=physical.cardPosture,kind=physical.resourceObjectKind,ready=physical.readyForXZ,owner=Global}
+local highlightDeps={
+    getObject=objectDeps.getObject,ready=physical.readyForXZ,kind=physical.resourceObjectKind,
+    crystal=function(obj) return isManaTokenFigurine(obj) end,
+    cardData=function(guid) return gameCards[guid] end,
+    productionOwns=function(guid) return resourceCardsProductionHighlightOwns(guid) end,
+    color=function(kind,powered) return resourceCardsProductionHighlightColor(kind,powered) end,
+    belongs=function(context,obj)
+        local playGUID=playerPlayAreas and playerPlayAreas[context.seat]
+        local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
+        local play=playGUID and getObjectFromGUID(playGUID)
+        local unit=unitGUID and getObjectFromGUID(unitGUID)
+        return context.members and context.members[obj.guid]
+            and (physical.zoneFootprintContainsXZ(obj,play) or physical.zoneFootprintContainsXZ(obj,unit))
+    end
+}
+function resourceTrackerExperimentRelinquishHighlight(guid)
+    return highlights.relinquish(guid)
+end
+local function clearPlanningObjects(context)
+    objectControls.clear(context,objectDeps)
+    highlights.clear(context,highlightDeps)
+    context.desiredHighlights=nil
+end
 local function syncObjectControls(context)
-    if context.live then objectControls.sync(context,objectDeps) end
+    if context.live then
+        objectControls.sync(context,objectDeps)
+        highlights.sync(context,context.desiredHighlights or {},highlightDeps)
+    end
 end
 
 local function publishVisuals(context)
@@ -46,6 +73,7 @@ local function readBasic(context)
     local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
     local zone=guid~=nil and getObjectFromGUID(guid) or nil
     if zone==nil then
+        context.desiredHighlights=nil
         context.readingText="No play area for this seat"
         context.move=0
         context.phaseCandidate=nil
@@ -55,6 +83,8 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
         local objects=zone.getObjects()
+        local highlightObjects={}
+        if context.live then for _,obj in ipairs(objects) do highlightObjects[#highlightObjects+1]=obj end end
         local unitState=nil
         local unitManaDeferred=false
         local unitCounts,unitOwners=nil,nil
@@ -72,7 +102,10 @@ local function readBasic(context)
                 local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
                 local unitZone=unitGUID and getObjectFromGUID(unitGUID)
                 local unitObjects=unitZone and unitZone.getObjects() or {}
-                for _,obj in ipairs(unitObjects) do if obj.guid~=nil then observedMembers[obj.guid]=true end end
+                for _,obj in ipairs(unitObjects) do
+                    if obj.guid~=nil then observedMembers[obj.guid]=true end
+                    if context.live then highlightObjects[#highlightObjects+1]=obj end
+                end
                 unitCounts,unitOwners=units.payments(unitState,objects,unitObjects,physical)
             end
             for _,entry in ipairs(unitState and unitState.units or {}) do
@@ -198,6 +231,10 @@ local function readBasic(context)
                 context.combatPreview.lockReason=reason
             end
         end
+        if context.live then
+            result.unitManaOwners=unitOwners
+            context.desiredHighlights=highlights.project(result,highlightObjects,highlightDeps)
+        end
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)..(unitManaDeferred and " / unit mana deferred" or "")
         choices.setRows(context,result.choiceRows)
@@ -247,7 +284,7 @@ local function refreshBasic(context)
     context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
     publishVisuals(context)
     panels.render(UI,context)
-    if context.live then objectControls.clear(context,objectDeps) end
+    if context.live then clearPlanningObjects(context) end
     print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
     return false
 end
@@ -483,7 +520,7 @@ function resourceTrackerExperimentSyncLive()
     for seat=1,4 do
         local entry,context=eligible[seat],contexts[seat]
         if context and (not entry or context.hero~=entry.hero) then
-            objectControls.clear(context,objectDeps)
+            clearPlanningObjects(context)
             scheduler.cancel(context)
             resourceTrackerExperimentVisualSpecs[seat]=nil
             cleared=true
@@ -505,7 +542,7 @@ function resourceTrackerExperimentSyncLive()
                     panels.render(UI,context)
                 end
             else
-                objectControls.clear(context,objectDeps)
+                clearPlanningObjects(context)
                 scheduler.cancel(context)
                 if resourceTrackerExperimentVisualSpecs[seat]~=nil then
                     resourceTrackerExperimentVisualSpecs[seat]=nil
@@ -558,7 +595,7 @@ end
 function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
     if not liveMode then return end
     local context=contexts and contexts[nextSeat]
-    if context then objectControls.clear(context,objectDeps) scheduler.cancel(context) end
+    if context then clearPlanningObjects(context) scheduler.cancel(context) end
 end
 
 local function planningOwner(seat,color)

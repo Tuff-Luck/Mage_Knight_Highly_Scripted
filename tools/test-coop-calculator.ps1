@@ -15,6 +15,7 @@ $tests = @(
     "tools/test-multiplayer-live-views.lua",
     "tools/test-multiplayer-bootstrap.lua",
     "tools/test-planning-object-controls.lua",
+    "tools/test-planning-highlights.lua",
     "tools/test-resource-tracker-viewers.lua",
     "tools/test-planning-action-links.lua",
     "tools/test-planning-choice-controls.lua",

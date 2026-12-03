@@ -203,7 +203,7 @@ function M.click(contexts,color,button,id)
         if not context.basicRead then
             context.move=math.max(0,context.move+(button=="-1" and 1 or -1))
         end
-    elseif control=="ProbeChoice" and context.expanded and context.choiceControls
+    elseif not context.live and control=="ProbeChoice" and context.expanded and context.choiceControls
         and (button=="-1" or button=="-2") then
         return context,"choice"
     elseif context.expanded and context.combatRead and (button=="-1" or button=="-2") then
@@ -261,10 +261,6 @@ local function renderLive(ui,context)
             end
         end
     end
-    local choice=context.choiceControls and context.choiceGUID~=nil
-    active("ProbeChoice",choice)
-    set("ProbeChoiceText","text",context.choiceLabel or "")
-    if choice then height=height+27 end
     local read=context.lastRead
     local warning=read and (read.error and "Planning: read failed" or
         ((read.skipped or 0)>0 or read.manaDeferred or read.unitManaDeferred or read.unsettled or read.partial)
@@ -409,7 +405,7 @@ function M.initialize(ui,context)
 end
 -- These IDs are preallocated in UI/MultiplayerCalculator.xml.
 local liveIds={"ViewSwitch","ViewSwitchText","ResourceTracker","ResourceTrackerDetail","DisplayResourceTrackerDetails",
-    "DisplayResourceTrackerDetailsImage","resourceTrackerText","Canary","ProbeChoice","ProbeChoiceText",
+    "DisplayResourceTrackerDetailsImage","resourceTrackerText","Canary",
     "CombatEnemyPanel","ProbeCombatText","DraftControls","ProbeTarget","ProbeEnemy","ProbeGroup","ProbeDamage"}
 for _,family in ipairs(liveFamilies) do
     local prefix=family[1]
