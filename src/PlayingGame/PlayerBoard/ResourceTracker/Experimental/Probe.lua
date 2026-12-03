@@ -19,6 +19,7 @@ local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Li
 local objectControls=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls")
 local highlights=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHighlights")
 local observation=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObservation")
+local handoff=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHandoff")
 local originalXml,contexts=nil,nil
 local liveMode,liveWaiting,liveXmlKnown=false,false,false
 local objectDeps={getObject=function(guid) return getObjectFromGUID(guid) end,
@@ -616,9 +617,29 @@ end
 
 -- Called from the production tracker layout only when its height changes.
 function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
-    if not liveMode then return end
-    local context=contexts and contexts[nextSeat]
+    if not liveMode or not contexts then return nil end
+    local current=turnOrder and turnOrder[gStates.turnNumber]
+    if current and current.seatPos==nextSeat then return nil end
+    local context=contexts[nextSeat]
+    local snapshot=handoff.capture(context,gStates)
     if context then clearPlanningObjects(context) scheduler.cancel(context) end
+    -- A completed active turn must not seed that hero's next planning draft.
+    local outgoing=current and contexts[current.seatPos]
+    if outgoing then
+        clearPlanningObjects(outgoing)
+        scheduler.cancel(outgoing)
+        outgoing.selections={}
+        outgoing.combatDraft={assignments={}}
+        outgoing.damageDraft={targets={}}
+        outgoing.phaseLock=nil
+        outgoing.phaseCandidate=nil
+        outgoing.combatPreview=nil
+        outgoing.choiceRows={}
+        outgoing.playCandidates={}
+        outgoing.lastRead=nil
+        units.reset(outgoing)
+    end
+    return snapshot
 end
 
 local function planningOwner(seat,color)

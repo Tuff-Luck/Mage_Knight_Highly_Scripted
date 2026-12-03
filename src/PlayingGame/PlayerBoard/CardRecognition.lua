@@ -4233,6 +4233,9 @@ local function refreshCombatEnemyPanel(monsters,calculated)
     if calculated==true then active=combatCalcOn
     else active=combatCalcUpdate(monsters) end
     if not active then
+        if calculated==true and trackerPrivate.planningHandoff and trackerPrivate.planningHandoff.choicesApplied then
+            trackerPrivate.planningHandoff=nil
+        end
         -- A closed calculator is already clean; don't repeatedly delete/rebuild overlays.
         if not combatConfig.shutdownClean then combatCalcShutdown() end
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("combat.inactive") end
@@ -4300,6 +4303,16 @@ local function refreshCombatEnemyPanel(monsters,calculated)
     end
     local lock=combatPhaseLock(currentSeat)
     local sources=combatAssignmentSources(currentSeat)
+    -- Only consume draft target intent after a fresh production scan has
+    -- published its actual source list and current enemy entries.
+    local handoff=trackerPrivate.planningHandoff
+    if calculated==true and handoff and handoff.choicesApplied then
+        trackerPrivate.planningHandoff=nil
+        if lock==nil and trackerPrivate.planningHandoffPolicy.matches(handoff,turnOrder[gStates.turnNumber],gStates) then
+            trackerPrivate.planningHandoffPolicy.targets(handoff,sources,entries,combatAssignmentState,combatAssignmentJoined,
+                function(source,target) return resourceCardsCombatTargetAcceptsSource(source.key,target,source) end)
+        end
+    end
     if lock~=nil then
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
@@ -6488,6 +6501,17 @@ local function renderSeat(seatPos)
             return
         end
     end
+    local handoff=trackerPrivate.planningHandoff
+    if handoff and not trackerPrivate.planningHandoffPolicy.matches(handoff,active,gStates) then
+        trackerPrivate.planningHandoff=nil handoff=nil
+    end
+    if handoff and not handoff.choicesApplied then
+        -- Only known candidates are transferred. ScanObservation itself
+        -- validates physical X/Z membership; never recover outside-zone mana.
+        local candidates=trackerPrivate.playCandidatesBySeat[seatPos] or {}
+        trackerPrivate.playCandidatesBySeat[seatPos]=candidates
+        for guid in pairs(handoff.candidates) do candidates[guid]=true end
+    end
     trackerPrivate.renderCombatNight=nil
     local profile=trackerPrivate.traceEnabled and trackerPrivate.profileScanStart(seatPos) or nil
     local scanStage
@@ -6506,6 +6530,14 @@ local function renderSeat(seatPos)
         combatCalcUpdate=combatCalcUpdate, footprint=footprint,
     })
 
+    if handoff and not handoff.choicesApplied then
+        trackerPrivate.planningHandoffPolicy.choices(handoff,selectedResourceByGUID,objects,placements,function(obj)
+            local kind=resourceObjectKind(obj)
+            return trackerPrivate.readyForXZ(obj)
+                and (kind=="skill" or (obj.is_face_down~=true and (kind=="card" or kind=="wound")))
+        end)
+        handoff.choicesApplied=true
+    end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.observation",scanStage) end
     local unitState, activations, unitSiteMode, unitSite, chosenSiteUnit, woundCount=
         trackerPrivate.scanObservation.prepare({
@@ -7233,7 +7265,16 @@ end
 -- Clear the outgoing seat before changing turnNumber so rewards, overlays,
 -- damage previews and locks cannot leak into the next player's combat.
 function resourceCardsBeforeTurnHandoff(nextSeat)
-    if resourceTrackerExperimentBeforeTurnHandoff~=nil then resourceTrackerExperimentBeforeTurnHandoff(nextSeat) end
+    local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    if active and active.seatPos~=nextSeat then
+        trackerPrivate.planningHandoff=nil
+        if resourceTrackerExperimentBeforeTurnHandoff~=nil then
+            trackerPrivate.planningHandoff=resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
+            if trackerPrivate.planningHandoff then
+                trackerPrivate.planningHandoffPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHandoff")
+            end
+        end
+    end
     if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
     return trackerPrivate.trackerLifecycle.beforeTurnHandoff(nextSeat,function()
         selectedResourceByGUID={}

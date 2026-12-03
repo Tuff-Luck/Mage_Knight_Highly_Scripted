@@ -1,0 +1,113 @@
+-- One-way handover of planning intent. No draft amounts, phase locks,
+-- damage decisions, payment receipts, reward effects or Unit activations are
+-- promoted to authoritative state. The live scanner revalidates the intent.
+local M={}
+local families={attack=true,block=true,ranged=true,siege=true}
+function M.capture(context,state)
+    if not context or not context.live or not context.offturn or not context.ready then return nil end
+    local result={seat=context.seat,hero=context.hero,round=state.currentRound,day=state.dayRound,
+        choices={},assignments={},group={},candidates={}}
+    for guid,selection in pairs(context.selections or {}) do
+        local copy={}
+        if type(selection.effect)=="string" and not selection.effect:match("^unit:") then copy.effect=selection.effect end
+        if type(selection.sideways)=="string" then copy.sideways=selection.sideways end
+        if next(copy) then result.choices[guid]=copy end
+    end
+    -- Preserve displayed defaults too, unless the card has an explicit
+    -- preference for that posture. The production choice policy still
+    -- checks that the preference exists among the live legal options.
+    for _,row in ipairs(context.choiceRows or {}) do
+        if row.kind~="unit" and type(row.selected)=="string" then
+            local copy=result.choices[row.guid] or {}
+            local field=row.sideways and "sideways" or "effect"
+            if copy[field]==nil then copy[field]=row.selected end
+            result.choices[row.guid]=copy
+        end
+    end
+    for key,target in pairs(context.combatDraft and context.combatDraft.assignments or {}) do
+        if type(key)=="string" and type(target)=="string" then result.assignments[key]=target end
+    end
+    for guid,chosen in pairs(context.combatDraft and context.combatDraft.group or {}) do
+        if chosen==true then result.group[guid]=true end
+    end
+    for guid in pairs(context.playCandidates or {}) do result.candidates[guid]=true end
+    return result
+end
+function M.matches(snapshot,hero,state)
+    return snapshot and hero and hero.seatPos==snapshot.seat and hero.mage==snapshot.hero
+        and snapshot.round==state.currentRound and snapshot.day==state.dayRound
+end
+function M.choices(snapshot,selected,objects,placements,eligible)
+    for guid,choice in pairs(snapshot.choices) do
+        local obj=objects[guid]
+        if obj and placements[guid]=="play" and eligible(obj) then
+            local current=selected[guid] or {}
+            for field,value in pairs(choice) do
+                if current[field]==nil then current[field]=value end
+            end
+            selected[guid]=current
+        end
+    end
+end
+-- The production calculator joins adjacent enemy rows; the prototype can
+-- group arbitrary enemies. Transfer only an exact contiguous group.
+local function groupTarget(snapshot,entries,joined)
+    local count,first,last=0,nil,nil
+    for guid in pairs(snapshot.group) do count=count+1 end
+    if count<2 then return nil end
+    local actual=0
+    for i,entry in ipairs(entries) do
+        if snapshot.group[entry.guid] then
+            if entry.attackOnly or entry.preview or entry.destroyed then return nil end
+            first=first or i last=i actual=actual+1
+        end
+    end
+    if actual~=count or last-first+1~=count then return nil end
+    local ids={}
+    for i=first,last do ids[#ids+1]=entries[i].guid end
+    table.sort(ids)
+    for i=first+1,last do joined[entries[i].guid]=true end
+    return "group:"..table.concat(ids,","),entries[first].guid
+end
+function M.targets(snapshot,sources,entries,state,joined,accepts)
+    local live={}
+    for _,entry in ipairs(entries) do
+        if not entry.preview and not entry.destroyed then live[entry.guid]=true end
+    end
+    local groupKey,groupLeader=groupTarget(snapshot,entries,joined)
+    -- Production may split one object into more than one source. Only
+    -- transfer an unambiguous mapping, rather than inventing a split or
+    -- overwriting a different target that the production scan already set.
+    local candidate,conflicts,sourceCount={},{},{}
+    for _,source in ipairs(sources) do
+        for family in pairs(families) do
+            if (tonumber(source[family]) or 0)>0 then
+                local key=source.guid.."#"..family
+                sourceCount[key]=(sourceCount[key] or 0)+1
+            end
+        end
+    end
+    for _,source in ipairs(sources) do
+        for family in pairs(families) do
+            local key=source.guid.."#"..family
+            local raw=snapshot.assignments[key]
+            if type(raw)=="string" and sourceCount[key]==1 and (tonumber(source[family]) or 0)>0 then
+                local target,phase=raw:match("^(.+)#([^#]+)$")
+                if target==groupKey then target=groupLeader end
+                if target and live[target] and (phase==family
+                    or ((family=="ranged" or family=="siege") and (phase=="attack" or phase=="range")))
+                    and accepts(source,target) then
+                    if candidate[source.key] and candidate[source.key]~=target then conflicts[source.key]=true end
+                    candidate[source.key]=target
+                end
+            end
+        end
+    end
+    for key,target in pairs(candidate) do
+        if not conflicts[key] and state.targets[key]==nil then
+            state.targets[key]=target
+            state.explicit[key]=true
+        end
+    end
+end
+return M
