@@ -445,4 +445,38 @@ end)
 assert(spent==2 and left==2,"An Attack bonus earned from Wounds must refund surplus Move")
 print("Automatic Damage and late Attack coordinator regression passed")
 
+-- An automatic Psychic target must participate in the very first planner
+-- invocation, before the real calculator's ordinary row allocation occurs.
+local originalObjectLookup=env.getObjectFromGUID
+local positions={autoInfluence=0,ordinaryEnemy=1,nearPsychic=3,farPsychic=6}
+env.getObjectFromGUID=function(guid)
+    if positions[guid]~=nil then
+        return {getPosition=function() return {positions[guid],0,0} end}
+    end
+    return originalObjectLookup(guid)
+end
+local psychicEntries={}
+for _,guid in ipairs({"ordinaryEnemy","nearPsychic","farPsychic"}) do
+    local data={name=guid,armour=3,attack=guid=="ordinaryEnemy" and {P={3}} or {M={3}}}
+    enemyData[guid]=data
+    psychicEntries[#psychicEntries+1]={guid=guid,data=data,perks={},name=guid,
+        baseArmour=3,elusiveArmour=6,x=positions[guid]}
+end
+assignment.targets={} assignment.explicit={} arrows={}
+env.attackAssignmentsOrderedTargets=function()
+    local result={}
+    for key,targets in pairs(arrows) do
+        for guid in pairs(targets) do result[#result+1]={sourceKey=key,targetGUID=guid} end
+    end
+    return result
+end
+local auto=source("autoInfluence")
+auto.autoPsychic=true auto.autoInfluencePool=4 auto.resources={influence=4}
+local firstPlan=config.planAutomaticPools(1,psychicEntries,{auto},nil,observation())
+assert(arrows.autoInfluence.nearPsychic and not arrows.autoInfluence.ordinaryEnemy,
+    "First scan publishes nearest eligible Psychic target")
+assert(firstPlan~=nil and firstPlan.psychic==3 and auto.autoPsychicAllocations.nearPsychic==3,
+    "First scan allocates only the needed Influence")
+print("First-scan automatic Combat Influence regression passed")
+
 print("Resource Tracker module assembly, lexical boundaries, public API and Mountain Lore audit passed")
