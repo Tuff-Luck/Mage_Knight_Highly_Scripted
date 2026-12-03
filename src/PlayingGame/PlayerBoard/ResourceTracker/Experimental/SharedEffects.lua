@@ -11,7 +11,8 @@ for _,family in ipairs({"attack","block","ranged","siege"}) do
 end
 local allowed={normal=true,powered=true,normalChoices=true,poweredChoices=true,normalPartial=true,
     poweredPartial=true,partial=true,normalTrackerNeutral=true,
-    fameRep=true,interactionReward=true,manualSecondary=true,terrainEffects=true,enemyEffect=true}
+    fameRep=true,interactionReward=true,manualSecondary=true,terrainEffects=true,enemyEffect=true,
+    separateEffectTarget=true,separateEffectTargetAllSides=true}
 local sideOptions={{move=1},{block=1},{attack=1},{influence=1}}
 function M.ruleAllowed(rule)
     if type(rule)~="table" then return false end
@@ -73,11 +74,14 @@ function M.new(choices,physical,day,allowLinks)
         local selected=choices.effect(guid,rule,powered,false)
         local category=selected and choices.category(selected)
         local spec,deferred=enemyEffects.spec(rule,powered,category)
-        if spec and enemyEffects.effectOnly(selected) and result.complete
-            and not boost and #links==0 and not discarded then
-            local partial=rule.fameRep~=nil or rule.interactionReward~=nil
-                or rule.manualSecondary~=nil or rule.terrainEffects~=nil or rule.partial==true
-            return true,{},partial,spec
+        if spec and result.complete and not boost and #links==0 and not discarded then
+            local amounts=enemyEffects.amounts(result.resources)
+            local mode=enemyEffects.mode(rule,powered,amounts)
+            if mode then
+                local partial=rule.fameRep~=nil or rule.interactionReward~=nil
+                    or rule.manualSecondary~=nil or rule.terrainEffects~=nil or rule.partial==true
+                return true,amounts,partial,spec,mode=="block" and "block" or nil
+            end
         end
         if spec or deferred then return false,{},true end
         -- Do not export rewards, conditional combat metadata, or terrain effects.

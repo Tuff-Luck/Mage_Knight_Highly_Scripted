@@ -41,7 +41,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
     local rows,seen={},{}
     for _,record in ipairs(records or {}) do
         if type(record.resources)=="table" and not record.skipped then
-            if record.enemyEffect then
+            if record.enemyEffect and not record.effectFamily then
                 local key=record.guid.."#effect"
                 seen[key]=true
                 local row={key=key,guid=record.guid,family="effect",effect=record.enemyEffect,resources={},
@@ -73,15 +73,18 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                     seen[key]=true
                     local row={key=key,guid=record.guid,family=family,resources=resources,
                         label=(record.label or record.rule or record.guid).." "..family.." "..sum,options={{key="none",label="Unassigned"}}}
+                    if record.effectFamily==family then row.effect=record.enemyEffect end
+                    local eligible={}
                     for index,e in ipairs(entries) do
                         local name=index..". "..e.data.name
-                        if not M.eligible(e,family) then
+                        if not M.eligible(e,family) or (row.effect and not enemyEffects.eligible(e)) then
                             -- No offensive target on a defensive-only entry.
                         elseif family=="ranged" or family=="siege" then
                             row.options[#row.options+1]={key=e.guid.."#range",enemy=e.guid,phase="range",label=name.." R/S"}
                             row.options[#row.options+1]={key=e.guid.."#attack",enemy=e.guid,phase="attack",label=name.." Attack"}
                         elseif (family~="move" or movement.cumbersome(e))
                             and (family~="influence" or influence.psychic(e)) then
+                            eligible[#eligible+1]=e
                             row.options[#row.options+1]={key=e.guid.."#"..family,enemy=e.guid,phase=family,label=name}
                         end
                     end
@@ -99,7 +102,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                         draft.assignments[key]=nil
                         if draft.manualMelee then draft.manualMelee[key]=nil end
                         if defaultTarget then
-                            local wanted=defaultTarget(row,entries)
+                            local wanted=defaultTarget(row,row.effect and eligible or entries)
                             for _,option in ipairs(row.options) do
                                 if option.enemy and option.key==wanted then
                                     row.target=option

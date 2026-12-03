@@ -34,7 +34,7 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
     -- Effect intent is not yet transferred or frozen by the production
     -- commitment path. A preview with it is not a committable defence draft.
     for _,row in ipairs(preview.rows or {}) do
-        if row.family=="effect" then return nil,"Enemy effect draft only" end
+        if row.effect or row.family=="effect" then return nil,"Enemy effect draft only" end
     end
     local early,targets,enemies={},{},{}
     for _,record in ipairs(result.observed or {}) do

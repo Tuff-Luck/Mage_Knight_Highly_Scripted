@@ -88,3 +88,54 @@ local found
 for _,record in ipairs(result.observed) do if record.guid=="spell" then found=record.enemyEffect end end
 assert(found and found.noAttack)
 print("Planning direct enemy effects, immunity and paid choices passed")
+
+-- Production-shaped mixed effects: Ice Shield shares its Block destination,
+-- while Expose has a separate R/S and defensive-effect destination.
+gameCards.shield={cardType="Spell",resourceKey="iceShield",color={"Blue"}}
+gameCards.expose={cardType="Spell",resourceKey="spellExpose",color={"Blue"}}
+cardResourceDefinitions.iceShield={normal={blockIce=3},powered={blockIce=3},
+    enemyEffect={powered={armourReduce=3,iceSpell=true}}}
+cardResourceDefinitions.spellExpose={normal={ranged=2},separateEffectTarget=true,
+    poweredChoices={{key="fortify",ranged=3},{key="resist",ranged=3}},
+    enemyEffect={normal={removeFortify=true,removeResist=true},
+        powered={{choice="fortify",removeFortify=true,all=true},{choice="resist",removeResist=true,all=true}}}}
+local shield={guid="shield",type="Card",getPosition=function() return {0,1,0} end}
+local expose={guid="expose",type="Card",getPosition=function() return {0,1,0} end}
+local black={guid="black",type="Dice",color="Black",getPosition=function() return {0,3,0} end}
+local function nightScan(objects)
+    local choices=policy.newChoices({},physical.cardPosture)
+    return read.scan(objects,gameCards,cardResourceDefinitions,physical,{day=false,choices=choices,powered=policy.powered,
+        ruleAllowed=shared.ruleAllowed,sharedEffects=shared.new(choices,physical,false),choiceControls=true})
+end
+local function observed(result,guid)
+    for _,record in ipairs(result.observed) do if record.guid==guid then return record end end
+end
+result=nightScan({shield,blue,black})
+local shieldRecord=assert(observed(result,"shield"))
+assert(shieldRecord.powered and shieldRecord.resources.blockIce==3 and shieldRecord.effectFamily=="block")
+assert(shieldRecord.enemyEffect.armourReduce==3 and result.totals.blockIce==3)
+local second={guid="b",data={name="Second",pugType="green",armour=5,attack={I={3}}},settled=true}
+local draft={assignments={["shield#block"]="b#block"}}
+p=M.calculate({enemy,second},result,draft,live)
+assert(#p.rows==1 and p.rows[1].family=="block" and p.rows[1].effect and p.rows[1].target.enemy=="b")
+assert(p.enemies[1].armour==4 and p.enemies[2].armour==2)
+draft.assignments["shield#block"]="a#block"
+p=M.calculate({enemy,second},result,draft,live)
+assert(p.enemies[1].armour==1 and p.enemies[2].armour==5)
+result=nightScan({shield,blue})
+assert(result.totals.blockIce==3 and not observed(result,"shield").enemyEffect)
+result=nightScan({shield})
+assert(not observed(result,"shield").enemyEffect and not result.totals.blockIce)
+result=nightScan({expose,blue})
+local exposeRecord=assert(observed(result,"expose"))
+assert(exposeRecord.resources.ranged==2 and exposeRecord.enemyEffect.removeFortify and not exposeRecord.effectFamily)
+draft={assignments={["expose#effect"]="a#effect",["expose#ranged"]="b#range"}}
+p=M.calculate({fortified,second},result,draft,live)
+assert(#p.rows==2 and p.enemies[1].rangeFortification==0 and p.enemies[2].range==2)
+assert(p.enemies[1].range==0 and result.totals.ranged==2)
+-- Unsupported all-target strong side stays deferred; do not invent a partial cast.
+result=nightScan({expose,blue,black})
+assert(not observed(result,"expose").enemyEffect and not result.totals.ranged)
+assert(not effects.amounts({block=3,conditionalFireAttack=4}))
+assert(effects.mode({},true,{attack=3})==nil)
+print("Mixed enemy effects, shared and independent targeting passed")

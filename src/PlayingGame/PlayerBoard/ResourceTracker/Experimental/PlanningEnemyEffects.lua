@@ -1,4 +1,4 @@
--- Direct effect-only choices. Reuse the production accumulator with
+-- Direct enemy effects, including bounded mixed numeric plays. Reuse the production accumulator with
 -- explicit observations; never inspect authoritative effect commitments.
 local M={}
 local allowed={choice=true,attackReduce=true,attackIncrease=true,removeOneAttackAbilities=true,
@@ -20,6 +20,37 @@ function M.effectOnly(choice)
     end
     return true
 end
+-- Strip harmless choice metadata but reject unknown mechanical fields.
+local resourceKeys={move=true,influence=true,healing=true,attack=true,block=true,ranged=true,siege=true}
+for _,family in ipairs({"attack","block","ranged","siege"}) do
+    for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do resourceKeys[family..suffix]=true end
+end
+local metadata={key=true,icon=true,iconOverlay=true,iconOverlayColor=true,iconOverlayAlignment=true,
+    iconOverlaySize=true,tooltip=true,other=true}
+function M.amounts(choice)
+    if type(choice)~="table" then return nil end
+    local out={}
+    for key,value in pairs(choice) do
+        if resourceKeys[key] and type(value)=="number" and value>=0 then out[key]=value
+        elseif not metadata[key] then return nil end
+    end
+    return out
+end
+function M.mode(rule,powered,amounts)
+    if not amounts then return nil end
+    if not next(amounts) then return "separate" end
+    if rule.separateEffectTargetAllSides or (rule.separateEffectTarget and not powered) then return "separate" end
+    -- A shared production source key must not acquire two independent targets.
+    -- Only the ordinary Block family is currently supported in this mode.
+    local hasBlock=false
+    for key,value in pairs(amounts) do
+        if value>0 then
+            if not key:match("^block") then return nil end
+            hasBlock=true
+        end
+    end
+    return hasBlock and "block" or "separate"
+end
 function M.eligible(entry)
     return entry.settled and not entry.hidden and not entry.attackOnly and not entry.data.monsters
         and not entry.preview
@@ -29,7 +60,7 @@ function M.prepare(entries,rows,rangeResult,defences,enemyAttacks)
     for _,entry in ipairs(entries) do byGUID[entry.guid]=entry end
     local incomplete=false
     for _,row in ipairs(rows) do
-        if row.family=="effect" then
+        if row.effect then
             local entry=row.target and byGUID[row.target.enemy]
             if entry and M.eligible(entry) then
                 combatEffectAdd(aggregate,entry.guid,row.guid,row.effect,row.key,
