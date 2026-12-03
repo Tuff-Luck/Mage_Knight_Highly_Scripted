@@ -78,3 +78,41 @@ assert(not phase.check(frozen,candidate()))
 assert(#phase.attackRows(preview)==0,"Split effect targeting cannot survive defence lock")
 assert(frozen.coopDefence.effects["slow#effect1"].spec.attackReduce==2)
 print("Verified cooperative defence lock and effect isolation passed")
+
+-- The provisional co-op consequence plan is separate from live save state.
+local woundPlan=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopWoundPlan")
+local damageResolver=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.DamageCalculation").resolution(
+    function() return nil end,function() return false end,function() return {} end)
+local hero={seatPos=1,mage="Krang",baseHand=5}
+local damageItems={{key="enemy:1",owner="enemy",type="P",damage=7,poison=true},
+    {key="enemy:2",owner="enemy",type="P",damage=3,paralyse=true}}
+local unitMap={u={guid="u",armour=3,level=1,resist={},wounded=false}}
+dmg.targets={["enemy:2"]={"u"}}
+preview.damagePreview.items=damageItems
+preview.damagePreview.results=damageResolver.resolve(damageItems,unitMap,2,
+    function(key) return dmg.targets[key] or {} end,nil,nil,false,nil)
+preview.damagePreview.heroWounds=4
+preview.damagePreview.discard=4
+preview.damagePreview.unitWounds=1
+preview.damagePreview.paralyse=false
+local function woundCandidate()
+    return phase.candidate(preview,result,draft,dmg,unitMap,2,"turn1",scope,entries)
+end
+local woundLock=phase.begin(assert(woundCandidate()))
+local provisional=assert(woundPlan.prepare(woundLock,woundCandidate(),hero,nil,nil))
+assert(not provisional.complete and provisional.hand==4 and provisional.discard==4)
+assert(provisional.units[1].guid=="u" and provisional.units[1].destroyed)
+assert(provisional.knockout==nil and provisional.consequences.destroyCount==1)
+local normal=assert(woundPlan.prepare(woundLock,woundCandidate(),hero,0,nil))
+assert(normal.complete and normal.knockout==false and not normal.consequences.handDiscard)
+assert(woundPlan.matches(normal,woundLock,woundCandidate(),hero,0,nil))
+local knockout=assert(woundPlan.prepare(woundLock,woundCandidate(),hero,1,nil))
+assert(knockout.knockout and not knockout.complete and knockout.consequences.handDiscard)
+knockout=assert(woundPlan.prepare(woundLock,woundCandidate(),hero,1,{"attackCard"}))
+assert(knockout.complete and knockout.consequences.stagedDiscardCount==1)
+assert(not woundPlan.matches(knockout,woundLock,woundCandidate(),hero,1,{"otherCard"}))
+assert(not woundPlan.matches(knockout,woundLock,woundCandidate(),hero,0,{}))
+assert(not woundPlan.prepare(woundLock,woundCandidate(),{seatPos=3,mage="Krang",baseHand=5},0,nil))
+assert(next(normal.ledger.applied)==nil and next(knockout.ledger.cards)==nil)
+assert(woundLock.damage.heroWounds==4 and woundLock.damage.results["enemy:2"].units[1].unit.guid=="u")
+print("Co-op consequence plan, Poison, Paralysis and Knockout preflight passed")

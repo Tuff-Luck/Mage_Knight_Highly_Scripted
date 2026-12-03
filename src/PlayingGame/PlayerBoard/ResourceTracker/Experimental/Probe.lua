@@ -13,6 +13,7 @@ local combatRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.P
 local visual=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningVisuals")
 local damageRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDamage")
 local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+local coopWounds=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopWoundPlan")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
@@ -79,6 +80,8 @@ local function readBasic(context)
     context.coopIndex=coopIndex(context)
     context.coopScope=nil
     context.coopScopeReason=nil
+    context.coopWoundPlan=nil
+    context.coopWoundReason=nil
     context.readCount=(context.readCount or 0)+1
     local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.currentRound)..":"..tostring(gStates.dayRound)
     if context.phaseEpoch~=epoch then
@@ -260,6 +263,13 @@ local function readBasic(context)
                     context.combatDraft=combatDraft
                     context.combatPreview.locked=true
                     context.combatPreview.coopLocked=context.phaseLock.coopScope~=nil
+                    if context.phaseLock.coopScope then
+                        -- Diagnostic only. Self-wound baseline and staged
+                        -- discard ownership are not yet available off-turn.
+                        local hero=turnOrder[context.phaseLock.coopScope.index]
+                        context.coopWoundPlan,context.coopWoundReason=coopWounds.prepare(
+                            context.phaseLock,candidate,hero,nil,nil)
+                    end
                     context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)
                     context.combatPreview.damageMode=context.damageDraft.mode==true
                     context.combatPreview.attackRows=phase.attackRows(context.combatPreview)
@@ -325,6 +335,8 @@ local function refreshBasic(context)
     if ok then return result end
     context.coopScope=nil
     context.coopScopeReason="Read failed"
+    context.coopWoundPlan=nil
+    context.coopWoundReason="Read failed"
     context.move=0
     context.readingText=context.live and "Read failed; see multiplayer status" or "Read failed; see console"
     context.phaseCandidate=nil
@@ -597,6 +609,8 @@ function resourceTrackerExperimentSyncLive()
                 context.coopIndex=currentCoop
                 context.coopScope=nil
                 context.coopScopeReason=nil
+                context.coopWoundPlan=nil
+                context.coopWoundReason=nil
                 changed=true
             end
             panels.liveVisibility(UI,seat,context)
@@ -659,6 +673,13 @@ function resourceTrackerExperimentStatus()
             coopScopeReason=context and context.coopScopeReason or nil,
             coopDefenceLocked=context and context.phaseLock~=nil and context.phaseLock.coopScope~=nil
                 and phase.check(context.phaseLock,context.phaseCandidate) and coopIndex(context)==context.phaseLock.coopScope.index or false,
+            coopWoundPlan=context and context.coopWoundPlan and context.coopIndex==coopIndex(context)
+                and context.coopIndex~=nil and {
+                    hand=context.coopWoundPlan.hand,discard=context.coopWoundPlan.discard,
+                    units=context.coopWoundPlan.units,knockout=context.coopWoundPlan.knockout,
+                    paralyse=context.coopWoundPlan.paralyse,complete=context.coopWoundPlan.complete,
+                    reason=context.coopWoundPlan.reason,physicalCommitEnabled=false} or nil,
+            coopWoundReason=context and context.coopWoundReason or nil,
             lastRead=context and context.lastRead or nil}
     end
     status.xml=not status.loading and staticXmlAvailable() or false
@@ -690,6 +711,8 @@ function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
         outgoing.coopIndex=nil
         outgoing.coopScope=nil
         outgoing.coopScopeReason=nil
+        outgoing.coopWoundPlan=nil
+        outgoing.coopWoundReason=nil
         outgoing.combatPreview=nil
         outgoing.choiceRows={}
         outgoing.playCandidates={}
