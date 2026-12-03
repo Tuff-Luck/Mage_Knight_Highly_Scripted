@@ -5,6 +5,7 @@ local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalcul
 local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
 local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
+local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
 local M={}
 local config={
     attackTypes={
@@ -48,12 +49,10 @@ local function supported(entry)
     local data,perks=entry.data,entry.perks
     if entry.hidden or not entry.settled then return false,"Enemy hidden or moving" end
     if not ordinary[data.pugType] or type(data.attack)~="table" or type(data.armour)~="number"
-        or data.monsters or data.vampiric or data.arcaneImmunity
-        or data.cumbersome then return false,"Special enemy rules deferred" end
+        or data.monsters or data.vampiric or data.arcaneImmunity then return false,"Special enemy rules deferred" end
     for key,value in pairs(perks or {}) do
         if not perkKeys[key] and value~=false then return false,"Special enemy modifiers deferred" end
     end
-    if perks and perks.cumbersome then return false,"Cumbersome Move deferred" end
     return true
 end
 local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefeat,live,prepared)
@@ -64,11 +63,13 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local entry=prepared or {guid=e.guid,data=data,perks=perks,baseArmour=baseArmour,elusiveArmour=elusiveArmour}
     local enemyAttacks=attacks.printed(data,perks,false,e.guid)
     local sources,items={},{}
+    local movePool=0
     local records=assigned or result.observed or {}
     for _,record in ipairs(records) do
         if record.resources~=nil then
             local source={key=record.guid,resources=record.resources,phase=record.phase}
             sources[#sources+1]=source
+            if record.phase=="move" then movePool=movePool+math.max(0,tonumber(record.resources.move) or 0) end
             for _,kind in ipairs(config.attackTypes) do
                 local value=record.resources[kind.block]
                 if type(value)=="number" and value>0 then
@@ -101,16 +102,19 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     -- Recompute combined resistance rather than adding rounded phase totals.
     local attack=total({"attack","ranged","siege"},"attack",live and not killed)
     local damage,blocked,lines,damageItems,printedAttacks,blockAmounts=0,true,{},{},{},{}
+    local moveSpent=0
     if not killed then
-        local plan,solved=solver.solve(enemyAttacks,items,0)
+        local plan,solved=solver.solve(enemyAttacks,items,movePool)
         for i,a in ipairs(enemyAttacks) do
             local step=plan[i]
-            local need=a.value*(a.swift and 2 or 1)
+            local reduction=step.reduction or 0
+            moveSpent=moveSpent+reduction
+            local need=math.max(0,a.value-reduction)*(a.swift and 2 or 1)
             local spent=solver.spent(a,solved,step.used)
             printedAttacks[#printedAttacks+1]=a.key.." "..a.value
-            blockAmounts[#blockAmounts+1]=tostring(spent).."/"..need
+            blockAmounts[#blockAmounts+1]=tostring(spent).."/"..need..(reduction>0 and " (-"..reduction.." M)" or "")
             if not step.blocked then
-                local value=a.value*(a.brutal and 2 or 1)
+                local value=math.max(0,(a.damageValue or a.value)-reduction)*(a.brutal and 2 or 1)
                 damage=damage+value
                 blocked=false
                 damageItems[#damageItems+1]={key=e.guid..":"..a.slot,owner=e.guid,name=data.name,type=a.key,
@@ -130,7 +134,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,rangeArmour=rangeArmour,attackArmour=attackArmour,
         range=range,attack=attack,damage=damage,damageItems=damageItems,
-        defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,
+        defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,moveSpent=moveSpent,
         blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
         printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
@@ -142,7 +146,7 @@ local function defaultTargetFor(live)
         local best,distance
         local source=live.position(row.guid)
         for _,entry in ipairs(entries) do
-            if not entry.hidden and entry.settled then
+            if not entry.hidden and entry.settled and (row.family~="move" or movement.cumbersome(entry)) then
                 local pos=live.position(entry.guid)
                 local d=source and pos and ((source.x or source[1])-(pos.x or pos[1]))^2
                     +((source.z or source[3])-(pos.z or pos[3]))^2 or math.huge

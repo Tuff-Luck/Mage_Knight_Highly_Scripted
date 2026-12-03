@@ -1,7 +1,8 @@
 -- One indivisible resource family of one physical source can have at most
 -- one destination. All state belongs to the calling planning seat.
+local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
 local M={}
-local families={"ranged","siege","block","attack"}
+local families={"ranged","siege","block","attack","move"}
 local function amountFor(resources,family)
     local out,sum={},0
     for _,suffix in ipairs({"","Fire","Ice","ColdFire","Psychic"}) do
@@ -31,7 +32,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
             for _,family in ipairs(families) do
                 local resources,sum=amountFor(record.resources,family)
                 local key=record.guid.."#"..family
-                if sum>0 and not seen[key] then
+                if sum>0 and not seen[key] and (family~="move" or record.moveRole=="combat") then
                     seen[key]=true
                     local row={key=key,guid=record.guid,family=family,resources=resources,
                         label=(record.label or record.rule or record.guid).." "..family.." "..sum,options={{key="none",label="Unassigned"}}}
@@ -40,11 +41,11 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                         if family=="ranged" or family=="siege" then
                             row.options[#row.options+1]={key=e.guid.."#range",enemy=e.guid,phase="range",label=name.." R/S"}
                             row.options[#row.options+1]={key=e.guid.."#attack",enemy=e.guid,phase="attack",label=name.." Attack"}
-                        else
+                        elseif family~="move" or movement.cumbersome(e) then
                             row.options[#row.options+1]={key=e.guid.."#"..family,enemy=e.guid,phase=family,label=name}
                         end
                     end
-                    if groupKey and family~="block" then
+                    if groupKey and family~="block" and family~="move" then
                         if family=="ranged" or family=="siege" then
                             row.options[#row.options+1]={key=groupKey.."#range",enemy=groupKey,phase="range",label="Group R/S"}
                         end
@@ -68,7 +69,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                             end
                         end
                     end
-                    rows[#rows+1]=row
+                    if family~="move" or #row.options>1 then rows[#rows+1]=row end
                 end
             end
         end

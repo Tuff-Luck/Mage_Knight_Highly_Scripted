@@ -246,9 +246,12 @@ local function renderLive(ui,context)
             end
         end
         local row=prefix.."AmountPlain"
-        active(row.."Row",sum>0)
-        set(row.."Text","text",label.." : "..sum)
-        if sum>0 then height=height+35 end
+        local extra=key=="move" and (tonumber(totals.combatMove) or 0) or 0
+        active(row.."Row",sum>0 or extra>0)
+        local display=label.." : "..sum
+        if extra>0 then display=sum>0 and ("Move "..sum.." / Combat "..extra) or ("Combat Move : "..extra) end
+        set(row.."Text","text",display)
+        if sum>0 or extra>0 then height=height+35 end
         if typed then
             set(prefix.."SingleElement","text",types==1 and single~="Physical" and single or "")
             for _,element in ipairs(liveElements) do

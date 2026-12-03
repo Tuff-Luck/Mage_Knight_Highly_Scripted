@@ -34,10 +34,11 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
     local early,targets,enemies={},{},{}
     for _,record in ipairs(result.observed or {}) do
         local fields=earlyFields(record.resources)
+        if record.moveRole=="combat" and record.resources then fields.move=record.resources.move end
         if next(fields)~=nil then early[record.guid]=fields end
     end
     for _,row in ipairs(preview.rows or {}) do
-        if row.target and (row.target.phase=="range" or row.target.phase=="block") then
+        if row.target and (row.target.phase=="range" or row.target.phase=="block" or row.target.phase=="move") then
             targets[row.key]=row.target.key
         end
     end
@@ -69,7 +70,7 @@ end
 function M.attackRows(preview)
     local rows={}
     for _,row in ipairs(preview and preview.rows or {}) do
-        if row.family~="block" and (not row.target or row.target.phase~="range") then
+        if row.family~="block" and row.family~="move" and (not row.target or row.target.phase~="range") then
             local copy=M.copy(row)
             copy.options={}
             for _,option in ipairs(row.options) do

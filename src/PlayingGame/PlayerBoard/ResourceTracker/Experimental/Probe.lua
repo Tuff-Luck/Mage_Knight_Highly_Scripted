@@ -15,6 +15,7 @@ local damageRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.P
 local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
+local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
 local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews")
 local objectControls=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls")
 local highlights=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHighlights")
@@ -195,6 +196,9 @@ local function readBasic(context)
         end
         if context.combatRead then
             local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ)
+            if context.live then
+                result.totals.move,result.totals.combatMove=movement.update(context,result.observed,enemies)
+            end
             for _,record in ipairs(result.observed or {}) do
                 local obj=getObjectFromGUID(record.guid)
                 if obj~=nil then record.label=obj.getName() end
@@ -628,6 +632,8 @@ function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
         clearPlanningObjects(outgoing)
         scheduler.cancel(outgoing)
         outgoing.selections={}
+        outgoing.moveRoles={}
+        outgoing.moveRoleControls={}
         outgoing.combatDraft={assignments={}}
         outgoing.damageDraft={targets={}}
         outgoing.phaseLock=nil
@@ -664,6 +670,10 @@ function resourceTrackerExperimentObjectClicked(player,button,id)
         if context.openChoice==guid then context.openChoice=nil else context.openChoice=guid end
         context.pendingTarget=nil
         syncObjectControls(context)
+        return
+    end
+    if action=="moveRole" then
+        if button=="-1" and movement.toggle(context,guid) then refreshBasic(context) end
         return
     end
     local key=action:match("^choose_(.+)$")

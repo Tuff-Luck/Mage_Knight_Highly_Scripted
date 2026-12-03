@@ -182,3 +182,39 @@ assert(dp.deferred and dp.targetOnly,"Incompatible draft grouping must not produ
 local one=run(defender,{{ranged=4}})
 assert(one.rangeArmour==5 and not one.rangeDefeat)
 print("Shared Defend allocation, phase ordering, grouping and isolation passed")
+
+-- Cumbersome uses only explicitly Combat Move sources, once per target.
+local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
+local cumbersome={guid="a",data={name="Stonethrowers",pugType="green",attack={P={5}},armour=3,cumbersome=true},settled=true}
+local cm={observed={{guid="aa11",resources={move=2}},{guid="bb22",resources={block=3}}},unsupported=0}
+local seat={}
+local normal,combat=movement.update(seat,cm.observed,{})
+assert(normal==2 and combat==0)
+normal,combat=movement.update(seat,cm.observed,{cumbersome})
+assert(normal==2 and combat==0,"Do not reclassify previously played Move")
+local draft={assignments={}}
+local cp=M.calculate({cumbersome},cm,draft,live)
+assert(cp.damage==5 and cp.moveSpent==0)
+assert(movement.toggle(seat,"aa11"))
+normal,combat=movement.update(seat,cm.observed,{cumbersome})
+assert(normal==0 and combat==2)
+cp=M.calculate({cumbersome},cm,draft,live)
+assert(cp.damage==0 and cp.blocked and cp.moveSpent==2)
+assert(draft.assignments["aa11#move"]=="a#move")
+cm.observed[2].resources.block=1
+cp=M.calculate({cumbersome},cm,draft,live)
+assert(cp.damage==3 and not cp.blocked and cp.moveSpent==2)
+local otherEnemy={guid="b",data=plain,settled=true}
+draft.assignments["aa11#move"]="b#move"
+cp=M.calculate({otherEnemy,cumbersome},cm,draft,live)
+assert(draft.assignments["aa11#move"]=="a#move","Never spend Move against non-Cumbersome enemy")
+assert(cp.enemies[1].moveSpent==2 and cp.enemies[2].moveSpent==0)
+cm.observed[3]={guid="cc33",resources={ranged=3}}
+cp=M.calculate({cumbersome},cm,{assignments={}},live)
+assert(cp.rangeDefeat and cp.moveSpent==0 and cp.damage==0)
+seat.phaseLock={}
+assert(not movement.toggle(seat,"aa11"))
+seat.phaseLock=nil
+movement.update(seat,{}, {})
+assert(not next(seat.moveRoles))
+print("Cumbersome and independent Combat Move roles passed")
