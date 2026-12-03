@@ -3,6 +3,7 @@
 -- payment reservation, target processing, UI, or game-action publication.
 local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.CardEffects")
 local applyLinkedResourceBonus=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus")
+local enemyEffects=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningEnemyEffects")
 local M={}
 local keys={move=true,influence=true,healing=true,attack=true,block=true,ranged=true,siege=true}
 for _,family in ipairs({"attack","block","ranged","siege"}) do
@@ -10,7 +11,7 @@ for _,family in ipairs({"attack","block","ranged","siege"}) do
 end
 local allowed={normal=true,powered=true,normalChoices=true,poweredChoices=true,normalPartial=true,
     poweredPartial=true,partial=true,normalTrackerNeutral=true,
-    fameRep=true,interactionReward=true,manualSecondary=true,terrainEffects=true}
+    fameRep=true,interactionReward=true,manualSecondary=true,terrainEffects=true,enemyEffect=true}
 local sideOptions={{move=1},{block=1},{attack=1},{influence=1}}
 function M.ruleAllowed(rule)
     if type(rule)~="table" then return false end
@@ -69,6 +70,16 @@ function M.new(choices,physical,day,allowLinks)
         -- A successfully linked neutral source or a consumed discard is
         -- understood but does not contribute its own numeric resources.
         if discarded or (rule.poweredLink~=nil and #links>0) then return true,{},false end
+        local selected=choices.effect(guid,rule,powered,false)
+        local category=selected and choices.category(selected)
+        local spec,deferred=enemyEffects.spec(rule,powered,category)
+        if spec and enemyEffects.effectOnly(selected) and result.complete
+            and not boost and #links==0 and not discarded then
+            local partial=rule.fameRep~=nil or rule.interactionReward~=nil
+                or rule.manualSecondary~=nil or rule.terrainEffects~=nil or rule.partial==true
+            return true,{},partial,spec
+        end
+        if spec or deferred then return false,{},true end
         -- Do not export rewards, conditional combat metadata, or terrain effects.
         local amounts,found={},false
         for key,value in pairs(result.resources or {}) do

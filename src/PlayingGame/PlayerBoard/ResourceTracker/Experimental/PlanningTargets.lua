@@ -2,6 +2,7 @@
 -- one destination. All state belongs to the calling planning seat.
 local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
 local influence=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningInfluence")
+local enemyEffects=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningEnemyEffects")
 local M={}
 local families={"ranged","siege","block","attack","move","influence"}
 local function amountFor(resources,family)
@@ -40,6 +41,30 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
     local rows,seen={},{}
     for _,record in ipairs(records or {}) do
         if type(record.resources)=="table" and not record.skipped then
+            if record.enemyEffect then
+                local key=record.guid.."#effect"
+                seen[key]=true
+                local row={key=key,guid=record.guid,family="effect",effect=record.enemyEffect,resources={},
+                    label=(record.label or record.rule or record.guid).." enemy effect",
+                    options={{key="none",label="Unassigned"}}}
+                local eligible={}
+                for _,entry in ipairs(entries) do
+                    if enemyEffects.eligible(entry) then
+                        eligible[#eligible+1]=entry
+                        local option={key=entry.guid.."#effect",enemy=entry.guid,phase="effect",label=entry.data.name}
+                        row.options[#row.options+1]=option
+                        if draft.assignments[key]==option.key then row.target=option end
+                    end
+                end
+                if not row.target then
+                    draft.assignments[key]=nil
+                    local wanted=defaultTarget and defaultTarget(row,eligible)
+                    for _,option in ipairs(row.options) do
+                        if option.enemy and option.key==wanted then row.target=option draft.assignments[key]=wanted break end
+                    end
+                end
+                rows[#rows+1]=row
+            end
             for _,family in ipairs(families) do
                 local resources,sum=amountFor(record.resources,family)
                 local key=record.guid.."#"..family

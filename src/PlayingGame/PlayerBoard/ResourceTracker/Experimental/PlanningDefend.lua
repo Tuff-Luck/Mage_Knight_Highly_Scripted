@@ -11,14 +11,16 @@ local function hasAttack(record)
     end
     return false
 end
-function M.prepare(entries,recordsByEnemy,members,groupKey,defences)
+function M.prepare(entries,recordsByEnemy,members,groupKey,defences,effectEntries)
+    effectEntries=effectEntries or {}
     local hasDefend=false
     for _,entry in ipairs(entries) do
-        if (tonumber(entry.data.defend) or 0)+(tonumber(entry.perks and entry.perks.defend) or 0)>0 then
+        local e=effectEntries[entry.guid] or entry
+        if (tonumber(e.data.defend) or 0)+(tonumber(e.perks and e.perks.defend) or 0)>0 then
             hasDefend=true break
         end
     end
-    if not hasDefend then return {} end
+    if not hasDefend then return effectEntries end
     local joined,memberSet={},{}
     local first,last,count=nil,nil,0
     if groupKey then
@@ -56,6 +58,7 @@ function M.prepare(entries,recordsByEnemy,members,groupKey,defences)
         local copy={guid=entry.guid,data=entry.data,perks=entry.perks,
             baseArmour=base,elusiveArmour=elusive,bossLevel=entry.bossLevel,bossType=entry.bossType,
             attackOnly=entry.attackOnly}
+        for key,value in pairs(effectEntries[entry.guid] or {}) do copy[key]=value end
         fresh[index]=copy byGUID[copy.guid]=copy
         local row={sources={},details={}}
         allocated[index]=row

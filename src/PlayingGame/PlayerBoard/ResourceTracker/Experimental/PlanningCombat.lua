@@ -5,6 +5,7 @@ local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalcul
 local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
 local bossFactory=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BossAllocation")
 local bossGroup=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningBossGroup")
+local enemyEffects=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningEnemyEffects")
 local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
@@ -94,7 +95,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local data,perks=e.data,e.perks
     local baseArmour,elusiveArmour=rangeResult.armour(data,perks)
     local entry=prepared or {guid=e.guid,data=data,perks=perks,baseArmour=baseArmour,elusiveArmour=elusiveArmour}
-    local enemyAttacks=attacks.enemyAttacks(e)
+    local enemyAttacks=attacks.enemyAttacks(entry.effect and entry or e)
     local names={[e.guid]=data.name}
     for _,child in ipairs(e.summoned or {}) do names[child.guid]=child.data.name end
     local sources,items={},{}
@@ -140,7 +141,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     for _,source in ipairs(sources) do
         if source.phase==nil or source.phase=="range" then rangeSources[#rangeSources+1]=source end
     end
-    local rangeEntry=entry.defendMeleeBonus and defence.rangeGroupEntry({entry}) or entry
+    local rangeEntry=(entry.defendMeleeBonus or entry.effect) and defence.rangeGroupEntry({entry}) or entry
     local range,rangeArmour,rangeDefeat,fortification=rangeResult.resolve(rangeEntry,rangeSources,defence)
     rangeFortification=fortification
     local bossLevel=not e.attackOnly and e.bossLevel or nil
@@ -257,6 +258,9 @@ function M.calculate(entries,result,draft,live)
         local e=entries[1]
         local ok,reason=supported(e)
         if not ok then return {text=reason,deferred=true} end
+        for _,record in ipairs(result.observed or {}) do
+            if record.enemyEffect then return {text="Enemy effect needs live targeting",deferred=true} end
+        end
         local prepared=defend.prepare(entries,{[e.guid]=result.observed or {}},{},nil,defence)
         return calculateEnemy(e,result,nil,nil,nil,nil,prepared[e.guid])
     end
@@ -332,8 +336,12 @@ function M.calculate(entries,result,draft,live)
             recordsByEnemy[row.target.enemy]=records
         else unassigned=unassigned+1 end
     end
-    local prepared,reason=defend.prepare(entries,recordsByEnemy,members,groupKey,defence)
+    local effectEntries,effectIncomplete=enemyEffects.prepare(entries,rows,rangeResult,defence,attacks.enemyAttacks)
+    local prepared,reason=defend.prepare(entries,recordsByEnemy,members,groupKey,defence,effectEntries)
     if not prepared then return {text=reason,deferred=true,targetOnly=true,rows=rows} end
+    if effectIncomplete then
+        return {text="Enemy effect needs a supported target",deferred=true,targetOnly=true,rows=rows}
+    end
     local group=nil
     if joinedBoss then
         group,reason=bossGroup.prepare(members,entries,prepared,recordsByEnemy[groupKey] or {},

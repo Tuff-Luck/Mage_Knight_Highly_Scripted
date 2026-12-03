@@ -47,6 +47,7 @@ local function printedAmounts(effect)
     end
     return found,out
 end
+local enemyEffects=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningEnemyEffects")
 local function collectChoices(result,planning,observation,data,rule,side)
     if not planning or not planning.choiceControls then return end
     local powered=observation.powered==true
@@ -59,7 +60,10 @@ local function collectChoices(result,planning,observation,data,rule,side)
     for _,effect in ipairs(options) do
         local accepted,amount=printedAmounts(effect)
         local key=planning.choices.category(effect)
-        if accepted and type(key)=="string" then
+        local spec=not side and enemyEffects.spec(rule,powered,key)
+        if spec and enemyEffects.effectOnly(effect) then
+            row.options[#row.options+1]={key=key,label=key=="other" and "Enemy effect" or key}
+        elseif accepted and type(key)=="string" then
             local parts={}
             for resource,value in pairs(amount) do
                 parts[#parts+1]=resource:sub(1,1):upper()..resource:sub(2).." "..value
@@ -181,7 +185,7 @@ function M.scan(objects,catalog,rules,physical,planning)
                             end
                             if planning and planning.sharedEffects then
                                 local cast=result.spellCast and result.spellCast[obj.guid]==true
-                                accepted,amount,observation.partial=planning.sharedEffects(obj,rule,observation.powered,cast,result.linkState)
+                                accepted,amount,observation.partial,observation.enemyEffect=planning.sharedEffects(obj,rule,observation.powered,cast,result.linkState)
                                 if data.cardType=="Spell" and not cast then observation.uncast=true end
                             else accepted,amount=printedAmounts(effect) end
                         end

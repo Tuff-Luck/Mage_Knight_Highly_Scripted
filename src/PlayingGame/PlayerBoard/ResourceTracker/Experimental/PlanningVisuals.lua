@@ -8,7 +8,7 @@ function M.specs(preview)
         local key=row.guid..":"..target..":"..row.family
         if not seen[key] then
             seen[key]=true
-            specs[#specs+1]={sourceGUID=row.guid,targetGUID=target,resource=row.family}
+            specs[#specs+1]={sourceGUID=row.guid,targetGUID=target,resource=row.family=="effect" and "other" or row.family}
         end
     end
     for _,row in ipairs(preview.rows or {}) do

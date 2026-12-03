@@ -31,6 +31,11 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
     if (result.unsupported or 0)>0 or result.partial~=nil or result.manaDeferred or result.unsettled
         or result.unitManaDeferred or preview.damagePreview.partial then return nil,"Partial or moving inputs" end
     if preview.group and (preview.group.rangeConflict or preview.group.attackConflict) then return nil,"Group conflict" end
+    -- Effect intent is not yet transferred or frozen by the production
+    -- commitment path. A preview with it is not a committable defence draft.
+    for _,row in ipairs(preview.rows or {}) do
+        if row.family=="effect" then return nil,"Enemy effect draft only" end
+    end
     local early,targets,enemies={},{},{}
     for _,record in ipairs(result.observed or {}) do
         local fields=earlyFields(record.resources)
@@ -73,7 +78,7 @@ end
 function M.attackRows(preview)
     local rows={}
     for _,row in ipairs(preview and preview.rows or {}) do
-        if row.family~="block" and row.family~="move" and row.family~="influence" and (not row.target or row.target.phase~="range") then
+        if row.family~="block" and row.family~="move" and row.family~="influence" and row.family~="effect" and (not row.target or row.target.phase~="range") then
             local copy=M.copy(row)
             copy.options={}
             for _,option in ipairs(row.options) do

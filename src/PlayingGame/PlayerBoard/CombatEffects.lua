@@ -162,11 +162,14 @@ function combatEffectSummonCommitment(sourceKey)
         and gStates.summonPreventionSources[sourceKey] or nil
 end
 
-function combatEffectAdd(enemyEffects,enemyGUID,sourceGUID,spec,sourceKey)
-    local commitment=combatEffectSummonCommitment(sourceKey or sourceGUID)
+function combatEffectAdd(enemyEffects,enemyGUID,sourceGUID,spec,sourceKey,observation)
+    local commitment
+    if observation==nil then commitment=combatEffectSummonCommitment(sourceKey or sourceGUID) end
     if commitment~=nil and not commitment.targets[enemyGUID] then return end
     local committed=commitment~=nil and commitment.committed[enemyGUID]==true
-    local late=not combatEffectSummonPreventionLegal(enemyGUID,spec)
+    local late
+    if observation~=nil then late=observation.late==true
+    else late=not combatEffectSummonPreventionLegal(enemyGUID,spec) end
     local entry=enemyEffects[enemyGUID]
     if entry==nil then
         entry={armourReduce=0,armourReduceFortified=0,armourReduceByResist=0,
@@ -180,10 +183,16 @@ function combatEffectAdd(enemyEffects,enemyGUID,sourceGUID,spec,sourceKey)
     -- Keep each original, targeted effect for the shared Combat Calculator
     -- button renderer. Numerical resource totals are unaffected by these.
     local requested=spec
-    local immune=combatEffectImmune(enemyGUID)
-    local pug=monsterPugs[enemyGUID]
-    local perks=gStates~=nil and gStates.monsterPerks~=nil
-        and gStates.monsterPerks[enemyGUID] or nil
+    local immune,pug,perks
+    if observation~=nil then
+        pug,perks=observation.data,observation.perks
+        immune=(pug~=nil and pug.arcaneImmunity==true) or (perks~=nil and perks.arcaneImmunity==true)
+    else
+        immune=combatEffectImmune(enemyGUID)
+        pug=monsterPugs[enemyGUID]
+        perks=gStates~=nil and gStates.monsterPerks~=nil
+            and gStates.monsterPerks[enemyGUID] or nil
+    end
     local fireResistant=requested.fireSpell==true
         and ((pug~=nil and pug.fResist==true) or (perks~=nil and perks.fResist==true))
     local iceResistant=requested.iceSpell==true
