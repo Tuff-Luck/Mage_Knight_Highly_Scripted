@@ -6515,11 +6515,14 @@ local function renderSeat(seatPos)
     })
 
     if handoff and not handoff.choicesApplied then
-        trackerPrivate.planningHandoffPolicy.choices(handoff,selectedResourceByGUID,objects,placements,function(obj)
+        local function eligiblePlanningSource(obj)
             local kind=resourceObjectKind(obj)
             return trackerPrivate.readyForXZ(obj)
                 and (kind=="skill" or (obj.is_face_down~=true and (kind=="card" or kind=="wound")))
-        end)
+        end
+        trackerPrivate.planningHandoffPolicy.choices(handoff,selectedResourceByGUID,objects,placements,eligiblePlanningSource)
+        gStates.resourceCardMoveRoles=gStates.resourceCardMoveRoles or {}
+        trackerPrivate.planningHandoffPolicy.moveRoles(handoff,gStates.resourceCardMoveRoles,objects,placements,eligiblePlanningSource)
         handoff.choicesApplied=true
     end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.observation",scanStage) end

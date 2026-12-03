@@ -141,6 +141,11 @@ function M.process(context)
                         if entry.guid==unitGUID and entry.ready==false then
                             context.planningHandoffPolicy.unitChoice(context.planningHandoff,unit,abilities,
                                 activation,counts,unitManaDecision)
+                            if not abilities.multi then
+                                gStates.resourceCardMoveRoles=gStates.resourceCardMoveRoles or {}
+                                context.planningHandoffPolicy.unitMoveRole(context.planningHandoff,
+                                    gStates.resourceCardMoveRoles,unit,recordKey,activation)
+                            end
                             break
                         end
                     end

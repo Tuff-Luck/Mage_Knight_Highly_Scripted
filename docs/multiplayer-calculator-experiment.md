@@ -315,3 +315,7 @@ The draft now adapts its assignments to the production Defend allocator, using d
 ## Calculation parity: Cumbersome and Combat Move
 
 Off-turn scans keep a per-seat Move role for each recognized source, defaulting to ordinary movement before enemies appear and Combat Move when first played in combat. The M/CM physical role button toggles the pool; the tracker separates normal and combat totals in its Move row. Combat Move targets only visible settled Cumbersome enemies, auto-selects the nearest eligible one, and uses the production block solver for reductions (including partial damage reduction). Move is not reused across enemies; R/S defeats spend no Move. Draft defense lock includes Combat Move sources and targets and disables role changes. This slice allocates each Move source to one enemy; splitting points across several enemies, Combat Influence and Agility conversions, and preserving Move roles through handoff are not yet implemented. Added regression cases; full suite and TTS validation pending.
+
+### Combat Move handover follow-up
+
+Capture movement/combat preferences separately from amounts. Restore only eligible re-observed play sources and validated first Unit activations, keeping existing production choices. Map an unambiguous Combat Move target only to a still-Cumbersome enemy accepted by production; production handles its own resource allocation and amounts. Existing limitations on multi-enemy point splitting and special conversions remain. Tests added; not yet run.

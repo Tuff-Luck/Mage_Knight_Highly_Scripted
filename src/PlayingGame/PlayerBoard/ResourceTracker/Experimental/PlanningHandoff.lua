@@ -3,11 +3,16 @@
 -- promoted to authoritative state. The live scanner revalidates the intent.
 local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 local M={}
-local families={attack=true,block=true,ranged=true,siege=true}
+local families={attack=true,block=true,ranged=true,siege=true,move=true}
 function M.capture(context,state)
     if not context or not context.live or not context.offturn or not context.ready then return nil end
     local result={seat=context.seat,hero=context.hero,round=state.currentRound,day=state.dayRound,
-        choices={},unitChoices={},assignments={},manualMelee={},group={},candidates={}}
+        choices={},unitChoices={},moveRoles={},assignments={},manualMelee={},group={},candidates={}}
+    if not (context.lastRead and context.lastRead.error) then
+        for guid,role in pairs(context.moveRoles or {}) do
+            if role=="combat" or role=="movement" then result.moveRoles[guid]=role end
+        end
+    end
     if not (context.lastRead and context.lastRead.error) and context.unitEpoch==tostring(state.currentRound)..":"..tostring(state.dayRound) then
         for guid,index in pairs(context.unitDisplayedChoices or {}) do
             if context.unitActive and context.unitActive[guid] and type(index)=="number" and index>=1 and index%1==0 then
@@ -62,6 +67,25 @@ function M.choices(snapshot,selected,objects,placements,eligible)
         end
     end
 end
+-- Preserve the physical role preference only for sources observed again
+-- on this player's production board. The production scan determines amounts.
+function M.moveRoles(snapshot,roles,objects,placements,eligible)
+    for guid,role in pairs(snapshot.moveRoles or {}) do
+        local obj=objects[guid]
+        if obj and placements[guid]=="play" and eligible(obj) and roles[guid]==nil then
+            roles[guid]=role
+        end
+    end
+end
+function M.unitMoveRole(snapshot,roles,unit,recordKey,activation)
+    local role=snapshot.moveRoles and snapshot.moveRoles[unit.guid]
+    if (role=="combat" or role=="movement") and activation
+        and activation.seatPos==snapshot.seat and not activation.priorTurnSpent
+        and not activation.callOffer and not activation.frozenCounts and not activation.bannerFearSelected
+        and roles[recordKey]==nil then
+        roles[recordKey]=role
+    end
+end
 -- A planning preference is never an activation receipt. Try it against
 -- the production Unit choice policy on a disposable copy, and only apply
 -- a selection that the current real activation can legally produce.
@@ -113,7 +137,7 @@ end
 function M.targets(snapshot,sources,entries,state,joined,accepts)
     local live={}
     for _,entry in ipairs(entries) do
-        if not entry.preview and not entry.destroyed then live[entry.guid]=true end
+        if not entry.preview and not entry.destroyed then live[entry.guid]=entry end
     end
     local groupKey,groupLeader=groupTarget(snapshot,entries,joined)
     -- Production may split one object into more than one source. Only
@@ -137,6 +161,9 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
                 if target==groupKey then target=groupLeader end
                 if target and live[target] and (phase==family
                     or ((family=="ranged" or family=="siege") and (phase=="attack" or phase=="range")))
+                    and (family~="move" or (snapshot.moveRoles and snapshot.moveRoles[source.guid]=="combat"
+                        and ((live[target].data and live[target].data.cumbersome==true)
+                            or (live[target].perks and live[target].perks.cumbersome==true))))
                     and accepts(source,target) then
                     if candidate[source.key] and candidate[source.key]~=target then conflicts[source.key]=true end
                     candidate[source.key]=target

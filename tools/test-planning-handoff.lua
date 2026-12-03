@@ -92,3 +92,24 @@ state.targets.bow="b"
 phasePolicy.apply(ranged,state)
 assert(not ranged.planningMeleeOnly and not state.rangeMelee.bow)
 print("Planning handoff identity, choices, live source mapping, group, Unit and phase validation passed")
+
+-- Combat Move roles/targets carry intent only; validate physical membership
+-- and eligible Cumbersome destination. Preserve an existing production choice.
+context.moveRoles={walk="movement",combat="combat",gone="combat",unit="combat"}
+context.combatDraft={assignments={["combat#move"]="a#move"}}
+snapshot=M.capture(context,round)
+local roles={walk="combat"}
+M.moveRoles(snapshot,roles,{walk={},combat={},gone={}}, {walk="play",combat="play",gone="hand"},function() return true end)
+assert(roles.walk=="combat" and roles.combat=="combat" and not roles.gone)
+M.unitMoveRole(snapshot,roles,{guid="unit"},"unit#use1",{seatPos=3})
+assert(roles["unit#use1"]=="combat")
+M.unitMoveRole(snapshot,roles,{guid="unit"},"unit#use2",{seatPos=1})
+assert(not roles["unit#use2"])
+local moveSource={guid="combat",key="combat",move=2,kind="card"}
+state={targets={},explicit={}}
+M.targets(snapshot,{moveSource},{{guid="a",data={cumbersome=true}}},state,{},function() return true end)
+assert(state.targets.combat=="a" and state.explicit.combat)
+state={targets={},explicit={}}
+M.targets(snapshot,{moveSource},{{guid="a",data={}}},state,{},function() return true end)
+assert(not state.targets.combat)
+print("Combat Move handoff roles and eligible targets passed")
