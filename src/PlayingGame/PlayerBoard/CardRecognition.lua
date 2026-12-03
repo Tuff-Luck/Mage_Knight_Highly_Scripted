@@ -353,8 +353,8 @@ combatConfig.influenceCanUse=function()
     if combatPsychicActive then return true end
     local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
     local scan=active~=nil and resourceCardScanBySeat[active.seatPos] or nil
-    local cards=combatConfig.influenceScanRecords or (scan~=nil and scan.cards)
-    local diplomacy=cards~=nil and cards["8c3de6"] or nil
+    local cards=combatConfig.influenceScanRecords or (scan~=nil and scan.cards or nil)
+    local diplomacy=type(cards)=="table" and cards["8c3de6"] or nil
     return diplomacy~=nil and diplomacy.combatConversion=="diplomacy"
 end
 combatConfig.influenceRoleAvailable=function(guid)
