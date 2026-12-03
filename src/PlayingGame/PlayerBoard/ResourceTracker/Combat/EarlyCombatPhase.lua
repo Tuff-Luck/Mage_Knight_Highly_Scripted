@@ -1,4 +1,5 @@
 -- Ranged/Siege and Block phase resolution; immutable earlier-phase snapshots.
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRangeGroupEntry,
     combatBossPhasePlan,combatEnemyAttacks,combatEnemyHasTrait,combatFrozenCopy)
     local function resolve(entries,groups,allocated,emptyTarget,rangedBeforeBlock,profiler)
@@ -185,8 +186,8 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
             for _,group in ipairs(groups) do
                 if group.rangeDefeated or group.rangeSpent then
                     for _,source in ipairs(group.sources or {}) do
-                        local legalRange=(source.ranged or 0)>0 and group.fortification==0
-                        local legalSiege=(source.siege or 0)>0 and group.fortification<2
+                        local legalRange=(source.ranged or 0)>0 and phasePolicy.legal("ranged",group.fortification,source)
+                        local legalSiege=(source.siege or 0)>0 and phasePolicy.legal("siege",group.fortification,source)
                         if legalRange or legalSiege then
                             preview.spentRange[source.key]=true
                             commitEarlySource(source.key)

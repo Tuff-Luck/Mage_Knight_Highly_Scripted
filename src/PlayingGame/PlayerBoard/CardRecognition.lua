@@ -9,6 +9,7 @@ trackerPrivate.cardInteractions=require("PlayingGame.PlayerBoard.ResourceTracker
 trackerPrivate.skillInteractions=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.SkillInteractions")
 trackerPrivate.unitScan=require("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitScan")
 trackerPrivate.unitManagement=require("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitManagement")
+trackerPrivate.rangePhasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 trackerPrivate.readyPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Units.ReadyPolicy")
 trackerPrivate.scanObservation=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ScanObservation")
 trackerPrivate.scanPayments=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ScanPayments")
@@ -917,6 +918,9 @@ local function combatAssignmentSources(seat)
         end
     end
     sources=splitBlocks
+    if combatAssignmentState.seat==seat then
+        for _,source in ipairs(sources) do trackerPrivate.rangePhasePolicy.apply(source,combatAssignmentState) end
+    end
     -- Paralyzed Units disappear physically in the Damage phase. Keep only
     -- their ALREADY resolved Ranged/Siege and Block/Move contributions until
     -- turn end. Their Attack-phase ability cannot be used after destruction.
@@ -1919,7 +1923,7 @@ local function combatRangeResult(entry,sources)
     -- player selects melee, none of its bolts can score a Ranged-phase kill.
     local eligible={}
     for _,source in ipairs(sources) do
-        if not source.damagePhaseWound and (not source.forkedLightning
+        if not source.planningMeleeOnly and not source.damagePhaseWound and (not source.forkedLightning
             or (gStates==nil or gStates.forkedLightningPhase~="attack")) then
             eligible[#eligible+1]=source
         end
@@ -1939,8 +1943,7 @@ end
 -- defeat the enemy, and everything else is generic Attack.
 local function combatDetailPhase(detail,rangeDefeated,fortification,source)
     if source~=nil and source.noAttackPhase then
-        if rangeDefeated and ((detail.family=="ranged" and fortification==0)
-            or (detail.family=="siege" and fortification<2)) then return "range" end
+        if rangeDefeated and trackerPrivate.rangePhasePolicy.legal(detail.family,fortification,source) then return "range" end
         if detail.family=="block" or detail.family=="move" then return "block" end
         return nil -- unspent Ranged falls back through its separate Attack source
     end
@@ -1949,8 +1952,7 @@ local function combatDetailPhase(detail,rangeDefeated,fortification,source)
         return (gStates==nil or gStates.forkedLightningPhase~="attack") and "range" or "attack"
     end
     if detail.family=="block" or detail.family=="move" then return "block" end
-    if rangeDefeated and ((detail.family=="ranged" and fortification==0)
-        or (detail.family=="siege" and fortification<2)) then return "range" end
+    if rangeDefeated and trackerPrivate.rangePhasePolicy.legal(detail.family,fortification,source) then return "range" end
     return "attack"
 end
 

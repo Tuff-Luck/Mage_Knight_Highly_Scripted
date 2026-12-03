@@ -1,5 +1,6 @@
 -- Source target recovery, eligibility and fresh row allocation.
 -- Caller owns the current assignment state, physical arrows and active player.
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     resourceCardsCombatTargetAcceptsSource,combatGUIDHasCumbersome,combatNearestEnemyGUID,
     attackAssignmentsIsTargeting,attackAssignmentsEnsureTarget,combatSourceArrowKind,
@@ -195,6 +196,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             if profiler~=nil and profile~=nil then targetProfile=profiler.profileStart() end
             activeSources[source.key]=true
             local targetGUID,targetIndex=resolveTarget(source,entries,rowByGUID,combatAssignmentState,combatCumbersomeActive,observation)
+            if not source.phaseLocked then phasePolicy.apply(source,combatAssignmentState) end
             if profiler~=nil and targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.resolve",targetProfile) end
             if targetIndex~=nil then
                 -- The arrow follows the lock, and returns if a cancelled retarget removed it.
@@ -242,6 +244,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
                     end
                 end
                 if effectOnly[key]~=true and not combatSourceKeepsLock(key) then
+                    phasePolicy.clear(combatAssignmentState,key)
                     combatAssignmentState.targets[key]=nil
                     combatAssignmentState.explicit[key]=nil
                 end

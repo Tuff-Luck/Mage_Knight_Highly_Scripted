@@ -1,5 +1,6 @@
 -- Allocate enemy Defend bonuses by combat phase over fresh calculator entries.
 -- Phase eligibility and effective ranged damage use the supplied production helpers.
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 return function(defences,combatRangeResult)
     local combatGroupEntry=defences.groupEntry
     local combatRangeGroupEntry=defences.rangeGroupEntry
@@ -47,8 +48,7 @@ return function(defences,combatRangeResult)
                         hasAnyAttack=true
                         local forkMelee=item.source.forkedLightning
                             and forkedLightningPhase=="attack"
-                        if not forkMelee and ((family=="ranged" and fortification==0)
-                            or (family=="siege" and fortification<2)) then
+                        if not forkMelee and phasePolicy.legal(family,fortification,item.source) then
                             hasRanged=true
                         end
                     end

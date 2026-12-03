@@ -264,7 +264,8 @@ return function(combatConfig)
         end
         for _,group in ipairs(groups) do
             for _,source in ipairs(group.sources) do
-                if not (source.dueling and source.duelingEligible==false
+                if not (phase=="range" and source.planningMeleeOnly)
+                    and not (source.dueling and source.duelingEligible==false
                     and group.category~="block") then
                     for _,attackType in ipairs(combatConfig.attackTypes) do
                         local value=phaseValue(source,attackType[group.category],group.category)

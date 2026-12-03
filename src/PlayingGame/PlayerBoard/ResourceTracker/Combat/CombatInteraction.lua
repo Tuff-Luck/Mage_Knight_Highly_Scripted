@@ -1,5 +1,6 @@
 -- Explicit combat control decisions. Assignment tables and caches are supplied live by the
 -- coordinator on every call; this module never owns, replaces or snapshots them.
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 local M={}
 
 function M.selectOneUnit(guid,combatUnitSiteRestriction,combatOneUnitSelect)
@@ -19,6 +20,7 @@ function M.assignSource(sourceGUID,enemyGUID,combatConfig,combatAssignmentState)
         if sourceGUID=="0688d8" then gStates.battleHardenedAttackKey=nil end
         if sourceGUID=="ae8673" then gStates.elementalResistanceAttackKey=nil end
     end
+    phasePolicy.clear(combatAssignmentState,sourceGUID)
     combatAssignmentState.targets[sourceGUID]=enemyGUID
     combatAssignmentState.explicit[sourceGUID]=true
     resourceCardsRefreshCombatEnemies()
@@ -86,6 +88,7 @@ function M.forgetSource(sourceGUID,replacementTargetGUID,combatConfig,combatAssi
     -- Deleting one of several arrows must not wipe the remaining allocations.
     -- The caller passes a deterministic replacement only when the primary
     -- arrow itself has disappeared; nil still clears the source entirely.
+    phasePolicy.clear(combatAssignmentState,sourceGUID)
     combatAssignmentState.targets[sourceGUID]=replacementTargetGUID
     combatAssignmentState.explicit[sourceGUID]=replacementTargetGUID~=nil or nil
 end
@@ -94,6 +97,7 @@ function M.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState,exactSourc
     local prefix=unitGUID.."#"
     for key in pairs(combatAssignmentState.targets) do
         if key==unitGUID or (not exactSource and key:sub(1,#prefix)==prefix) then
+            phasePolicy.clear(combatAssignmentState,key)
             combatAssignmentState.targets[key]=nil
             combatAssignmentState.explicit[key]=nil
         end
@@ -160,6 +164,7 @@ function M.assignmentClick(id,mouseButton,combatAssignmentSlotSources,combatConf
                 combatConfig.refreshSelectedSlots()
                 return
             end
+            phasePolicy.clear(combatAssignmentState,moved)
             combatAssignmentState.targets[moved]=targetGUID
             combatAssignmentState.explicit[moved]=true
             combatAssignmentState.selected=nil

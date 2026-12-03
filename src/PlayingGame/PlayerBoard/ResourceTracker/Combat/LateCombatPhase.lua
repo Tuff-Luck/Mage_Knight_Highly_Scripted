@@ -1,5 +1,6 @@
 -- Attack-phase modifiers, surviving group resources and final defeat calculation.
 -- The coordinator owns committed Damage, physical objects, scenario updates and rewards.
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 return function(combatGroupEntry,combatEnemyHasTrait,combatEnemyFortificationCount,
     combatVampiricArmourGain,combatEffectPostDamageSpecs,combatFrozenCopy,
     attackPhaseSources,combatAttackTotal,combatBossPhasePlan,resourceOps)
@@ -295,8 +296,8 @@ return function(combatGroupEntry,combatEnemyHasTrait,combatEnemyFortificationCou
                 for _,source in ipairs(meleeSources) do
                     local resources={}
                     for key,value in pairs(source.resources or {}) do
-                        local spent=(key:sub(1,6)=="ranged" and group.fortification==0)
-                            or (key:sub(1,5)=="siege" and group.fortification<2)
+                        local spent=(key:sub(1,6)=="ranged" and phasePolicy.legal("ranged",group.fortification,source))
+                            or (key:sub(1,5)=="siege" and phasePolicy.legal("siege",group.fortification,source))
                         if not spent then resources[key]=value end
                     end
                     laterSources[#laterSources+1]=setmetatable({resources=resources},{__index=source})
