@@ -6376,10 +6376,12 @@ function refreshResourceTrackerText()
     setResourceTrackerText("InfluAmountPlainText",{RESOURCE_TRACKER_FIELDS.InfluAmountPlain[3],influenceBase})
     showRow("InfluAmountPhysi",influenceGenerated~=influenceBase)
     setResourceTrackerText("InfluAmountPhysiText",{RESOURCE_TRACKER_FIELDS.InfluAmountPhysi[3],influenceGenerated})
-    local diplomacyBlock,psychicPool
+    local diplomacyBlock,psychicPool,combatInfluence
     if resourceCardsCombatInfluenceDisplay~=nil then
-        diplomacyBlock,psychicPool=resourceCardsCombatInfluenceDisplay()
+        diplomacyBlock,psychicPool,combatInfluence=resourceCardsCombatInfluenceDisplay()
     end
+    showRow("CombatInfluence",(combatInfluence or 0)>0)
+    setResourceTrackerText("CombatInfluenceText",{"{en}Combat Influence : {it}Influenza in combattimento : {ru}Влияние в бою: {zh-tw}戰鬥影響力：{zh-cn}战斗影响力：{ko}전투 영향력 : {es}Influencia en combate : {fr}Influence en combat : {pt-br}Influência em combate : {de}Einfluss im Kampf : ",combatInfluence or 0})
     showRow("InfluDiplomacyBlock",diplomacyBlock~=nil)
     setResourceTrackerText("InfluDiplomacyBlockText",{"{en}Diplomacy Block : {it}Blocco Diplomazia : {ru}Блок дипломатии: {zh-tw}外交格檔：{zh-cn}外交格挡：{ko}외교 방어 : {es}Bloqueo Diplomacia : {fr}Bloc Diplomatie : {pt-br}Bloqueio Diplomacia : {de}Diplomatie-Block : ",diplomacyBlock or 0})
     showRow("InfluPsychicPool",psychicPool~=nil and (psychicPool>0 or diplomacyBlock~=nil))
@@ -6432,6 +6434,7 @@ function resetResourceTrackerState()
 								influence=	{generated=0, reputation=0, cityShields=0},
 								healing=	{healing=0}}
 		gStates.resourceCardMoveRoles={}
+		gStates.resourceCardInfluenceRoles={}
 		gStates.moveCost={["plains"]=2, ["hills"]=3, ["forest"]=5, ["wasteland"]=4, ["desert"]=3, ["swamp"]=5, ["lake"]=999, ["mountain"]=999, ["city"]=2, ["explore"]=2}
 		if gStates.dayRound==true then gStates.moveCost={["plains"]=2, ["hills"]=3, ["forest"]=3, ["wasteland"]=4, ["desert"]=5, ["swamp"]=5, ["lake"]=999, ["mountain"]=999, ["city"]=2, ["explore"]=2} end
 end
@@ -51969,6 +51972,37 @@ combatConfig.moveRoleAvailable=function(guid)
         or (gStates~=nil and gStates.resourceCardMoveRoles~=nil
             and gStates.resourceCardMoveRoles[guid]=="combat")
 end
+-- Influence mirrors Move's persistent source role. Only a live Psychic
+-- attack or a resolved Diplomacy enables a new Combat Influence choice.
+combatConfig.influenceCanUse=function()
+    if not combatCalcOn then return false end
+    if combatPsychicActive then return true end
+    local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    local scan=active~=nil and resourceCardScanBySeat[active.seatPos] or nil
+    local cards=combatConfig.influenceScanRecords or (scan~=nil and scan.cards or nil)
+    local diplomacy=type(cards)=="table" and cards["8c3de6"] or nil
+    return diplomacy~=nil and diplomacy.combatConversion=="diplomacy"
+end
+combatConfig.influenceRoleAvailable=function(guid)
+    return combatConfig.influenceCanUse()
+        or (gStates~=nil and gStates.resourceCardInfluenceRoles~=nil
+            and gStates.resourceCardInfluenceRoles[guid]=="combat")
+        or false
+end
+combatConfig.influenceRole=function(guid,assign)
+    if gStates==nil or guid==nil then return "interaction" end
+    local roles=gStates.resourceCardInfluenceRoles or {}
+    local role=roles[guid]
+    if role~="interaction" and role~="combat" then
+        role=combatConfig.influenceCanUse() and "combat" or "interaction"
+        if assign then
+            gStates.resourceCardInfluenceRoles=roles
+            roles[guid]=role
+        end
+    end
+    return role
+end
+
 function resourceCardsEnemyPresent()
     return combatEnemyInPlay==true
 end
@@ -52226,7 +52260,8 @@ combatConfig.conversionFor=function(seat,kind,preview,reservations)
             if kind=="agility" and amount>0 and resourceCardsMoveRole(sourceGUID,true)~="combat" then
                 amount=0
             elseif field=="influence" then
-                amount=math.max(0,amount-(tonumber(record.influenceSpent) or 0))
+                amount=record.influenceRole=="combat"
+                    and math.max(0,amount-(tonumber(record.influenceSpent) or 0)) or 0
             end
             -- Split-target cards put Move/Influence on their Block source.
             -- Use the same reservation in the counter and physical payment.
@@ -52378,7 +52413,7 @@ local function combatAssignmentSources(seat)
             end
             local psychicInfluence=tonumber(effective.influence) or 0
             local diplomacyCard=scan~=nil and scan.cards["8c3de6"] or nil
-            if psychicInfluence>0 and (combatPsychicActive
+            if psychicInfluence>0 and record.influenceRole=="combat" and (combatPsychicActive
                 or (diplomacyCard~=nil and diplomacyCard.combatConversion=="diplomacy")) then
                 local source=ensureSource("block")
                 source.autoInfluencePool=psychicInfluence
@@ -52439,7 +52474,7 @@ local function combatAssignmentSources(seat)
     end
     local record=scan~=nil and scan.cards["8c3de6"] or nil
     if record~=nil and record.combatConversion=="diplomacy" then
-        local diplomacy=combatConfig.conversionFor(seat,"diplomacy",false,{})
+        local diplomacy=combatConfig.conversionFor(seat,"diplomacy",false,{}) or {element="F"}
         local key=not record.powered and "block"
             or diplomacy.element=="I" and "blockIce" or "blockFire"
         if record.repeatLink~=nil and record.repeatLink.count>1 then
@@ -53159,6 +53194,13 @@ function resourceCardsCombatTargetRejectMessage(sourceKey,targetGUID)
         local reason=combatConfig.flexibleDefenseTargetRejection(sourceKey,targetGUID)
         if reason~=nil then return reason end
     end
+    for _,source in ipairs(combatAssignmentSources(combatAssignmentActiveSeat())) do
+        if source.key==sourceKey then
+            local reason=trackerPrivate.combatTargetPolicy.resourceTargetRejection(source,targetGUID,combatConfig)
+            if reason~=nil then return reason end
+            break
+        end
+    end
     return trackerPrivate.combatTargetPolicy.rejectMessage(sourceKey,targetGUID,combatAssignmentActiveSeat)
 end
 
@@ -53253,7 +53295,8 @@ local function combatSourceArrowKind(source)
     if kind~=nil then return kind end
     if source.autoConversion then return source.convertedFamily=="block" and "attack" or "armour" end
     if source.ranged+source.siege+source.attack>0 then return "armour" end
-    if source.block>0 or (source.psychicInfluence or 0)>0 then return "attack" end
+    if source.block>0 or (source.psychicInfluence or 0)>0
+        or (source.autoPsychic and (source.move or 0)==0) then return "attack" end
     return "other"
 end
 
@@ -54992,7 +55035,7 @@ trackerPrivate.sourceTargetAllocation=require("PlayingGame.PlayerBoard.ResourceT
     end,combatSourceKeepsLock)
 
 trackerPrivate.flameWave=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.FlameWave")(
-    combatApplyDefend,trackerPrivate.enemyGroups.collect,combatRangeGroupEntry,combatRangeResult)
+    combatApplyDefend,trackerPrivate.enemyGroups.collect,combatRangeGroupEntry,combatRangeResult,combatBossPhasePlan)
 
 trackerPrivate.conditionalBlockEffects=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.ConditionalBlockEffects")(
     combatApplyDefend,trackerPrivate.enemyGroups.collect,combatRangeGroupEntry,combatRangeResult,
@@ -55026,20 +55069,74 @@ trackerPrivate.combatPanelRenderer=require("PlayingGame.PlayerBoard.ResourceTrac
 
 trackerPrivate.automaticPools=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.AutomaticPools")
 
+-- Resolve Damage and prepare the Attack phase for either the actual calculator
+-- or a disposable automatic-allocation preview. Neither helper publishes UI,
+-- deals Wounds, changes the damage ledger or rewrites target assignments.
+combatConfig.resolveDamagePhase=function(seat,seatScan,damageItems,damageUnits,nativeCommandCount,lock)
+    local mitigation,elementMitigation=trackerPrivate.damagePreparation.mitigationFor(seatScan,damageItems,gStates)
+    local results
+    if lock~=nil and lock.damageResults~=nil then
+        results=combatFrozenCopy(lock.damageResults)
+        trackerPrivate.damagePreparation.restoreMitigations(results,mitigation,elementMitigation)
+    else
+        results=combatDamageResolve(damageItems,damageUnits,
+            combatHeroArmour(nativeCommandCount),attackAssignmentsDamageTargetsOf or function() return {} end,
+            mitigation,elementMitigation,seatScan~=nil and seatScan.heroFirstWoundIgnored,
+            gStates~=nil and gStates.combatWoundApplication~=nil
+                and gStates.combatWoundApplication.seat==seat
+                and gStates.combatWoundApplication.applied or nil)
+    end
+    return results,mitigation,elementMitigation
+end
+
+combatConfig.prepareLateAttack=function(entries,groups,rowBlock,sources,seatScan,lock,phase,
+    damageItems,damageResults,otherWounds)
+    trackerPrivate.lateCombatPhase.vampiric(entries,groups,rowBlock,damageItems,damageResults)
+    trackerPrivate.lateCombatPhase.lateEffects(entries,groups,rowBlock,lock,seatScan,
+        combatEffectPostDamageSpecs~=nil)
+    trackerPrivate.lateCombatPhase.dodgeAfterDamage(sources,damageResults)
+    local heroWounds,discardWounds=0,0
+    for _,result in pairs(damageResults) do
+        heroWounds=heroWounds+(tonumber(result.heroWounds) or 0)
+        discardWounds=discardWounds+(tonumber(result.discard) or 0)
+    end
+    trackerPrivate.lateCombatPhase.woundAttackBonuses(sources,heroWounds+otherWounds,damageItems,damageResults)
+    local currentPlayer=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    local handLimit=math.max(1,tonumber(currentPlayer~=nil and currentPlayer.baseHand) or 5)
+    local knockout=heroWounds+otherWounds>=handLimit
+    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
+        and zigguratPyramidState().phase~="fight" then knockout=false end
+    return heroWounds,discardWounds,knockout,
+        combatConfig.paralysisAttackCards(sources,damageResults,lock,knockout,phase),
+        combatConfig.unitsWoundedByDamage(damageResults)
+end
+
 -- Resolve permissions against a fresh ordinary allocation before freezing
 -- the phase preview. All probes operate on copies, not committed combat.
-combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
+combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
+    if lock==nil then
+        local rowByGUID={}
+        for index,entry in ipairs(entries) do rowByGUID[entry.guid]=index end
+        trackerPrivate.sourceTargetAllocation.ensureAutomaticRoleTargets(
+            entries,sources,rowByGUID,combatAssignmentState,combatCumbersomeActive)
+    end
     local requests=attackAssignmentsOrderedTargets~=nil and attackAssignmentsOrderedTargets() or {}
     local relevant={}
     for _,source in ipairs(sources) do
-        if source.autoConversion or source.autoPsychic then relevant[source.key]=true end
+        if source.autoConversion or source.autoPsychic then relevant[source.key]=source end
     end
-    local hasRequest=false
+    local hasRequest,hasAttackRequest=false,false
     for _,request in ipairs(requests) do
-        if relevant[request.sourceKey] then hasRequest=true break end
+        local source=relevant[request.sourceKey]
+        if source~=nil then
+            hasRequest=true
+            if source.autoConversion and source.convertedFamily=="attack" then hasAttackRequest=true end
+        end
     end
     if not hasRequest then return end
-    local previewEntries=combatFrozenCopy(entries)
+    observation=observation or {}
+    local seatScan=seat~=nil and resourceCardScanBySeat[seat] or nil
+    local previewEntries=combatFrozenCopy(entries) or {}
     local previewSources=combatFrozenCopy(sources)
     if lock~=nil then previewSources=combatPhaseLockSources(lock,previewSources) end
     local rowByGUID={}
@@ -55077,9 +55174,11 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             end
         end
     end
-    local defendedEntries,rangeDead,earlyRows=nil,{},nil
+    local defendedEntries,rangeDead,earlyRows={},{},{}
+    local woundedBeforeAttack,paralysisAttackCards={},{}
     local function rangeState(index)
         local copy=combatFrozenCopy(previewEntries)
+        combatConfig.applyExplosiveBoltRange(copy,groups,allocated,previewSources,true)
         combatApplyDefend(copy,groups,allocated)
         local group=groupOf[index]
         local members,assigned=trackerPrivate.enemyGroups.collect(group,copy,allocated)
@@ -55088,9 +55187,30 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
         if plan~=nil then dead=plan.full end
         return dead,fort,plan
     end
-    local function prepareBlock()
-        defendedEntries=combatFrozenCopy(previewEntries)
-        trackerPrivate.flameWave(defendedEntries,groups,allocated,previewSources)
+    local function prepareBlock(moveUsed)
+        if lock~=nil then return end -- committed Block is never reprobed
+        -- Ranged Agility has already spent these physical Move points. They
+        -- cannot also reduce a Cumbersome attack in the upcoming Block phase.
+        -- Explicit secondary portions were reserved before Ranged, so the
+        -- conversion can only consume the remaining primary portion.
+        for _,source in ipairs(previewSources) do
+            local spent=moveUsed[source.key] or 0
+            if spent>0 then
+                source.move=math.max(0,(source.move or 0)-spent)
+                source.resources.move=source.move
+                for _,detail in ipairs(source.details) do
+                    if detail.key=="move" then
+                        detail.amount=source.move
+                        detail.text="Move "..source.move
+                    end
+                end
+            end
+        end
+        -- Apply the same Ranged-earned effects and surviving-enemy counts as
+        -- the real phase, once after all Ranged permissions have been allocated.
+        combatConfig.applyExplosiveBoltRange(previewEntries,groups,allocated,previewSources,true)
+        trackerPrivate.flameWave(previewEntries,groups,allocated,previewSources)
+        defendedEntries=combatFrozenCopy(previewEntries) or {}
         combatApplyDefend(defendedEntries,groups,allocated)
         for _,group in ipairs(groups) do
             local members,assigned=trackerPrivate.enemyGroups.collect(group,defendedEntries,allocated)
@@ -55105,7 +55225,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
     end
     local function prepareAttack()
         if lock~=nil then
-            earlyRows=combatFrozenCopy(lock.rowBlock or {})
+            earlyRows=combatFrozenCopy(lock.rowBlock or {}) or {}
             for i,saved in ipairs(lock.earlyGroups or {}) do
                 local group=groups[i]
                 if group~=nil then
@@ -55118,18 +55238,64 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             for i,saved in ipairs(lock.earlyEntries or {}) do
                 if previewEntries[i]~=nil then previewEntries[i]=combatFrozenCopy(saved) end
             end
-            return
+            for _,group in ipairs(groups) do
+                local _,assigned=trackerPrivate.enemyGroups.collect(group,previewEntries,allocated)
+                group.sources=assigned
+            end
+        else
+            -- Use the same early-phase services to include conditional Block,
+            -- Elusive, Disease and Shield Bash in the later Attack threshold.
+            local rangedBeforeBlock,changed=trackerPrivate.conditionalBlockEffects.destroyAfterBlock(previewEntries,groups,allocated)
+            if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
+            combatApplyDefend(previewEntries,groups,allocated)
+            trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
+            earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock,trackerPrivate)
         end
-        -- Use the same early-phase services to include conditional Block,
-        -- Elusive, Disease and Shield Bash in the later Attack threshold.
-        local rangedBeforeBlock,changed=trackerPrivate.conditionalBlockEffects.destroyAfterBlock(previewEntries,groups,allocated)
-        if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
-        combatApplyDefend(previewEntries,groups,allocated)
-        trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
-        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock,trackerPrivate)
         for _,group in ipairs(groups) do
             for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated or previewEntries[index].rangeDead end
         end
+        -- Damage does not depend on melee spending. Resolve it once, not on
+        -- every binary-search probe, and reuse the same late phase preparation.
+        if not hasAttackRequest then return end
+        local finalReservations=nil
+        if lock==nil then
+            finalReservations={}
+            for index,row in pairs(allocated) do
+                local group=groupOf[index]
+                local alive=not rangeDead[index] and not group.destroyed and not previewEntries[index].destroyed
+                local block=earlyRows[index]
+                local spent=block~=nil and block.sharedSpent~=nil and block.sharedSpent.move or {}
+                for _,source in ipairs(row.sources) do
+                    if source.moveCounts and source.move>0 then
+                        local amount=alive and (spent[source.key] or 0) or 0
+                        -- Explicit secondary arrows are distributed before
+                        -- phase evaluation by the real calculator. Preserve
+                        -- their portions even when the secondary enemy dies.
+                        if combatAssignmentState.targets[source.key]~=previewEntries[index].guid then
+                            amount=source.move
+                        end
+                        finalReservations[source.key]=(finalReservations[source.key] or 0)+amount
+                    end
+                end
+            end
+        end
+        if observation.units==nil then
+            observation.units,observation.commands=combatDamageUnits(seat)
+        end
+        local units=combatFrozenCopy(observation.units)
+        local selfWoundsEarly=combatConfig.selfWoundingUnitChoices(seat,groups)
+        local _,damageItems=trackerPrivate.damagePreparation.build(previewEntries,groups,earlyRows,units,selfWoundsEarly)
+        local damageResults=combatConfig.resolveDamagePhase(seat,seatScan,damageItems,units,observation.commands,lock)
+        local phase=lock
+        if phase==nil then
+            phase={sources=combatFrozenCopy(sources),enemyEffects=combatFrozenCopy(seatScan~=nil and seatScan.enemyEffects or {})}
+            trackerPrivate.earlyCombatPhase.snapshot(previewEntries,groups,groupOf,earlyRows,nil,phase)
+        end
+        local _,_,_,paralyzed,wounded=combatConfig.prepareLateAttack(
+            previewEntries,groups,earlyRows,previewSources,seatScan,lock,phase,damageItems,damageResults,
+            observation.otherWounds or 0)
+        paralysisAttackCards,woundedBeforeAttack=paralyzed,wounded
+        return finalReservations
     end
     return trackerPrivate.automaticPools.plan({
         sources=sources,allocated=allocated,rowByGUID=rowByGUID,targets=requests,
@@ -55193,20 +55359,21 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
             return total
         end,
         beforeAttack=prepareAttack,
-        attack=function(index)
+        attack=function(index,_,source)
             local group=groupOf[index]
             if group==nil or previewEntries[index].attackOnly then return false,false end
             if group.rangeDefeated or group.destroyed or previewEntries[index].rangeDead then return true end
-            local probeGroup=combatFrozenCopy(group)
+            if woundedBeforeAttack[source.guid] or paralysisAttackCards[source.guid] then return false,false end
+            local probeGroup=combatFrozenCopy(group) or {}
             probeGroup.sources={}
             for _,member in ipairs(group.members) do
                 for _,source in ipairs((allocated[member] or {sources={}}).sources) do
                     probeGroup.sources[#probeGroup.sources+1]=combatFrozenCopy(source)
                 end
             end
-            local probeEntries=combatFrozenCopy(previewEntries)
-            trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},{}, {},
-                gStates~=nil and gStates.forkedLightningPhase or nil)
+            local probeEntries=combatFrozenCopy(previewEntries) or {}
+            trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},
+                woundedBeforeAttack,paralysisAttackCards,gStates~=nil and gStates.forkedLightningPhase or nil)
             local progress
             if probeGroup.bossSpecial then
                 progress=0
@@ -55435,22 +55602,12 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     attackAssignmentsDamageSync(damageSpec)
     if damageProfile~=nil then trackerPrivate.profileFinish("damage.targetSync",damageProfile) end
     local seatScan=damageSeat~=nil and resourceCardScanBySeat[damageSeat] or nil
-    local mitigation,elementMitigation=trackerPrivate.damagePreparation.mitigationFor(seatScan,damageItems,gStates)
     damageProfile=trackerPrivate.traceEnabled and (trackerPrivate.profileStart() or true) or nil
-    local damageResults
+    local damageResults,mitigation,elementMitigation=combatConfig.resolveDamagePhase(
+        damageSeat,seatScan,damageItems,damageUnits,nativeCommandCount,earlyLock)
     if earlyLock~=nil and earlyLock.damageResults~=nil then
-        -- Do not recalculate the committed Damage phase just to discard it.
-        -- Restore the mitigation controls from the same authoritative results.
-        damageResults=combatFrozenCopy(earlyLock.damageResults)
-        trackerPrivate.damagePreparation.restoreMitigations(damageResults,mitigation,elementMitigation)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.frozen") end
     else
-        damageResults=combatDamageResolve(damageItems,damageUnits,
-            combatHeroArmour(nativeCommandCount),attackAssignmentsDamageTargetsOf,
-            mitigation,elementMitigation,seatScan~=nil and seatScan.heroFirstWoundIgnored,
-            gStates~=nil and gStates.combatWoundApplication~=nil
-                and gStates.combatWoundApplication.seat==damageSeat
-                and gStates.combatWoundApplication.applied or nil)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.resolved") end
         if combatConfig.phasePreview~=nil then
             combatConfig.phasePreview.damageResults=combatFrozenCopy(damageResults)
@@ -55463,34 +55620,13 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     if damageProfile~=nil then trackerPrivate.profileFinish("damage.phase",damageProfile) end
 
     if stageProfile~=nil then stageProfile=trackerPrivate.profileCheckpoint("rows.damage",stageProfile) end
-    trackerPrivate.lateCombatPhase.vampiric(entries,groups,rowBlock,damageItems,damageResults)
-
-    trackerPrivate.lateCombatPhase.lateEffects(entries,groups,rowBlock,earlyLock,seatScan,combatEffectPostDamageSpecs~=nil)
-
-    trackerPrivate.lateCombatPhase.dodgeAfterDamage(sources,damageResults)
-    -- An unblocked Paralyzing Wound or Knockout removes planned hand-card
-    -- Attacks in the later phase. A successful Block or a Unit assignment
-    -- can restore these resources while damage has not been committed.
-    -- Wounds received from played-card costs DURING this combat count
-    -- toward Knockout alongside enemy hits, but never double-count the
-    -- calculated Wounds already delivered by the damage transaction.
-    local totalHeroWounds,totalDiscardWounds=0,0
-    for _,result in pairs(damageResults) do
-        totalHeroWounds=totalHeroWounds+(tonumber(result.heroWounds) or 0)
-        totalDiscardWounds=totalDiscardWounds+(tonumber(result.discard) or 0)
-    end
     local otherCombatWounds=combatConfig.combatOtherWounds(damageSeat)
-    trackerPrivate.lateCombatPhase.woundAttackBonuses(sources,totalHeroWounds+otherCombatWounds,damageItems,damageResults)
-    local currentPlayer=turnOrder~=nil and gStates~=nil
-        and turnOrder[gStates.turnNumber] or nil
-    local handLimit=math.max(1,tonumber(currentPlayer~=nil and currentPlayer.baseHand) or 5)
-    local knockout=totalHeroWounds+otherCombatWounds>=handLimit
-    if zigguratPyramidState~=nil and zigguratPyramidState()~=nil
-        and zigguratPyramidState().phase~="fight" then knockout=false end
+    local totalHeroWounds,totalDiscardWounds,knockout,paralysisAttackCards,woundedBeforeAttack=
+        combatConfig.prepareLateAttack(entries,groups,rowBlock,sources,seatScan,earlyLock,combatConfig.phasePreview,
+            damageItems,damageResults,otherCombatWounds)
     if earlyLock~=nil and earlyLock.flexibleDefense~=nil and knockout then
         defenseValid=false
     end
-    local paralysisAttackCards=combatConfig.paralysisAttackCards(sources,damageResults,earlyLock,knockout)
     local stagedAttackCards={}
     if earlyLock~=nil and earlyLock.attackDiscards~=nil then
         stagedAttackCards=earlyLock.attackDiscards
@@ -55498,9 +55634,6 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         stagedAttackCards=combatConfig.knockoutStagedAttackCards(
             sources,paralysisAttackCards,damageSeat,combatConfig.phasePreview)
     end
-    -- Blocks: only suppress remaining Unit attacks after *actual* wounds.
-    -- Resisted assignments that cause no Wound leave the Unit eligible.
-    local woundedBeforeAttack=combatConfig.unitsWoundedByDamage(damageResults)
     -- Self-wounding Attack 6 happens only if the Unit survived damage and
     -- still has an enemy to attack. It does not cancel its own Attack 6.
     local selfWounds={}
@@ -55957,7 +56090,24 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
     end
-    local automaticSummary=combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
+    -- Retire obsolete Psychic-only arrows before the planner consumes target
+    -- requests. Mixed numeric sources keep their independent valid targets.
+    if lock==nil and attackAssignmentsPruneSourceTargets~=nil then
+        for _,source in ipairs(sources) do
+            if source.autoInfluencePool~=nil and not source.autoConversion
+                and (source.ranged or 0)+(source.siege or 0)+(source.attack or 0)+(source.block or 0)==0 then
+                local eligible={}
+                for _,entry in ipairs(entries) do
+                    if trackerPrivate.combatTargetPolicy.resourceTargetRejection(source,entry.guid,combatConfig)==nil then
+                        eligible[entry.guid]=true
+                    end
+                end
+                attackAssignmentsPruneSourceTargets(source.key,eligible)
+            end
+        end
+    end
+    local observation={otherWounds=otherWounds}
+    local automaticSummary=combatConfig.planAutomaticPools(currentSeat,entries,sources,lock,observation)
     if seatScan~=nil then
         local attackSpent=automaticSummary~=nil and automaticSummary.attack or 0
         local rangedSpent=automaticSummary~=nil and 2*automaticSummary.ranged or 0
@@ -55980,9 +56130,9 @@ local function refreshCombatEnemyPanel(monsters,calculated)
             scopeRewards[#scopeRewards+1]={guid=source.guid,defeatFameRep=combatFrozenCopy(spec)}
         end
     end
-    local observedDamageUnits,observedCommandCount,scanKey
+    local observedDamageUnits,observedCommandCount,scanKey=observation.units,observation.commands,nil
     if calculated==true and lock==nil and seatScan~=nil and seatScan.unitState==nil then
-        observedDamageUnits,observedCommandCount=combatDamageUnits(currentSeat)
+        if observedDamageUnits==nil then observedDamageUnits,observedCommandCount=combatDamageUnits(currentSeat) end
         scanKey=combatConfig.simpleScanKey(currentSeat,entries,sources,seatScan,
             otherWounds,observedDamageUnits,observedCommandCount)
         if scanKey~=nil and scanKey==combatConfig.lastSimpleScanKey then
@@ -56231,17 +56381,20 @@ end
 -- Display the shared Influence pool without adding converted points to
 -- ordinary generated Block (or counting Psychic Influence twice).
 function resourceCardsCombatInfluenceDisplay()
-    if not resourceCardsPanelOpen() or not combatCalcOn then return nil,nil end
+    if not resourceCardsPanelOpen() then return nil,nil,0 end
     local seat=combatAssignmentActiveSeat()
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
-    if scan==nil or scan.cards==nil then return nil,nil end
+    if scan==nil or scan.cards==nil then return nil,nil,0 end
     local card=scan.cards["8c3de6"]
-    local diplomacy=card~=nil and card.combatConversion=="diplomacy"
+    local diplomacy=combatCalcOn and card~=nil and card.combatConversion=="diplomacy"
     local pool=0
     for _,record in pairs(scan.cards) do
-        pool=pool+math.max(0,(tonumber(record.resources~=nil and record.resources.influence) or 0)
-            -(tonumber(record.influenceSpent) or 0))
+        if record.influenceRole=="combat" then
+            pool=pool+math.max(0,(tonumber(record.resources~=nil and record.resources.influence) or 0)
+                -(tonumber(record.influenceSpent) or 0))
+        end
     end
+    if not combatCalcOn then return nil,nil,pool end
     local lock=combatPhaseLock(seat)
     local preview=lock or combatConfig.phasePreview
     local converted=0
@@ -56255,7 +56408,7 @@ function resourceCardsCombatInfluenceDisplay()
     end
     converted=math.min(pool,converted)
     local psychic=math.max(0,pool-converted)
-    return diplomacy and converted or nil,combatPsychicActive and psychic or nil
+    return diplomacy and converted or nil,combatPsychicActive and psychic or nil,pool
 end
 
 function resourceCardsCurrentTotals()
@@ -56613,8 +56766,7 @@ combatConfig.compositeChoicePhase=function(guid,choice)
     local data=gameCards[guid]
     local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
     if found.influence then
-        if combatCalcOn and (combatPsychicActive
-            or (rule~=nil and rule.combatConversion=="diplomacy")) then
+        if combatConfig.influenceRole~=nil and combatConfig.influenceRole(guid,false)=="combat" then
             return "block"
         end
         return "influence"
@@ -57812,7 +57964,8 @@ combatConfig.unitCombatBlocked=function(unit,abilities,useIndex)
     return unitHistoryCombatConflict(unit.guid,useIndex,abilities,function(activation)
         return unitManaDecision(unit,abilities,activation,
             activation.frozenCounts or activation.lastCounts)
-    end,function(key) return resourceCardsMoveRole(key,false) end)
+    end,function(key) return resourceCardsMoveRole(key,false) end,
+        combatConfig.influenceRole)
 end
 
 -- A Source die used earlier this turn disallows Who Needs Magic?'s +3.
@@ -58176,6 +58329,7 @@ local function renderSeat(seatPos)
     end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.payments",scanStage) end
     local current,records,totals={}, {}, {}
+    combatConfig.influenceScanRecords=records
     local usesCurrentHexBlock=false
     local usesCurrentHexHealing=false
     local ignoreSiteFortifications=false
@@ -58383,6 +58537,8 @@ local function renderSeat(seatPos)
         end,
     })
 
+    -- Assign physical Influence to its role before any interaction spending.
+    trackerPrivate.unitScan.splitInfluenceRoles(records,totals,combatConfig.influenceRole)
     local ruthlessReadySpent,readyNeedsRescan,influenceAction
     ruthlessReadySpent,readyNeedsRescan,influenceAction=
         trackerPrivate.unitScan.payReadyInfluence({
@@ -58408,6 +58564,7 @@ local function renderSeat(seatPos)
             .." units="..tostring(unitState~=nil and #(unitState.units or {}) or 0)
             ,descriptions)
     end
+    combatConfig.influenceScanRecords=nil
     trackerPrivate.scanPublication.publish({
         seatPos=seatPos, records=records, resourceCardsMoveRole=resourceCardsMoveRole,
         defenseManaPayments=usedMana,
@@ -58703,7 +58860,7 @@ function resourceUnitsPruneHistoricalTargets(unitGUID)
 end
 
 function resourceUnitsChoiceClicked(player,value,id)
-    return trackerPrivate.unitManagement.choiceClicked(player,value,id,combatConfig.moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat)
+    return trackerPrivate.unitManagement.choiceClicked(player,value,id,combatConfig.moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat,combatConfig)
 end
 
 -- Release a temporary offered Unit without touching Command activations.
@@ -60753,7 +60910,9 @@ return function(deps)
         local combatBlocked=combatConfig.unitCombatBlocked~=nil
             and combatConfig.unitCombatBlocked(unit,abilities,useIndex) or false
         local moveRole=resourceCardsMoveRole(unitHistoryKey(unit.guid,useIndex),false)
-        local deniedCombat=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+        local influenceRole=moveOptions.influenceRole(combatConfig,unitHistoryKey(unit.guid,useIndex))
+        local combatInfluenceAvailable=moveOptions.influenceAvailable(combatConfig,unitHistoryKey(unit.guid,useIndex))
+        local deniedCombat=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
         local targetSpecs={}
         do
             local function addTarget(index)
@@ -60770,6 +60929,7 @@ return function(deps)
                 if category=="move" and resourceCardsMoveRole(numericKey,false)~="combat" then
                     category=nil
                 end
+                if category=="influence" and influenceRole~="combat" then category=nil end
                 if category~=nil and not resourceCardsHideAutomaticEnemyTarget(
                     numericKey,category,false) then
                     targetSpecs[#targetSpecs+1]={index=index,category=category,
@@ -60800,7 +60960,12 @@ return function(deps)
                 break
             end
         end
+        local hasInfluenceAbility=false
+        for _,index in ipairs(available) do
+            if moveOptions.producesInfluence(abilities[index]) then hasInfluenceAbility=true break end
+        end
         local hasChoices=#available>=2 or decision.ambiguous or hasMoveAbility
+            or (hasInfluenceAbility and combatInfluenceAvailable)
         if not hasChoices and #targetSpecs==0 then
             if choiceButtonShown[unit.guid]~="hidden" then
                 removeChoiceButtons(unit)
@@ -60814,7 +60979,8 @@ return function(deps)
         local combatMoveAvailable=combatConfig.moveRoleAvailable(unitHistoryKey(unit.guid,useIndex))==true
         local expanded=(decision.ambiguous and decision.index==nil and not abilities.paidChoiceExpandable)
             or (choiceExpandedByGUID[unit.guid]==true
-                and (#available>1 or (hasMoveAbility and combatMoveAvailable)))
+                and (#available>1 or (hasMoveAbility and combatMoveAvailable)
+                    or (hasInfluenceAbility and combatInfluenceAvailable)))
         local selectedKeys={}
         for i in pairs(decision.selected or {}) do selectedKeys[#selectedKeys+1]=tostring(i) end
         table.sort(selectedKeys)
@@ -60827,6 +60993,7 @@ return function(deps)
             ..":use="..tostring(useIndex)
             ..":move="..resourceCardsMoveRole(unitHistoryKey(unit.guid,useIndex),false)
             ..":combatMove="..tostring(combatMoveAvailable)
+            ..":influence="..influenceRole..":"..tostring(combatInfluenceAvailable)
             ..":cumbersome="..tostring(combatCalcOn and combatCumbersomeActive)
             ..":psychic="..tostring(combatPsychicActive)
             ..":combatBlocked="..tostring(combatBlocked)
@@ -60841,9 +61008,11 @@ return function(deps)
                 for _,index in ipairs(expanded and available or {selected or available[1]}) do
                     local dualMove=moveOptions.hasAlternative(moveOptions.producesMove(abilities[index]),combatMoveAvailable)
                     local id="ResourceCardChoice_"..unit.guid.."_unit"..index
-                    local showMovement,showCombat=moveOptions.visibleRoles(dualMove,expanded,moveRole)
+                    local dualInfluence=moveOptions.producesInfluence(abilities[index]) and combatInfluenceAvailable
+                    local showMovement,showCombat=moveOptions.visibleRoles(dualMove or dualInfluence,expanded,
+                        dualInfluence and influenceRole or moveRole)
                     if showMovement then needed[id]=true end
-                    if showCombat then needed[id.."Combat"]=true end
+                    if showCombat then needed[id..(dualInfluence and "InfluenceCombat" or "Combat")]=true end
                 end
             end
             if #targetLabels>0 then
@@ -60879,8 +61048,7 @@ return function(deps)
                 visibleAssets[#visibleAssets+1]="move"
                 seen.move=true
             end
-            if combatPsychicActive and ability.key=="influence"
-                and (tonumber(ability.influence) or 0)>0 then
+            if combatInfluenceAvailable and moveOptions.producesInfluence(ability) then
                 if not seen.block then visibleAssets[#visibleAssets+1]="block" seen.block=true end
                 if not seen.influence then
                     visibleAssets[#visibleAssets+1]="influence" seen.influence=true
@@ -60944,19 +61112,6 @@ return function(deps)
                     button.children={{tag="Image",attributes={
                         image=icon.name,width=82,height=82,preserveAspect="true",
                         raycastTarget="false",color="#FFFFFF"}}}
-                    if combatPsychicActive and ability.key=="influence"
-                        and (tonumber(ability.influence) or 0)>0 then
-                        local shield=resourceCardsChoiceIcon("block")
-                        local influence=resourceCardsChoiceIcon("influence")
-                        if shield~=nil and influence~=nil
-                            and not blocked[shield.name] and not blocked[influence.name] then
-                            button.children={{tag="Image",attributes={
-                                image=shield.name,width=82,height=82,preserveAspect="true",
-                                raycastTarget="false",color="#FFFFFF"}},
-                                {tag="Image",attributes={image=influence.name,width=82,height=82,
-                                    preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}}
-                        end
-                    end
                     if ability.iconOverlay~=nil then
                         button.children[#button.children+1]={tag="Text",attributes={
                             text=ability.iconOverlay,width=82,height=82,
@@ -60966,9 +61121,11 @@ return function(deps)
                             raycastTarget="false"}}
                     end
                 end
-                if moveOptions.producesMove(ability) then
-                    local phase=moveRole
-                    local showMovement,showCombat=moveOptions.visibleRoles(combatMoveAvailable,expanded,phase)
+                local influenceChoice=moveOptions.producesInfluence(ability) and combatInfluenceAvailable
+                if moveOptions.producesMove(ability) or influenceChoice then
+                    local phase=influenceChoice and influenceRole or moveRole
+                    local dual=influenceChoice or combatMoveAvailable
+                    local showMovement,showCombat=moveOptions.visibleRoles(dual,expanded,phase)
                     -- Only the chosen role is visible in the collapsed menu.
                     local isMovement=phase~="combat"
                     button.attributes.colors=active and isMovement and invalidCombat
@@ -60977,10 +61134,10 @@ return function(deps)
                         and "#387D30|#4CA940|#387D30|#387D30"
                         or "#454D5D|#69798E|#444C63|#454D5D"
                     button.children=button.children or {}
-                    button.children[#button.children+1]=moveOptions.badgeNode(moveOptions.badge("movement"))
-                    if combatMoveAvailable then
+                    button.children[#button.children+1]=moveOptions.badgeNode(moveOptions.badge(influenceChoice and "interaction" or "movement"))
+                    if dual then
                         local combatButton={tag="Button",attributes={
-                        id="ResourceCardChoice_"..unit.guid.."_unit"..index.."Combat",
+                        id="ResourceCardChoice_"..unit.guid.."_unit"..index..(influenceChoice and "InfluenceCombat" or "Combat"),
                         onClick="global/resourceUnitsChoiceClicked",
                         position=tostring(baseX-(expanded and (#indices+columnIndex-1) or 0)*columnSpacing)
                             .." "..tostring(y).." -35",
@@ -60992,13 +61149,21 @@ return function(deps)
                             or "#454D5D|#69798E|#444C63|#454D5D",
                         fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"},
                         value="C"}
-                        local movement=resourceCardsChoiceIcon("move")
+                        local movement=resourceCardsChoiceIcon(influenceChoice and "block" or "move")
                         if movement~=nil and not blocked[movement.name] then
                             combatButton.value=""
                             combatButton.children={{tag="Image",attributes={
                                 image=movement.name,width=82,height=82,preserveAspect="true",
                                 raycastTarget="false",color="#FFFFFF"}},
                                 moveOptions.badgeNode(moveOptions.badge("combat"))}
+                            if influenceChoice then
+                                local influence=resourceCardsChoiceIcon("influence")
+                                if influence~=nil and not blocked[influence.name] then
+                                    table.insert(combatButton.children,2,{tag="Image",attributes={
+                                        image=influence.name,width=48,height=48,preserveAspect="true",
+                                        raycastTarget="false",color="#FFFFFF"}})
+                                end
+                            end
                         end
                         if showMovement then xml[#xml+1]=button end
                         if showCombat then xml[#xml+1]=combatButton end
@@ -61060,6 +61225,40 @@ function M.producesMove(option,category)
         or (option.shapeshiftTargetGUID~=nil and category=="move"))
 end
 
+-- Influence shares the source-role choice contract but uses its own saved
+-- role: one physical source may contribute several resource families.
+function M.producesInfluence(option)
+    return option~=nil and (tonumber(option.influence) or 0)>0
+end
+
+function M.influenceAvailable(config,key)
+    return config~=nil and config.influenceRoleAvailable~=nil
+        and config.influenceRoleAvailable(key)==true
+end
+
+function M.influenceRole(config,key)
+    return config~=nil and config.influenceRole~=nil
+        and config.influenceRole(key,false) or "interaction"
+end
+
+function M.resolveInfluence(produces,available,requested)
+    if requested=="combat" then
+        if produces and available then return "combat",true end
+        return nil,false
+    end
+    return produces and "interaction" or nil,true
+end
+
+function M.influenceCategory(category,role)
+    return role=="combat" and "combatInfluence"..category or category
+end
+
+function M.decodeInfluenceCategory(category)
+    local original=category:match("^combatInfluence(.+)$")
+    if original~=nil then return original,"combat" end
+    return category,nil
+end
+
 function M.hasAlternative(producesMove,available)
     return producesMove and not not available
 end
@@ -61090,7 +61289,7 @@ function M.visibleRoles(dual,expanded,role)
 end
 
 function M.badge(role)
-    return role=="combat" and "C" or "M"
+    return role=="combat" and "C" or role=="interaction" and "I" or "M"
 end
 
 function M.badgeNode(letter)
@@ -61383,7 +61582,8 @@ return function(deps)
                     or "#454D5D|#69798E|#444C63|#454D5D",
                 fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
             },value=icon==nil and (choiceLetters[category]
-                or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
+                or (category:sub(1,10)=="combatMove" and "C")
+                or (category:sub(1,15)=="combatInfluence" and "C") or "") or ""}
             if icon~=nil then
                 if entry.stackedIcons~=nil then
                     button.children={}
@@ -61930,6 +62130,13 @@ return function(deps)
             and (tonumber(resources.move) or 0)>0 then
             choices={{move=resources.move}}
         end
+        -- Fixed Influence also needs the role choice, including Diplomacy
+        -- against an enemy without Psychic attacks.
+        if (choices==nil or #choices==0) and type(resources)=="table"
+            and (tonumber(resources.influence) or 0)>0
+            and moveOptions.influenceAvailable(combatConfig,card.guid) then
+            choices={{influence=resources.influence}}
+        end
         -- A fixed effect (no alternatives) still needs a Target button for its combat resource.
         if (choices==nil or #choices==0) and type(resources)=="table" then
             local bestKey,bestRank
@@ -61971,6 +62178,9 @@ return function(deps)
         return table.concat({tostring(selected),tostring(expandedRow),tostring(combat),
             tostring(psychic),tostring(cumbersome),tostring(combatConfig.moveRoleAvailable(card.guid)),
             tostring(resourceCardsMoveRole(card.guid,false)),
+            tostring(moveOptions.influenceAvailable(combatConfig,card.guid)),
+            tostring(moveOptions.influenceRole(combatConfig,card.guid)),
+            tostring(resourceCardsHideAutomaticEnemyTarget(card.guid,"influence",false)),
             tostring(resourceCardsHideAutomaticEnemyTarget(card.guid,"block",false)),
             tostring(resourceCardsHideAutomaticEnemyTarget(card.guid,"attack",false))},"|")
     end
@@ -62058,6 +62268,11 @@ return function(deps)
                         and resourceCardsMoveRole(roleGUID,false)=="combat" then
                         row.selected=moveOptions.cardCategory(selected,"combat")
                         break
+                    elseif choiceCategory(option)==selected and moveOptions.producesInfluence(option)
+                        and moveOptions.influenceAvailable(combatConfig,roleGUID)
+                        and moveOptions.influenceRole(combatConfig,roleGUID)=="combat" then
+                        row.selected=moveOptions.influenceCategory(selected,"combat")
+                        break
                     end
                 end
             end
@@ -62080,12 +62295,9 @@ return function(deps)
                         iconOverlayAlignment=choice.iconOverlayAlignment,
                         iconOverlaySize=choice.iconOverlaySize,
                         roleBadge=producesMove and moveOptions.badge("movement") or nil}
-                    -- In combat, Influence can be committed to Psychic Block.
-                    -- Show its function with shield beneath the Influence symbol.
-                    if category=="influence" and combatPsychicActive
-                        and (tonumber(choice.influence) or 0)>0 then
-                        entry.icon="block"
-                        entry.stackedIcons={"block","influence"}
+                    local producesInfluence=shapeshiftField==nil and moveOptions.producesInfluence(choice)
+                    if producesInfluence and entry.targetResource=="influence" then
+                        entry.targetResource=nil -- interaction Influence never targets an enemy
                     end
                     if producesMove then
                         -- Two cells, one printed Move effect. Never duplicate points.
@@ -62124,6 +62336,24 @@ return function(deps)
                             else
                                 combatEntry.targetResource=combatCalcOn and combatCumbersomeActive
                                     and choice.shapeshiftTargetGUID==nil and "move" or nil
+                            end
+                            row.entries[#row.entries+1]=combatEntry
+                        end
+                    elseif producesInfluence then
+                        local dual=moveOptions.influenceAvailable(combatConfig,card.guid)
+                        if dual then entry.roleBadge=moveOptions.badge("interaction") end
+                        row.entries[#row.entries+1]=entry
+                        if dual then
+                            local combatEntry={}
+                            for key,value in pairs(entry) do combatEntry[key]=value end
+                            combatEntry.category=moveOptions.influenceCategory(category,"combat")
+                            combatEntry.originalIndex=j+0.5
+                            combatEntry.icon="block"
+                            combatEntry.stackedIcons={"block","influence"}
+                            combatEntry.influenceBadge=true
+                            combatEntry.roleBadge=moveOptions.badge("combat")
+                            if combatEntry.targetResource==nil and combatCalcOn and combatPsychicActive then
+                                combatEntry.targetResource="influence"
                             end
                             row.entries[#row.entries+1]=combatEntry
                         end
@@ -62718,7 +62948,7 @@ end
 
 function M.plan(ctx)
     local sources,rows=ctx.sources,ctx.allocated
-    local byKey,ordered,move,influence,moveUsed={},{},{},{},{}
+    local byKey,ordered,move,influence,moveUsed,moveCapacity={},{},{},{},{},{}
     local summary={diplomacy=0,psychic=0,attack=0,ranged=0,moveSpent=0,influenceSpent=0}
     local locked=ctx.locked or function(_) return false end
     for _,source in ipairs(sources) do
@@ -62729,6 +62959,7 @@ function M.plan(ctx)
         if moveBudget~=nil then move[source.key]=positive(moveBudget)
         elseif not locked(source.key) then
             local raw=positive(source.autoMovePool or source.move)
+            moveCapacity[source.key]=raw
             local reserved=positive((ctx.moveReserved or {})[source.key])
             move[source.key]=math.max(0,raw-reserved)
         end
@@ -62845,9 +63076,17 @@ function M.plan(ctx)
     -- Respect phase order for Agility, and targeting order within each phase.
     -- Psychic Block and Diplomacy draw from the same Influence budget.
     for _,request in ipairs(requests.range) do allocate(request,"range") end
-    if ctx.beforeBlock~=nil then ctx.beforeBlock() end
+    if ctx.beforeBlock~=nil then ctx.beforeBlock(moveUsed) end
     for _,request in ipairs(requests.block) do allocate(request,"block") end
-    if ctx.beforeAttack~=nil then ctx.beforeAttack() end
+    local finalReservations=ctx.beforeAttack~=nil and ctx.beforeAttack() or nil
+    -- Ranged conversion has already paid its cost. The actual Block result
+    -- may reserve a different amount (e.g. a Cumbersome enemy died in Ranged).
+    -- Re-open only the unspent physical capacity, never the committed pool.
+    if not ctx.committed and finalReservations~=nil then
+        for key,raw in pairs(moveCapacity) do
+            move[key]=math.max(0,raw-(moveUsed[key] or 0)-positive(finalReservations[key]))
+        end
+    end
     for _,request in ipairs(requests.attack) do allocate(request,"attack") end
     for _,source in ipairs(sources) do
         if source.autoConversion then
@@ -64655,7 +64894,7 @@ end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.FlameWave", function(require, _LOADED, __bundle_register, __bundle_modules)
 -- Flame Wave resources depend on enemies surviving the Ranged/Siege phase.
 -- Operates on fresh source records; preview Armour must not leak into real combat entries.
-return function(combatApplyDefend,collectGroup,combatRangeGroupEntry,combatRangeResult)
+return function(combatApplyDefend,collectGroup,combatRangeGroupEntry,combatRangeResult,combatBossPhasePlan)
     local function apply(entries,groups,allocated,sources)
         -- Flame Wave counts only enemies still faced in the Block/Attack phase.
         -- Resolve the Ranged/Siege preview (including Defender) first: summoned
@@ -64675,10 +64914,15 @@ return function(combatApplyDefend,collectGroup,combatRangeGroupEntry,combatRange
             local remaining=0
             for _,group in ipairs(groups) do
                 local members,rangeSources=collectGroup(group,preview,allocated)
-                local _,_,rangeDefeated=combatRangeResult(combatRangeGroupEntry(members),rangeSources)
+                local total,_,rangeDefeated=combatRangeResult(combatRangeGroupEntry(members),rangeSources)
+                local plan=combatBossPhasePlan~=nil and combatBossPhasePlan(group,preview,total,"range",{}) or nil
+                -- A partially defeated boss group may contain enemies already
+                -- killed in Ranged/Siege. Count only the living members.
+                if plan~=nil then rangeDefeated=plan.full end
                 if not rangeDefeated then
                     for _,member in ipairs(members) do
-                        if not member.attackOnly and not member.destroyed then
+                        if not member.attackOnly and not member.destroyed
+                            and not (plan~=nil and plan.killed[member.guid]) then
                             remaining=remaining+1
                         end
                     end
@@ -64720,7 +64964,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     attackAssignmentsIsTargeting,attackAssignmentsEnsureTarget,combatSourceArrowKind,
     combatEnemyAttacks,divisibleResources,scanOfActiveSeat,combatSourceKeepsLock)
     local function clearUnavailableMoveTarget(source,state)
-        if not source.phaseLocked and (source.move or 0)>0 and (source.ranged or 0)+(source.siege or 0)
+        if not source.phaseLocked and not source.autoPsychic and (source.move or 0)>0 and (source.ranged or 0)+(source.siege or 0)
             +(source.block or 0)+(source.attack or 0)+(source.psychicInfluence or 0)==0 then
             state.explicit[source.key]=nil
             state.targets[source.key]=nil
@@ -64790,7 +65034,8 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             attackAssignmentsClearForObject(source.key)
             targetGUID,targetIndex=nil,nil
         end
-        if (source.forkedLightning or source.flexibleDefense) and targetIndex~=nil
+        if (source.forkedLightning or source.flexibleDefense or source.autoInfluencePool~=nil)
+            and not source.phaseLocked and targetIndex~=nil
             and not resourceCardsCombatTargetAcceptsSource(source.key,targetGUID,source) then
             combatAssignmentState.targets[source.key]=nil
             combatAssignmentState.explicit[source.key]=nil
@@ -64811,25 +65056,38 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             attackAssignmentsClearForObject(source.key)
             targetGUID,targetIndex=nil,nil
         end
-        -- Combat Move is a deliberate phase choice, unlike ordinary movement.
-        -- Its nearest eligible Cumbersome enemy gets the same initial arrow
-        -- and lock as other combat sources. A manually assigned target wins.
-        -- Mark this automatic Move lock allocated so its points actually
-        -- reduce Cumbersome and are reserved from Agility conversion.
+        -- Combat-role pools are deliberate phase choices, unlike ordinary
+        -- movement/interaction. Use the nearest legal defender target only
+        -- until the player has chosen an explicit target or begins retargeting.
+        local roleOnly=source.ranged+source.siege+source.block+source.attack==0
         local autoCombatMove=moveOnly and source.move>0 and combatCumbersomeActive
+        local autoCombatInfluence=roleOnly and source.autoPsychic
+            and (source.autoInfluencePool or 0)>0
+        local autoRole=(autoCombatMove or autoCombatInfluence) and not source.phaseLocked
             and not attackAssignmentsIsTargeting(source.key)
-        if targetIndex==nil and (autoCombatMove or (not moveOnly and not influenceOnly)) then
-            local eligible=autoCombatMove and cumbersome or nil
-            if source.flexibleDefense then
+        if targetIndex==nil and (autoRole
+            or (not moveOnly and not influenceOnly and not (roleOnly and source.autoPsychic))) then
+            local eligible
+            if autoRole then
                 eligible=function(guid)
-                    return (not autoCombatMove or cumbersome(guid))
-                        and resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
+                    local entry=entries[rowByGUID[guid]]
+                    if entry==nil or entry.destroyed then return false end
+                    if autoCombatInfluence then
+                        return resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
+                    end
+                    return cumbersome(guid)
+                        and (not source.flexibleDefense
+                            or resourceCardsCombatTargetAcceptsSource(source.key,guid,source))
+                end
+            elseif source.flexibleDefense then
+                eligible=function(guid)
+                    return resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
                 end
             end
             targetGUID=combatNearestEnemyGUID(source,entries,
                 eligible,observation~=nil and observation.positions or nil)
             combatAssignmentState.targets[source.key]=targetGUID
-            combatAssignmentState.explicit[source.key]=autoCombatMove and targetGUID~=nil or nil
+            combatAssignmentState.explicit[source.key]=autoRole and targetGUID~=nil or nil
             targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
         end
         if targetIndex==nil and targetGUID~=nil then
@@ -64961,7 +65219,23 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
         return allocatePass(...)
     end
 
+    -- Psychic permissions must have their first arrow before the automatic
+    -- planner reads the ordered requests, not just during final row rendering.
+    local function ensureAutomaticRoleTargets(entries,sources,rowByGUID,state,cumbersomeActive)
+        local observation={positions={}}
+        for _,source in ipairs(sources) do
+            if source.autoPsychic and (source.autoInfluencePool or 0)>0
+                and not source.phaseLocked and not attackAssignmentsIsTargeting(source.key) then
+                local guid,index=resolveTarget(source,entries,rowByGUID,state,cumbersomeActive,observation)
+                if index~=nil then
+                    attackAssignmentsEnsureTarget(source.key,guid,combatSourceArrowKind(source))
+                end
+            end
+        end
+    end
+
     return {recoverTarget=recoverTarget,resolveTarget=resolveTarget,allocate=allocate,
+        ensureAutomaticRoleTargets=ensureAutomaticRoleTargets,
         clearUnavailableMoveTarget=clearUnavailableMoveTarget}
 end
 
@@ -65155,7 +65429,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
     -- A fixed-point pass only unlocks a new bonus after an independently legal
     -- Ranged/Siege defeat; two attacks that both need the other's bonus cannot
     -- manufacture a kill. Each defeated enemy grants -1 even under Maximal Effect.
-    local function applyExplosiveBoltRange(entries,groups,allocated,sources)
+    local function applyExplosiveBoltRange(entries,groups,allocated,sources,previewOnly)
         local active={}
         for _,source in ipairs(sources) do
             if (tonumber(source.explosiveBolt) or 0)>0 then
@@ -65240,7 +65514,7 @@ return function(combatApplyDefend,combatRangeGroupEntry,combatRangeResult,combat
                 if target~=nil then
                     -- Also recolour an existing saved follow-up arrow; reconciliation
                     -- preserves the chosen target and skips committed/pending sources.
-                    attackAssignmentsReconcileEffectTarget(key,target.guid,"other")
+                    if not previewOnly then attackAssignmentsReconcileEffectTarget(key,target.guid,"other") end
                     local already=appliedBySource[source.guid] or 0
                     local desired=(earned[source.guid] or 0)*(source.explosiveBolt or 0)
                     local immune=combatEnemyHasTrait(target.data,target.perks,"fResist")
@@ -65376,7 +65650,7 @@ return function(combatConfig,scanOf,cardDataOf,cardRuleOf,objectOf)
     -- cards before Attack. Backwards-planned card Attacks therefore cannot count
     -- while earlier Range/Siege/Block and surviving Unit/Skill actions still do.
     -- Cards genuinely played *after* committed Damage remain legal.
-    local function paralysisAttackCards(sources,results,lock,knockout)
+    local function paralysisAttackCards(sources,results,lock,knockout,phasePreview)
         local heroParalyzed=knockout==true
         for _,result in pairs(results or {}) do
             if result.paralyse==true and (tonumber(result.heroWounds) or 0)>0 then
@@ -65391,7 +65665,7 @@ return function(combatConfig,scanOf,cardDataOf,cardRuleOf,objectOf)
         end
         -- Cards actually played in earlier phases survive Knockout/Paralysis.
         -- This includes Burning Shield's Attack earned from a successful Block.
-        local previous=lock or combatConfig.phasePreview
+        local previous=lock or phasePreview or combatConfig.phasePreview
         local alreadyPlayed={}
         for guid in pairs(previous~=nil and previous.objectKeys or {}) do
             alreadyPlayed[guid]=true
@@ -67349,7 +67623,7 @@ function M.allocateInfluenceSpend(records,amount)
     local ordered={}
     for key,record in pairs(records) do
         record.influenceSpent=nil
-        if (tonumber((record.resources or {}).influence) or 0)>0 then
+        if record.influenceRole~="combat" and (tonumber((record.resources or {}).influence) or 0)>0 then
             ordered[#ordered+1]=key
         end
     end
@@ -68026,7 +68300,7 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
     local mainChoices
     if record~=nil and record.copiedBasicField~=nil then
         -- A copied Basic effect is fixed; never offer the generic sideways menu.
-        if record.copiedBasicField~="move" then return end
+        if record.copiedBasicField~="move" and record.copiedBasicField~="influence" then return end
         mainChoices=record.choices
     elseif isSkill or isPuppet or isReward then
         mainChoices=record~=nil and record.choices or (rule~=nil and rule.choices or nil)
@@ -68040,6 +68314,9 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
     if (mainChoices==nil or #mainChoices==0) and record~=nil
         and (tonumber(record.resources~=nil and record.resources.move) or 0)>0 then
         mainChoices={{move=record.resources.move}}
+    elseif (mainChoices==nil or #mainChoices==0) and record~=nil
+        and (tonumber(record.resources~=nil and record.resources.influence) or 0)>0 then
+        mainChoices={{influence=record.resources.influence}}
     end
     local choices=mainChoices
     if repeatIndex~=nil then
@@ -68066,7 +68343,8 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
         choices=inventorySpec.choices
     end
     local decodedCategory,requestedMoveRole=moveOptions.decodeCardCategory(category)
-    category=decodedCategory
+    local requestedInfluenceRole
+    category,requestedInfluenceRole=moveOptions.decodeInfluenceCategory(decodedCategory)
     if data~=nil and data.resourceKey=="artifactDruidicStaff"
         and combatEnemyInPlay and category~="blue" then
         safeBroadcastToColor("Druidic Staff: only the two-crystal option is usable in combat.",
@@ -68091,6 +68369,21 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
         requestedMoveRole=="combat" and combatConfig.moveRoleAvailable(shapeshiftTarget or guid),
         requestedMoveRole)
     if not validMoveRole then return end
+    local producesInfluence,selectedInfluenceOnly=false,false
+    for _,option in ipairs(choices or {}) do
+        if choiceCategory(option)==category and moveOptions.producesInfluence(option) then
+            producesInfluence,selectedInfluenceOnly=true,true
+            for _,field in ipairs(combatConfig.sourceFields) do
+                if (tonumber(option[field.key]) or 0)>0 then selectedInfluenceOnly=false break end
+            end
+            if (tonumber(option.move) or 0)>0 then selectedInfluenceOnly=false end
+            break
+        end
+    end
+    local validInfluenceRole
+    requestedInfluenceRole,validInfluenceRole=moveOptions.resolveInfluence(producesInfluence,
+        moveOptions.influenceAvailable(combatConfig,guid),requestedInfluenceRole)
+    if not validInfluenceRole then return end
     -- Any card whose newly selected effect is Move-only must start without
     -- an enemy assignment. Move can Block Cumbersome, but only when the
     -- player explicitly targets it; never carry an old Attack/Block arrow.
@@ -68165,6 +68458,19 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
         and resourceCardsMoveRole(roleGUID,true) or nil
     if requestedMoveRole~=nil then
         gStates.resourceCardMoveRoles[roleGUID]=requestedMoveRole
+    end
+    local previousInfluenceRole=moveOptions.influenceRole(combatConfig,guid)
+    if requestedInfluenceRole~=nil then
+        gStates.resourceCardInfluenceRoles=gStates.resourceCardInfluenceRoles or {}
+        gStates.resourceCardInfluenceRoles[guid]=requestedInfluenceRole
+    end
+    if selectedInfluenceOnly and (previousCategory~=category
+        or previousInfluenceRole~=requestedInfluenceRole) then
+        -- Keep Diplomacy's independent conversion permission/element target.
+        local key=record~=nil and record.splitTargets~=nil and guid.."#block" or guid
+        local exact=rule~=nil and rule.combatConversion=="diplomacy"
+        combatForgetPhysicalSourceTargets(key,exact)
+        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(key,exact) end
     end
     if repeatIndex~=nil and record~=nil and record.repeatLink~=nil
         and not combatConfig.compositePhasesMatch(
@@ -68253,6 +68559,9 @@ function M.resetDepartedCard(guid,seatPos,getChoices,getExpanded)
     if gStates~=nil and gStates.resourceCardMoveRoles~=nil then
         gStates.resourceCardMoveRoles[guid]=nil
     end
+    if gStates~=nil and gStates.resourceCardInfluenceRoles~=nil then
+        gStates.resourceCardInfluenceRoles[guid]=nil
+    end
     -- A genuinely departed conversion card starts fresh on replay.
     local kind=guid=="878d92" and "agility" or guid=="8c3de6" and "diplomacy" or nil
     local conversions=gStates~=nil and gStates.resourceCardConversions or nil
@@ -68280,6 +68589,8 @@ function M.scheduleChoiceReset(guid,seatPos,getChoices,getExpanded,trackerPrivat
                 or gStates.resourceCardPlayOrder[guid]==nil)
             and (gStates.resourceCardMoveRoles==nil
                 or gStates.resourceCardMoveRoles[guid]==nil)
+            and (gStates.resourceCardInfluenceRoles==nil
+                or gStates.resourceCardInfluenceRoles[guid]==nil)
             and (gStates.resourceCardWoundSnapshots==nil
                 or gStates.resourceCardWoundSnapshots[guid]==nil))) then return end
     trackerPrivate.choiceResetGenerationByGUID[guid]=(trackerPrivate.choiceResetGenerationByGUID[guid] or 0)+1
@@ -69007,6 +69318,7 @@ function M.beforeTurnHandoff(nextSeat,resetChoices)
     resetChoices()
     if gStates~=nil then
         gStates.resourceCardMoveRoles={}
+        gStates.resourceCardInfluenceRoles={}
         gStates.resourceCardWoundSnapshots={}
         gStates.resourceCardSelectedChoices={}
         gStates.resourceCardConversions={}
@@ -69145,6 +69457,7 @@ function M.publish(context)
     -- The prior candidate may have been withheld while reconciling Unit history.
     local totalsChanged=previousScan==nil or combatConfig.scanAwaitingRescan==true
         or (previousScan.totals.recruitDiscount or 0)~=(totals.recruitDiscount or 0)
+        or (previousScan.totals.combatInfluence or 0)~=(totals.combatInfluence or 0)
     if not totalsChanged then
         for category in pairs(trackerPrivate.totalsKeys) do
             if (previousScan.totals[category] or 0)~=(totals[category] or 0)
@@ -69237,7 +69550,8 @@ function M.publish(context)
     -- Refresh conversion counters against the just-published shared budget,
     -- not the preceding scan used during the initial card UI pass.
     for guid,record in pairs(records) do
-        if (record.combatConversion~=nil or record.influenceAction) and context.objects[guid]~=nil then
+        if (record.combatConversion~=nil or record.influenceAction
+            or (record.kind~="unit" and record.influenceRole~=nil)) and context.objects[guid]~=nil then
             context.showChoiceButtons(context.objects[guid],record.choices,record.powered,
                 nil,nil,record.resources,record.repeatLink,record.shapeshiftField)
         end
@@ -70864,15 +71178,18 @@ function M.reconcileChoiceTargets(unit,abilities,activation,unitManaDecision,com
         local combatBlocked=combatConfig.unitCombatBlocked(unit,abilities,useIndex)
         local key=unitHistoryKey(unit.guid,useIndex)
         local moveRole=combatConfig.unitMoveRole(key,false)
-        local denied=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+        local influenceRole=moveOptions.influenceRole(combatConfig,key)
+        local denied=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
         local function allow(index)
             local ability=abilities[index]
             if ability==nil or denied then return end
             local category=unitAbilityTargetCategory(ability)
             if category=="move" and moveRole~="combat" then category=nil end
+            if category=="influence" and influenceRole~="combat" then category=nil end
             -- Do not retire committed Move just because a Cumbersome enemy
             -- disappeared. The target solver owns enemy eligibility.
-            if category~=nil or (moveRole=="combat" and (tonumber(ability.move) or 0)>0) then
+            if category~=nil or (moveRole=="combat" and (tonumber(ability.move) or 0)>0)
+                or (influenceRole=="combat" and moveOptions.producesInfluence(ability)) then
                 allowed[key]=true
             end
             if ability.enemyEffect~=nil or ability.targetableEnemy==true then
@@ -70914,11 +71231,16 @@ function M.pruneHistoricalTargets(unitGUID,trackerPrivate)
     end
 end
 
-function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat)
+function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat,combatConfig)
     if not resourceCardsPanelOpen() or type(id)~="string"
         or not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
     local unitGUID,index=id:match("^ResourceCardChoice_([0-9a-f]+)_unit(%d+)Combat$")
     local combatMoveChoice=unitGUID~=nil
+    local combatInfluenceChoice=false
+    if unitGUID==nil then
+        unitGUID,index=id:match("^ResourceCardChoice_([0-9a-f]+)_unit(%d+)InfluenceCombat$")
+        combatInfluenceChoice=unitGUID~=nil
+    end
     if unitGUID==nil then
         unitGUID,index=id:match("^ResourceCardChoice_([0-9a-f]+)_unit(%d+)$")
     end
@@ -70936,6 +71258,13 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
         combatMoveChoice and moveRoleAvailable(unitHistoryKey(unitGUID,useIndex)),
         combatMoveChoice and "combat" or nil)
     if not validRole then return end
+    local influenceKey=unitHistoryKey(unitGUID,useIndex)
+    local producesInfluence=moveOptions.producesInfluence(abilities[index])
+    local influenceAvailable=moveOptions.influenceAvailable(combatConfig,influenceKey)
+    local requestedInfluenceRole,validInfluenceRole=moveOptions.resolveInfluence(producesInfluence,
+        influenceAvailable,combatInfluenceChoice and "combat" or nil)
+    if not validInfluenceRole then return end
+    local previousInfluenceRole=moveOptions.influenceRole(combatConfig,influenceKey)
     local unit=getObjectFromGUID(unitGUID)
     if unit==nil then return end
     resourceCardsCombatSelectOneUnit(unitGUID)
@@ -70954,7 +71283,8 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
     local dualMove=moveOptions.hasAlternative(producesMove,
         producesMove and moveRoleAvailable(unitHistoryKey(unitGUID,useIndex)))
     if (not decision.ambiguous or abilities.paidChoiceExpandable or decision.index~=nil)
-        and choiceExpandedByGUID[unitGUID]~=true and (#decision.display>1 or dualMove) then
+        and choiceExpandedByGUID[unitGUID]~=true and (#decision.display>1 or dualMove
+            or (producesInfluence and influenceAvailable)) then
         -- Clicking the collapsed option (including either Move role) opens
         -- the menu. Selecting an expanded alternative commits and collapses it.
         choiceExpandedByGUID[unitGUID]=true
@@ -70977,7 +71307,10 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
         if activation.manaSignature~=decision.signature then activation.selected={} end
         activation.manaSignature=decision.signature
         if decision.selected[index]==true then
-            activation.selected[index]=nil
+            -- A role change does not deselect the already paid ability.
+            if requestedInfluenceRole==nil or previousInfluenceRole==requestedInfluenceRole then
+                activation.selected[index]=nil
+            end
         else
             local goldCount=decision.wildcardCount or ((activation.frozenCounts
                 or unitManaCounts(unit,current.seatPos)).Gold or 0)
@@ -71015,6 +71348,10 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
         -- Reconcile exact activation keys below; clearing the bare GUID
         -- would also remove every later use of this same physical Unit.
     end
+    if requestedInfluenceRole~=nil then
+        gStates.resourceCardInfluenceRoles=gStates.resourceCardInfluenceRoles or {}
+        gStates.resourceCardInfluenceRoles[influenceKey]=requestedInfluenceRole
+    end
     resourceUnitsReconcileChoiceTargets(unit,abilities,activation)
     unitHistoryValidSources(current.seatPos)
     showUnitAbilityButtons(unit,abilities,activation,true,nil,useIndex)
@@ -71030,6 +71367,7 @@ function M.borrowedUnitEnded(guid,combatForgetPhysicalSourceTargets,removeChoice
     if activation~=nil and activation.callOffer==true then
         gStates.unitResourceActivations[guid]=nil
         if gStates.resourceCardMoveRoles~=nil then gStates.resourceCardMoveRoles[guid]=nil end
+        if gStates.resourceCardInfluenceRoles~=nil then gStates.resourceCardInfluenceRoles[guid]=nil end
     end
     -- Retire the old Unit's combat source first. A failed Object UI update
     -- must never leave its target arrow behind when Call to Arms cycles.
@@ -71247,8 +71585,9 @@ function M.process(context)
                 end
                 local decision=unitManaDecision(unit,abilities,activation,counts)
                 local moveRole=combatConfig.unitMoveRole(recordKey,false)
+                local influenceRole=combatConfig.influenceRole~=nil and combatConfig.influenceRole(recordKey,false) or nil
                 local deniedCombat=combatConfig.unitCombatBlocked(unit,abilities,useIndex)
-                    and unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+                    and unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
                 if activation.callOffer and unitSiteMode=="one"
                     and chosenSiteUnit==nil then
                     chosenSiteUnit=unitGUID
@@ -71273,6 +71612,10 @@ function M.process(context)
                     if selected~=nil and (tonumber(selected.move) or 0)>0
                         and unitAbilityPaid(selected,counts) then
                         combatConfig.unitMoveRole(recordKey,true)
+                    end
+                    if selected~=nil and (tonumber(selected.influence) or 0)>0
+                        and unitAbilityPaid(selected,counts) and combatConfig.influenceRole~=nil then
+                        combatConfig.influenceRole(recordKey,true)
                     end
                     local resources=not deniedCombat and selected~=nil
                         and trackerPrivate.unitEffects.unitAbilityResources(selected,counts,crystalCounts,
@@ -71481,6 +71824,21 @@ function M.markTransforms(context)
             end
         end
     end
+end
+
+-- Partition once per scan before ordinary Ready/Heal and recruitment costs.
+-- Printed resource records remain intact for the card and Unit controls.
+function M.splitInfluenceRoles(records,totals,roleFor)
+    local combat=0
+    for key,record in pairs(records) do
+        local amount=math.max(0,tonumber((record.resources or {}).influence) or 0)
+        if amount>0 then
+            record.influenceRole=roleFor(key,true)
+            if record.influenceRole=="combat" then combat=combat+amount end
+        end
+    end
+    totals.combatInfluence=combat
+    totals.influence=(tonumber(totals.influence) or 0)-combat
 end
 
 function M.payReadyInfluence(context)
@@ -73305,7 +73663,9 @@ function M.assignmentClick(id,mouseButton,combatAssignmentSlotSources,combatConf
                 if candidate.key==moved then movedSource=candidate break end
             end
             local effectSource=combatConfig.effectSources[moved]
-            if effectSource==nil and movedSource~=nil
+            if effectSource==nil and movedSource~=nil and not movedSource.autoConversion
+                and not movedSource.autoPsychic and (movedSource.psychicInfluence or 0)==0
+                and (movedSource.move or 0)>0
                 and movedSource.ranged+movedSource.siege+movedSource.block+movedSource.attack==0
                 and not combatGUIDHasCumbersome(targetGUID) then
                 combatAssignmentState.selected=nil
@@ -73453,6 +73813,29 @@ function M.rejectMessage(sourceKey,targetGUID,combatAssignmentActiveSeat)
     return "Only Block/Move or attack reductions can target a reminder."
 end
 
+-- A permission may have zero allocated numeric points until the target is chosen.
+-- Do not mistake Agility/Diplomacy or Psychic Influence for ordinary Move.
+function M.resourceTargetRejection(source,targetGUID,combatConfig)
+    if source==nil or source.autoConversion then return nil end
+    if (source.ranged or 0)+(source.siege or 0)+(source.block or 0)+(source.attack or 0)>0 then
+        return nil
+    end
+    local move=(source.move or 0)>0
+    local psychic=source.autoPsychic or (source.psychicInfluence or 0)>0
+    if psychic or source.autoInfluencePool~=nil then
+        if psychic and combatConfig.hasPsychicAttack~=nil
+            and combatConfig.hasPsychicAttack(targetGUID) then return nil end
+        if move and resourceCardsCombatTargetAcceptsMove~=nil
+            and resourceCardsCombatTargetAcceptsMove(targetGUID) then return nil end
+        return "Combat Influence can only target an enemy with a Psychic attack."
+    end
+    if move and resourceCardsCombatTargetAcceptsMove~=nil
+        and not resourceCardsCombatTargetAcceptsMove(targetGUID) then
+        return "Move can only be assigned to a Cumbersome enemy."
+    end
+    return nil
+end
+
 function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatEnemyData,combatConfig,combatAssignmentSources,combatAssignmentState,selectedResourceByGUID)
     -- Committed pre-Damage Unit resources are historical. Keep the enemy
     -- originally attacked, but never let a destroyed Unit retarget them.
@@ -73480,6 +73863,12 @@ function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatE
         return false
     end
     local seat=combatAssignmentActiveSeat()
+    for _,source in ipairs(combatAssignmentSources(seat)) do
+        if source.key==sourceKey then
+            if M.resourceTargetRejection(source,targetGUID,combatConfig)~=nil then return false end
+            break
+        end
+    end
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
     local record=scan~=nil and scan.cards[sourceKey] or nil
     if record~=nil and record.possessEnemyGUID==targetGUID then return false end
@@ -75152,9 +75541,10 @@ end
 -- Readying permits more uses, but never a second combat activation of the
 -- same Unit during the turn. A printed multi-effect activation still counts
 -- as ONE use; noncombat choices in later uses remain available.
-function unitHistoryIsCombatAbility(ability,moveRole)
+function unitHistoryIsCombatAbility(ability,moveRole,influenceRole)
     if ability==nil then return false end
     if moveRole=="combat" and (tonumber(ability.move) or 0)>0 then return true end
+    if influenceRole=="combat" and (tonumber(ability.influence) or 0)>0 then return true end
     if ability.enemyEffect~=nil or ability.targetableEnemy==true
         or ability.attackTransform~=nil or ability.boostOtherUnits==true
         or ability.grantUnitResistances==true then return true end
@@ -75168,22 +75558,22 @@ function unitHistoryIsCombatAbility(ability,moveRole)
     return false
 end
 
-function unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+function unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
     if abilities==nil or decision==nil then return false end
     if abilities.multi==true then
         for index,chosen in pairs(decision.selected or {}) do
-            if chosen==true and unitHistoryIsCombatAbility(abilities[index],moveRole) then
+            if chosen==true and unitHistoryIsCombatAbility(abilities[index],moveRole,influenceRole) then
                 return true
             end
         end
         return false
     end
-    return unitHistoryIsCombatAbility(abilities[decision.index],moveRole)
+    return unitHistoryIsCombatAbility(abilities[decision.index],moveRole,influenceRole)
 end
 
 -- A choice change to an earlier use immediately changes eligibility; nothing
 -- here mutates the stored selections, paid mana snapshots, or target history.
-function unitHistoryCombatConflict(guid,useIndex,abilities,decisionFor,roleFor)
+function unitHistoryCombatConflict(guid,useIndex,abilities,decisionFor,roleFor,influenceRoleFor)
     if useIndex==nil or useIndex<=1 or type(decisionFor)~="function" then return false end
     local group=groupOf(guid)
     if group==nil then return false end
@@ -75191,7 +75581,8 @@ function unitHistoryCombatConflict(guid,useIndex,abilities,decisionFor,roleFor)
         local earlier=group.uses[index]
         if earlier~=nil and earlier.priorTurnSpent~=true
             and unitHistoryDecisionHasCombat(abilities,decisionFor(earlier),
-                roleFor~=nil and roleFor(unitHistoryKey(guid,index)) or nil) then
+                roleFor~=nil and roleFor(unitHistoryKey(guid,index)) or nil,
+                influenceRoleFor~=nil and influenceRoleFor(unitHistoryKey(guid,index),false) or nil) then
             return true
         end
     end
@@ -75350,6 +75741,7 @@ function unitHistoryTrim(guid,keep)
         local key=unitHistoryKey(guid,i)
         group.uses[i]=nil
         if gStates.resourceCardMoveRoles~=nil then gStates.resourceCardMoveRoles[key]=nil end
+        if gStates.resourceCardInfluenceRoles~=nil then gStates.resourceCardInfluenceRoles[key]=nil end
         if entry~=nil and entry.readiedBy~=nil then
             local link=gStates.unitReadyLinks and gStates.unitReadyLinks[entry.readiedBy]
             if link~=nil and link.unitGUID==guid then
@@ -75519,6 +75911,7 @@ function unitHistoryReleaseUnit(guid)
     end
     if gStates.unitResourceActivations~=nil then gStates.unitResourceActivations[guid]=nil end
     if gStates.resourceCardMoveRoles~=nil then gStates.resourceCardMoveRoles[guid]=nil end
+    if gStates.resourceCardInfluenceRoles~=nil then gStates.resourceCardInfluenceRoles[guid]=nil end
     if resourceCardsCombatForgetSource~=nil then resourceCardsCombatForgetSource(guid) end
     if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(guid) end
     if resourceUnitsPruneHistoricalTargets~=nil then resourceUnitsPruneHistoricalTargets(guid) end
@@ -83225,7 +83618,7 @@ local automaticLuaErrorSignatures={}
 local automaticLuaErrorBreadcrumbs={}
 local automaticLuaErrorBreadcrumbLimit=10
 local automaticLuaErrorURL="https://script.google.com/macros/s/AKfycbzU1dSg2mafsUbUTNqOHce0cdWId2I8fkYiNO1JUgG73wtV9E2DCvm7uZ02bXviO-vnFw/exec"
-local automaticLuaErrorReporterVersion="476"
+local automaticLuaErrorReporterVersion="477"
 
 -- Per-script-session wall-clock timestamps. They are deliberately not saved:
 -- onLoad / rewind creates a new TTS script session. Keep these helpers together
