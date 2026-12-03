@@ -29,7 +29,8 @@ end
 -- Execute the actual callback bootstrap statement, not a duplicate require.
 local bootstrap=assert(load(callbacks:sub(loadAt,loadAt+#requireLine-1),"bootstrap","t",{require=loadProbe}))
 bootstrap()
-for _,name in ipairs({"resourceTrackerExperimentClick","resourceTrackerExperimentViewClick","resourceTrackerExperimentNoop"}) do
+for _,name in ipairs({"resourceTrackerExperimentClick","resourceTrackerExperimentViewClick","resourceTrackerExperimentNoop",
+    "resourceTrackerExperimentObjectClicked","resourceTrackerExperimentEnemyClicked"}) do
     assert(registered[name],"Probe failed to publish "..name)
     assert(callbacks:find('"'..name..'"',1,true),"Callback validation missing "..name)
 end

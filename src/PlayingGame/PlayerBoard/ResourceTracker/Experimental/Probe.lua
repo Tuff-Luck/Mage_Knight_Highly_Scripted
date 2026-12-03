@@ -581,7 +581,7 @@ function resourceTrackerExperimentObjectClicked(player,button,id)
     if not refreshBasic(context) or not context.planningControlObjects[guid] then return end
     if action=="options" then
         if not objectControls.choice(context,guid) then return end
-        context.openChoice=context.openChoice==guid and nil or guid
+        if context.openChoice==guid then context.openChoice=nil else context.openChoice=guid end
         context.pendingTarget=nil
         syncObjectControls(context)
         return

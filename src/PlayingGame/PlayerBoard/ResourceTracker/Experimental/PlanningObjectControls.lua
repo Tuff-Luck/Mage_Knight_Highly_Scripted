@@ -188,6 +188,7 @@ local function renderObject(context,obj,specs,deps)
 end
 function M.sync(context,deps)
     if not enabled(context) then M.clear(context,deps) return end
+    if context.openChoice and not M.choice(context,context.openChoice) then context.openChoice=nil end
     local desired={}
     local function add(guid,spec)
         desired[guid]=desired[guid] or {}
@@ -196,9 +197,11 @@ function M.sync(context,deps)
     if not context.phaseLock then
         for _,row in ipairs(context.choiceRows or {}) do
             local expanded=context.openChoice==row.guid
+            local hasSelected=false
+            for _,option in ipairs(row.options) do if option.key==row.selected then hasSelected=true break end end
             for i,option in ipairs(row.options) do
                 local selected=option.key==row.selected
-                if expanded or selected or (not row.selected and i==1) then
+                if expanded or selected or (not hasSelected and i==1) then
                     local icon,mark=optionIcon(option)
                     add(row.guid,{action=expanded and "choose_"..option.key or "options",icon=icon,mark=mark,
                         active=selected,fallback=(option.label or "?"):sub(1,2),tip=option.label})
