@@ -47,6 +47,11 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                 local row={key=key,guid=record.guid,family="effect",effect=record.enemyEffect,resources={},
                     label=(record.label or record.rule or record.guid).." enemy effect",
                     options={{key="none",label="Unassigned"}}}
+                if row.effect.all==true then
+                    row.automatic=true
+                    row.options={}
+                    draft.assignments[key]=nil
+                else
                 local eligible={}
                 for _,entry in ipairs(entries) do
                     if enemyEffects.eligible(entry) then
@@ -63,6 +68,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                         if option.enemy and option.key==wanted then row.target=option draft.assignments[key]=wanted break end
                     end
                 end
+                end -- direct target only
                 rows[#rows+1]=row
             end
             for _,family in ipairs(families) do
@@ -133,7 +139,7 @@ end
 function M.label(rows,draft)
     local row,index=M.current(rows,draft)
     if not row then return "No combat resources" end
-    return index.."/"..#rows.." "..row.label.." > "..(row.target and row.target.label or "Unassigned")
+    return index.."/"..#rows.." "..row.label.." > "..(row.automatic and "All enemies" or row.target and row.target.label or "Unassigned")
 end
 function M.click(rows,draft,button)
     local row,index=M.current(rows,draft)
@@ -142,7 +148,7 @@ function M.click(rows,draft,button)
         draft.cursor=rows[index%#rows+1].key
         return "navigate"
     end
-    if button~="-1" then return false end
+    if button~="-1" or row.automatic or #row.options==0 then return false end
     local current=1
     for i,option in ipairs(row.options) do
         if row.target and option.key==row.target.key then current=i break end

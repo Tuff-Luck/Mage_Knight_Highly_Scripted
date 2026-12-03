@@ -5,12 +5,19 @@ local allowed={choice=true,attackReduce=true,attackIncrease=true,removeOneAttack
     removeAbilities=true,noAttack=true,noAttackUnfortified=true,armourReduce=true,
     armourReduceFortified=true,armourReduceByResist=true,armourReduceRangedUnfortifiedOnly=true,
     removeFortify=true,removeResist=true,removeFireResist=true,
-    fireSpell=true,iceSpell=true}
+    fireSpell=true,iceSpell=true,all=true,armourBeforeFortificationRemoval=true}
+-- Global effects are currently limited to static defensive modifiers. Attack
+-- suppression and delayed/destructive effects require separate integration.
+local allAllowed={choice=true,all=true,armourReduce=true,armourReduceFortified=true,
+    armourReduceByResist=true,armourReduceRangedUnfortifiedOnly=true,
+    armourBeforeFortificationRemoval=true,removeFortify=true,removeResist=true,
+    removeFireResist=true,fireSpell=true,iceSpell=true}
 function M.spec(rule,powered,category)
     if not rule or not rule.enemyEffect then return nil end
     local spec=combatEffectSpec(rule,powered,category)
     if not spec then return nil end
-    for key in pairs(spec) do if not allowed[key] then return nil,true end end
+    local fields=spec.all==true and allAllowed or allowed
+    for key in pairs(spec) do if not fields[key] then return nil,true end end
     return spec,false
 end
 function M.effectOnly(choice)
@@ -36,8 +43,9 @@ function M.amounts(choice)
     end
     return out
 end
-function M.mode(rule,powered,amounts)
+function M.mode(rule,powered,amounts,spec)
     if not amounts then return nil end
+    if spec and spec.all==true then return "separate" end
     if not next(amounts) then return "separate" end
     if rule.separateEffectTargetAllSides or (rule.separateEffectTarget and not powered) then return "separate" end
     -- A shared production source key must not acquire two independent targets.
@@ -61,11 +69,31 @@ function M.prepare(entries,rows,rangeResult,defences,enemyAttacks)
     local incomplete=false
     for _,row in ipairs(rows) do
         if row.effect then
-            local entry=row.target and byGUID[row.target.enemy]
-            if entry and M.eligible(entry) then
+            local function apply(entry)
                 combatEffectAdd(aggregate,entry.guid,row.guid,row.effect,row.key,
                     {data=entry.data,perks=entry.perks,late=false})
-            else incomplete=true end
+            end
+            if row.effect.all==true then
+                -- Rebuild from the current board each scan. No physical target
+                -- assignments are read or created, and no numeric source is copied.
+                local seen={}
+                for _,entry in ipairs(entries) do
+                    if not seen[entry.guid] then
+                        seen[entry.guid]=true
+                        -- Static defensive modifiers have no bearing on an
+                        -- attack-only reminder. Other unsupported entries
+                        -- must not silently yield an incomplete global effect.
+                        if not entry.attackOnly then
+                            if M.eligible(entry) then apply(entry)
+                            else incomplete=true end
+                        end
+                    end
+                end
+            else
+                local entry=row.target and byGUID[row.target.enemy]
+                if entry and M.eligible(entry) then apply(entry)
+                else incomplete=true end
+            end
         end
     end
     for guid,effect in pairs(aggregate) do

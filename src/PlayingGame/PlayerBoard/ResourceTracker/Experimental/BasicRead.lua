@@ -63,14 +63,15 @@ local function collectChoices(result,planning,observation,data,rule,side)
         local spec,deferred
         if not side then spec,deferred=enemyEffects.spec(rule,powered,key) end
         local mixed=spec and enemyEffects.amounts(effect)
-        if mixed and enemyEffects.mode(rule,powered,mixed) and type(key)=="string" then
+        if mixed and enemyEffects.mode(rule,powered,mixed,spec) and type(key)=="string" then
             local parts={}
             for resource,value in pairs(mixed) do
                 parts[#parts+1]=resource:sub(1,1):upper()..resource:sub(2).." "..value
             end
             table.sort(parts)
             parts[#parts+1]=key=="other" and "Enemy effect" or key
-            row.options[#row.options+1]={key=key,label=table.concat(parts,"+")}
+            row.options[#row.options+1]={key=key,label=table.concat(parts,"+"),
+                mark=effect.iconOverlay,all=spec.all==true}
         elseif accepted and not spec and not deferred and type(key)=="string" then
             local parts={}
             for resource,value in pairs(amount) do

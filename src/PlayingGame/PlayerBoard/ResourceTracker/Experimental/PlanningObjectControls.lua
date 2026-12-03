@@ -152,14 +152,14 @@ local function addButton(nodes,context,obj,spec,x,y,rotation,depth,scale,deps,bl
         onClick="global/resourceTrackerExperimentObjectClicked",
         position=x.." "..y.." "..depth,rotation=rotation,width="90",height="90",scale=scale,
         colors=spec.active and "#387D30|#4CA940|#387D30|#387D30" or "#454D5D|#69798E|#444C63|#454D5D",
-        fontSize="55",textColor="#FFFFFF",textAlignment="MiddleCenter"}
+        fontSize=spec.fallback and #spec.fallback>3 and "30" or "55",textColor="#FFFFFF",textAlignment="MiddleCenter"}
     local node={tag="Button",attributes=a,value=icon and "" or (spec.fallback or "?")}
     if icon then
         node.children={{tag="Image",attributes={image=icon.name,width=82,height=82,
             preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}}
         if spec.mark then
             node.children[#node.children+1]={tag="Text",attributes={text=spec.mark,width=82,height=82,
-                alignment="MiddleCenter",fontSize=62,fontStyle="Bold",color=spec.mark=="I" and "#68BEFF" or "#FF564A",
+                alignment="MiddleCenter",fontSize=#spec.mark>2 and 32 or 62,fontStyle="Bold",color=spec.mark=="I" and "#68BEFF" or "#FF564A",
                 outline="#1C1514",outlineSize="2 -2",raycastTarget="false"}}
         end
     end
@@ -207,8 +207,9 @@ function M.sync(context,deps)
                 local selected=option.key==row.selected
                 if expanded or selected or (not hasSelected and i==1) then
                     local icon,mark=optionIcon(option)
-                    add(row.guid,{action=expanded and "choose_"..option.key or "options",icon=icon,mark=mark,
-                        active=selected,fallback=(option.label or "?"):sub(1,2)})
+                    local choiceMark=option.mark or (option.all and "All") or mark
+                    add(row.guid,{action=expanded and "choose_"..option.key or "options",icon=icon,mark=choiceMark,
+                        active=selected,fallback=choiceMark or (option.label or "?"):sub(1,2)})
                 end
             end
         end

@@ -340,7 +340,7 @@ function M.calculate(entries,result,draft,live)
             local records=recordsByEnemy[row.target.enemy] or {}
             records[#records+1]={guid=row.key,resources=row.resources,phase=row.target.phase}
             recordsByEnemy[row.target.enemy]=records
-        else unassigned=unassigned+1 end
+        elseif not row.automatic then unassigned=unassigned+1 end
     end
     local effectEntries,effectIncomplete=enemyEffects.prepare(entries,rows,rangeResult,defence,attacks.enemyAttacks)
     local prepared,reason=defend.prepare(entries,recordsByEnemy,members,groupKey,defence,effectEntries)

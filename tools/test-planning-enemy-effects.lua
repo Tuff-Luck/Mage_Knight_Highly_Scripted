@@ -133,9 +133,55 @@ draft={assignments={["expose#effect"]="a#effect",["expose#ranged"]="b#range"}}
 p=M.calculate({fortified,second},result,draft,live)
 assert(#p.rows==2 and p.enemies[1].rangeFortification==0 and p.enemies[2].range==2)
 assert(p.enemies[1].range==0 and result.totals.ranged==2)
--- Unsupported all-target strong side stays deferred; do not invent a partial cast.
+-- Powered Expose applies its chosen defensive effect globally but still
+-- contributes exactly one Ranged Attack 3 to its selected enemy.
 result=nightScan({expose,blue,black})
-assert(not observed(result,"expose").enemyEffect and not result.totals.ranged)
+local mass=assert(observed(result,"expose"))
+assert(mass.powered and mass.enemyEffect.all and mass.enemyEffect.removeFortify)
+assert(result.totals.ranged==3 and not mass.effectFamily)
+assert(#result.choiceRows==1 and #result.choiceRows[1].options==2)
+local fortifiedSecond={guid="b",data={name="Wall",pugType="green",armour=3,attack={P={3}},fortified=true},settled=true}
+draft={assignments={["expose#effect"]="a#effect",["expose#ranged"]="b#range"}}
+p=M.calculate({fortified,fortifiedSecond},result,draft,live)
+assert(not p.deferred and p.unassigned==0 and #p.rows==2)
+assert(p.rows[1].automatic and #p.rows[1].options==0 and not draft.assignments["expose#effect"])
+assert(p.enemies[1].rangeFortification==0 and p.enemies[1].range==0)
+assert(p.enemies[2].rangeFortification==0 and p.enemies[2].rangeDefeat and p.enemies[2].range==3)
+local arrows=require(root.."Experimental.PlanningVisuals").specs(p)
+assert(#arrows==1 and arrows[1].targetGUID=="b" and arrows[1].resource=="ranged")
+local targets=require(root.."Experimental.PlanningTargets")
+draft.cursor="expose#effect"
+assert(targets.click(p.rows,draft,"-1")==false)
+local choices=policy.newChoices({expose={effect="resist"}},physical.cardPosture)
+result=read.scan({expose,blue,black},gameCards,cardResourceDefinitions,physical,{day=false,choices=choices,powered=policy.powered,
+    ruleAllowed=shared.ruleAllowed,sharedEffects=shared.new(choices,physical,false),choiceControls=true})
+assert(observed(result,"expose").enemyEffect.removeResist and result.totals.ranged==3)
+p=M.calculate({fortified,elemental},result,{assignments={["expose#ranged"]="a#range"}},live)
+assert(p.enemies[1].rangeFortification==2 and p.enemies[1].attack==3)
+-- Static all-enemy effects respect protection independently and never stack
+-- again on a second scan. Earthquake's explicit "1st" mode preserves its
+-- extra fortified reduction even if another source removes fortification.
+local globalSpec=assert(effects.spec({enemyEffect={normal={all=true,armourReduce=2}}},false))
+local earthquake={all=true,armourReduce=2,armourReduceFortified=4,armourBeforeFortificationRemoval=true}
+local fortStrip={all=true,removeFortify=true}
+local allResult={observed={{guid="q",resources={},enemyEffect=earthquake},
+    {guid="s",resources={},enemyEffect=fortStrip}},unsupported=0}
+local highFort={guid="a",data={name="Fort",pugType="green",armour=6,attack={P={3}},fortified=true},settled=true}
+local highPlain={guid="b",data={name="Plain",pugType="green",armour=6,attack={P={3}}},settled=true}
+for _=1,2 do
+    p=M.calculate({highFort,highPlain},allResult,{assignments={}},live)
+    assert(not p.deferred and p.unassigned==0 and p.enemies[1].armour==2 and p.enemies[2].armour==4)
+end
+assert(highFort.data.armour==6 and highFort.data.fortified and highPlain.data.armour==6)
+allResult.observed[1].enemyEffect={all=true,armourReduce=2,armourReduceFortified=4}
+p=M.calculate({highFort,highPlain},allResult,{assignments={}},live)
+assert(p.enemies[1].armour==4 and p.enemies[2].armour==4)
+allResult={observed={{guid="q",resources={},enemyEffect={all=true,armourReduce=2,fireSpell=true}}},unsupported=0}
+local fireEnemy={guid="b",data=elemental.data,settled=true}
+p=M.calculate({enemy,fireEnemy},allResult,{assignments={}},live)
+assert(p.enemies[1].armour==2 and p.enemies[2].armour==4)
+assert(globalSpec.all and not effects.spec({enemyEffect={normal={all=true,destroy=true}}},false))
+
 assert(not effects.amounts({block=3,conditionalFireAttack=4}))
 assert(effects.mode({},true,{attack=3})==nil)
 print("Mixed enemy effects, shared and independent targeting passed")

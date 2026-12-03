@@ -76,7 +76,7 @@ function M.new(choices,physical,day,allowLinks)
         local spec,deferred=enemyEffects.spec(rule,powered,category)
         if spec and result.complete and not boost and #links==0 and not discarded then
             local amounts=enemyEffects.amounts(result.resources)
-            local mode=enemyEffects.mode(rule,powered,amounts)
+            local mode=enemyEffects.mode(rule,powered,amounts,spec)
             if mode then
                 local partial=rule.fameRep~=nil or rule.interactionReward~=nil
                     or rule.manualSecondary~=nil or rule.terrainEffects~=nil or rule.partial==true
