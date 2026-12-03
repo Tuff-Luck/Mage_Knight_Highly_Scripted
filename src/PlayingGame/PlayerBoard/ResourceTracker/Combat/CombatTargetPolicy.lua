@@ -54,6 +54,29 @@ function M.rejectMessage(sourceKey,targetGUID,combatAssignmentActiveSeat)
     return "Only Block/Move or attack reductions can target a reminder."
 end
 
+-- A permission may have zero allocated numeric points until the target is chosen.
+-- Do not mistake Agility/Diplomacy or Psychic Influence for ordinary Move.
+function M.resourceTargetRejection(source,targetGUID,combatConfig)
+    if source==nil or source.autoConversion then return nil end
+    if (source.ranged or 0)+(source.siege or 0)+(source.block or 0)+(source.attack or 0)>0 then
+        return nil
+    end
+    local move=(source.move or 0)>0
+    local psychic=source.autoPsychic or (source.psychicInfluence or 0)>0
+    if psychic or source.autoInfluencePool~=nil then
+        if psychic and combatConfig.hasPsychicAttack~=nil
+            and combatConfig.hasPsychicAttack(targetGUID) then return nil end
+        if move and resourceCardsCombatTargetAcceptsMove~=nil
+            and resourceCardsCombatTargetAcceptsMove(targetGUID) then return nil end
+        return "Combat Influence can only target an enemy with a Psychic attack."
+    end
+    if move and resourceCardsCombatTargetAcceptsMove~=nil
+        and not resourceCardsCombatTargetAcceptsMove(targetGUID) then
+        return "Move can only be assigned to a Cumbersome enemy."
+    end
+    return nil
+end
+
 function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatEnemyData,combatConfig,combatAssignmentSources,combatAssignmentState,selectedResourceByGUID)
     -- Committed pre-Damage Unit resources are historical. Keep the enemy
     -- originally attacked, but never let a destroyed Unit retarget them.
@@ -81,6 +104,12 @@ function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatE
         return false
     end
     local seat=combatAssignmentActiveSeat()
+    for _,source in ipairs(combatAssignmentSources(seat)) do
+        if source.key==sourceKey then
+            if M.resourceTargetRejection(source,targetGUID,combatConfig)~=nil then return false end
+            break
+        end
+    end
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
     local record=scan~=nil and scan.cards[sourceKey] or nil
     if record~=nil and record.possessEnemyGUID==targetGUID then return false end
