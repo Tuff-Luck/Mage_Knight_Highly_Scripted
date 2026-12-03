@@ -220,6 +220,11 @@ local function readBasic(context)
             -- Site-restricted fights and unsupported enemy modifiers already defer in combatRead.
             local heroArmour=damageRead.heroArmour(level,unitState and unitState.nativeCommandCount)
             local damage=damageRead.calculate(context.combatPreview,damageDraft,eligible,heroArmour,gameCards or {})
+            result.unitManaDeferred=unitManaDeferred
+            if #enemies>0 and combatRead.resolveDodge(result,damage) then
+                context.combatPreview=combatRead.calculate(enemies,result,combatDraft,liveTargeting)
+                damage=damageRead.calculate(context.combatPreview,damageDraft,eligible,heroArmour,gameCards or {})
+            end
             if context.combatPreview then
                 combatRead.applyVampiric(context.combatPreview,damage)
                 context.combatPreview.damagePreview=damage

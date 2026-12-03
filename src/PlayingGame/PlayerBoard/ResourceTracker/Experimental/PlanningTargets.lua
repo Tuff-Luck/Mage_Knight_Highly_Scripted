@@ -42,10 +42,13 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
     for _,record in ipairs(records or {}) do
         if type(record.resources)=="table" and not record.skipped then
             if record.enemyEffect and not record.effectFamily then
-                local key=record.guid.."#effect"
+                for index=1,record.dodgeCount or 1 do
+                local family=record.dodgeCount and ("effect"..index) or "effect"
+                local key=record.guid.."#"..family
                 seen[key]=true
-                local row={key=key,guid=record.guid,family="effect",effect=record.enemyEffect,resources={},
-                    label=(record.label or record.rule or record.guid).." enemy effect",
+                local spec=record.dodgeCount and {attackReduce=2} or record.enemyEffect
+                local row={key=key,guid=record.guid,family=family,effect=spec,resources={},
+                    label=(record.label or record.rule or record.guid)..(record.dodgeCount and (" -2 Attack ("..index..")") or " enemy effect"),
                     options={{key="none",label="Unassigned"}}}
                 if row.effect.all==true then
                     row.automatic=true
@@ -56,7 +59,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                 for _,entry in ipairs(entries) do
                     if enemyEffects.eligible(entry) then
                         eligible[#eligible+1]=entry
-                        local option={key=entry.guid.."#effect",enemy=entry.guid,phase="effect",label=entry.data.name}
+                        local option={key=entry.guid.."#"..family,enemy=entry.guid,phase=family,label=entry.data.name}
                         row.options[#row.options+1]=option
                         if draft.assignments[key]==option.key then row.target=option end
                     end
@@ -70,6 +73,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                 end
                 end -- direct target only
                 rows[#rows+1]=row
+                end
             end
             for _,family in ipairs(families) do
                 local resources,sum=amountFor(record.resources,family)
@@ -80,6 +84,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                     local row={key=key,guid=record.guid,family=family,resources=resources,
                         label=(record.label or record.rule or record.guid).." "..family.." "..sum,options={{key="none",label="Unassigned"}}}
                     if record.effectFamily==family then row.effect=record.enemyEffect end
+                    if record.dodgeCount and family=="attack" then row.hideControl=true end
                     local eligible={}
                     for index,e in ipairs(entries) do
                         local name=index..". "..e.data.name

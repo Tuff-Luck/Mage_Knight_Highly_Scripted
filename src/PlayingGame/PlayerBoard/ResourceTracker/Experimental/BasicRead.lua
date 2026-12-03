@@ -194,7 +194,7 @@ function M.scan(objects,catalog,rules,physical,planning)
                             end
                             if planning and planning.sharedEffects then
                                 local cast=result.spellCast and result.spellCast[obj.guid]==true
-                                accepted,amount,observation.partial,observation.enemyEffect,observation.effectFamily=planning.sharedEffects(obj,rule,observation.powered,cast,result.linkState)
+                                accepted,amount,observation.partial,observation.enemyEffect,observation.effectFamily,observation.dodgeCount=planning.sharedEffects(obj,rule,observation.powered,cast,result.linkState)
                                 if data.cardType=="Spell" and not cast then observation.uncast=true end
                             else accepted,amount=printedAmounts(effect) end
                         end

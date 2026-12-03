@@ -12,15 +12,18 @@ end
 local allowed={normal=true,powered=true,normalChoices=true,poweredChoices=true,normalPartial=true,
     poweredPartial=true,partial=true,normalTrackerNeutral=true,
     fameRep=true,interactionReward=true,manualSecondary=true,terrainEffects=true,enemyEffect=true,
-    separateEffectTarget=true,separateEffectTargetAllSides=true}
+    separateEffectTarget=true,separateEffectTargetAllSides=true,
+    dodgeAttackSplit=true,conditionalAttackNoWounds=true}
 local sideOptions={{move=1},{block=1},{attack=1},{influence=1}}
 function M.ruleAllowed(rule)
     if type(rule)~="table" then return false end
+    if (rule.dodgeAttackSplit or rule.conditionalAttackNoWounds) and not (rule.dodgeAttackSplit==true and rule.conditionalAttackNoWounds==true) then return false end
     for key in pairs(rule) do if not allowed[key] then return false end end
     return true
 end
 function M.linkedRuleAllowed(rule)
     if type(rule)~="table" then return false end
+    if (rule.dodgeAttackSplit or rule.conditionalAttackNoWounds) and not (rule.dodgeAttackSplit==true and rule.conditionalAttackNoWounds==true) then return false end
     for key in pairs(rule) do
         if not allowed[key] and key~="poweredLink" and key~="requiredLink" then return false end
     end
@@ -78,9 +81,16 @@ function M.new(choices,physical,day,allowLinks)
             local amounts=enemyEffects.amounts(result.resources)
             local mode=enemyEffects.mode(rule,powered,amounts,spec)
             if mode then
+                local count
+                if rule.dodgeAttackSplit then
+                    count=powered and 2 or 1
+                    if spec.attackReduce~=2*count or amounts.attack~=count or result.dodgeConditional~=true then return false,{},true end
+                    for key in pairs(amounts) do if key~="attack" then return false,{},true end end
+                    for key in pairs(spec) do if key~="attackReduce" then return false,{},true end end
+                end
                 local partial=rule.fameRep~=nil or rule.interactionReward~=nil
                     or rule.manualSecondary~=nil or rule.terrainEffects~=nil or rule.partial==true
-                return true,amounts,partial,spec,mode=="block" and "block" or nil
+                return true,amounts,partial,spec,mode=="block" and "block" or nil,count
             end
         end
         if spec or deferred then return false,{},true end

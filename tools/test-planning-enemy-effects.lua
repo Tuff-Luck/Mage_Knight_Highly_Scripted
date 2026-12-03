@@ -224,3 +224,49 @@ p=M.calculate({multi,second},result,independent,live)
 assert(p.rows[2].attackSlot==2)
 assert(not effects.spec({enemyEffect={normal={all=true,stripAttackColor="F"}}},false))
 print("Spear Glare and private attack-slot selection passed")
+
+-- Dodge and Weave: independent reductions and one conditional numeric source.
+gameCards.dodge={cardType="Advanced Action",resourceKey="dodgeAndWeave",color={"Blue"}}
+cardResourceDefinitions.dodgeAndWeave={normal={attack=1},powered={attack=2},
+    enemyEffect={normal={attackReduce=2},powered={attackReduce=4}},dodgeAttackSplit=true,
+    conditionalAttackNoWounds=true,separateEffectTargetAllSides=true}
+local dodge={guid="dodge",type="Card",getPosition=function() return {0,1,0} end}
+local ordinaryA={guid="a",data={name="First",pugType="green",armour=4,attack={P={5}}},settled=true}
+local ordinaryB={guid="b",data={name="Second",pugType="green",armour=4,attack={P={5}}},settled=true}
+result=scan({dodge,blue},{})
+assert(observed(result,"dodge").dodgeCount==2 and result.totals.attack==2)
+draft={assignments={["dodge#effect1"]="a#effect1",["dodge#effect2"]="b#effect2"}}
+p=M.calculate({ordinaryA,ordinaryB},result,draft,live)
+assert(not p.deferred and #p.rows==3 and p.rows[1].hideControl)
+assert(p.enemies[1].damage==3 and p.enemies[2].damage==3)
+draft.assignments["dodge#effect2"]="a#effect2"
+p=M.calculate({ordinaryA,ordinaryB},result,draft,live)
+assert(p.enemies[1].damage==1 and p.enemies[2].damage==5)
+assert(p.rows[2].attackSlot==1 and p.rows[3].attackSlot==1)
+local damageReader=require(root.."Experimental.PlanningDamage")
+local damage=damageReader.calculate(p,{targets={}}, {},2,gameCards)
+assert(damage.heroWounds>0 and M.resolveDodge(result,damage))
+assert(result.totals.attack==0 and observed(result,"dodge").resources.attack==0)
+p=M.calculate({ordinaryA,ordinaryB},result,draft,live)
+assert(p.enemies[1].attack==0 and p.enemies[1].damage==1 and p.enemies[2].damage==5)
+assert(#p.rows==2 and draft.assignments["dodge#effect1"]=="a#effect1" and draft.assignments["dodge#effect2"]=="a#effect2")
+local visual=require(root.."Experimental.PlanningVisuals").specs(p)
+assert(#visual==1 and visual[1].resource=="other")
+result=scan({dodge,blue},{})
+assert(not M.resolveDodge(result,{heroWounds=0,unitWounds=2,partial=false}) and result.totals.attack==2)
+assert(M.resolveDodge(result,{heroWounds=0,partial=true}) and result.totals.attack==0)
+result=scan({dodge},{})
+assert(observed(result,"dodge").dodgeCount==1 and result.totals.attack==1)
+p=M.calculate({ordinaryA,ordinaryB},result,draft,live)
+assert(#p.rows==2 and not draft.assignments["dodge#effect2"])
+assert(ordinaryA.data.attack.P[1]==5 and ordinaryB.data.attack.P[1]==5)
+result=scan({dodge,blue},{})
+local dual={guid="a",data={name="Dual",pugType="green",armour=4,attack={P={5,4}}},settled=true}
+draft={assignments={["dodge#effect1"]="a#effect1",["dodge#effect2"]="a#effect2"}}
+p=M.calculate({dual},result,draft,live)
+assert(p.rows[2].attackSlot==1 and p.rows[3].attackSlot==2)
+local secondReduction=p.rows[3]
+draft.attackSlots[secondReduction.key]={enemy="a",signature=secondReduction.slotSignature,index=1}
+p=M.calculate({dual},result,draft,live)
+assert(p.printedAttacks=="P 1, P 4" and p.rows[3].attackSlot==1)
+print("Dodge and Weave independent reductions and conditional Attack passed")

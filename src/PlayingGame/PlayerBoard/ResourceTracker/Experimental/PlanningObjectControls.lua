@@ -250,9 +250,11 @@ function M.sync(context,deps)
     end
     local row,pending=M.pendingRow(context)
     for _,target in ipairs(M.targetRows(context)) do
-        if context.openChoice~=target.guid and #(target.options or {})>1 then
+        if not target.hideControl and context.openChoice~=target.guid and #(target.options or {})>1 then
+            local split=target.family:match("^effect(%d+)$")
+            local effectMark=split and ("E"..split) or target.family=="effect" and "E" or nil
             add(target.guid,{action="target_"..target.family,icon="target",
-                mark=target.family=="effect" and "E" or nil,fallback=target.family=="effect" and "E" or "+",
+                mark=effectMark,fallback=effectMark or "+",
                 active=pending and pending.guid==target.guid and pending.family==target.family})
             if not context.phaseLock and #(target.attackSlots or {})>1 then
                 local label="A"..tostring(target.attackSlot or "?")

@@ -95,13 +95,16 @@ function M.prepare(entries,rows,rangeResult,defences,enemyAttacks,draft)
             else
                 local entry=row.target and byGUID[row.target.enemy]
                 if entry and M.eligible(entry) then
+                    local before=aggregate[entry.guid]
+                    local count=before and #before.attackReductions or 0
                     apply(entry)
-                    -- The shared accumulator keys strip effects by row.key,
-                    -- and ordinary single reductions by their source GUID.
+                    -- Use the actual production-generated ID, including repeated
+                    -- reductions from one source targeting the same enemy.
+                    local after=aggregate[entry.guid]
+                    local reduction=after and after.attackReductions[count+1]
                     local spec=row.effect
-                    if spec.stripAttackColor or spec.stripAttackTrait or spec.removeOneAttackAbilities
-                        or (tonumber(spec.attackReduce) or 0)~=0 or (tonumber(spec.attackIncrease) or 0)~=0 then
-                        local id=(spec.stripAttackColor or spec.stripAttackTrait) and row.key or row.guid
+                    if reduction then
+                        local id=reduction.id or tostring(reduction.source)
                         local signature=table.concat({tostring(spec.choice),tostring(spec.stripAttackColor),
                             tostring(spec.stripAttackTrait),tostring(spec.removeOneAttackAbilities),
                             tostring(spec.attackReduce),tostring(spec.attackIncrease)},":")

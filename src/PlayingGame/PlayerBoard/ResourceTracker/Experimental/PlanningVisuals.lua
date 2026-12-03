@@ -5,10 +5,11 @@ function M.specs(preview)
     local specs,seen={},{}
     if not preview then return specs end
     local function add(row,target)
-        local key=row.guid..":"..target..":"..row.family
+        local resource=(row.effect or row.family=="effect") and "other" or row.family
+        local key=row.guid..":"..target..":"..resource
         if not seen[key] then
             seen[key]=true
-            specs[#specs+1]={sourceGUID=row.guid,targetGUID=target,resource=(row.effect or row.family=="effect") and "other" or row.family}
+            specs[#specs+1]={sourceGUID=row.guid,targetGUID=target,resource=resource}
         end
     end
     for _,row in ipairs(preview.rows or {}) do

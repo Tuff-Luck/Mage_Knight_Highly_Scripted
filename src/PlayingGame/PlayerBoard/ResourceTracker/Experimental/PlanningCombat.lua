@@ -499,6 +499,26 @@ function M.calculate(entries,result,draft,live)
         targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,focus=focus,
         groupLabel=row.attackOnly and "Defence only" or (selected and "- Group" or "+ Group").." ("..#members..")"}
 end
+-- Remove only the conditional late Attack, never the independent reductions.
+-- Fresh physical observations restore the printed resource on the next scan.
+function M.resolveDodge(result,damage)
+    if damage and not damage.partial and (result.unsupported or 0)==0 and not result.partial
+        and not result.manaDeferred and not result.unsettled and not result.unitManaDeferred
+        and damage.heroWounds==0 then return false end
+    local changed=false
+    for _,record in ipairs(result.observed or {}) do
+        if record.dodgeCount and record.resources then
+            local amount=tonumber(record.resources.attack) or 0
+            if amount>0 then
+                record.resources.attack=0
+                if result.cards and result.cards[record.guid] then result.cards[record.guid].attack=0 end
+                if result.totals then result.totals.attack=math.max(0,(result.totals.attack or 0)-amount) end
+                changed=true
+            end
+        end
+    end
+    return changed
+end
 -- Complete the late Armour pass only after the actual draft damage resolver
 -- has allocated wounds. Never change early Armour, R/S kills or Block results.
 -- Idempotent: a subsequent damage allocation replaces rather than adds growth.
