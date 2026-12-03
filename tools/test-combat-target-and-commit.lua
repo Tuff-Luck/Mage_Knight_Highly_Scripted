@@ -46,6 +46,26 @@ points,mode=r.resourceCardsCombatAdditionalTargetLimit("psychic")
 eq(points,4,"Psychic Influence points")
 eq(mode,"influence","Influence allocation mode")
 
+-- Automatic permissions can be targetable while their allocation is zero.
+local targetPolicy=r.trackerPrivate.combatTargetPolicy
+local eligibility={hasPsychicAttack=function(guid) return guid=="psychic" end}
+r.resourceCardsCombatTargetAcceptsMove=function(guid) return guid=="cumbersome" end
+local psychic={autoPsychic=true,autoInfluencePool=4,psychicInfluence=0}
+assert(targetPolicy.resourceTargetRejection(psychic,"psychic",eligibility)==nil,"Zero allocated Psychic permission is targetable")
+assert(targetPolicy.resourceTargetRejection(psychic,"ordinary",eligibility)~=nil,"Psychic-only source cannot target a physical attacker")
+assert(targetPolicy.resourceTargetRejection({autoInfluencePool=4},"psychic",eligibility)~=nil,
+    "Diplomacy payment pool without Psychic permission has no independent target")
+assert(targetPolicy.resourceTargetRejection({autoConversion=true,convertedFamily="block"},"ordinary",eligibility)==nil,
+    "Diplomacy permission can target an ordinary attacker")
+assert(targetPolicy.resourceTargetRejection({autoConversion=true,convertedFamily="attack"},"ordinary",eligibility)==nil,
+    "Zero-point Agility permission is not Move-only")
+assert(targetPolicy.resourceTargetRejection({move=2},"ordinary",eligibility)~=nil,"Ordinary Move still requires Cumbersome")
+assert(targetPolicy.resourceTargetRejection({move=2},"cumbersome",eligibility)==nil,"Cumbersome target remains legal")
+psychic.move=2
+assert(targetPolicy.resourceTargetRejection(psychic,"cumbersome",eligibility)==nil,"Mixed Move and Psychic source retains legal Move target")
+psychic.block=2
+assert(targetPolicy.resourceTargetRejection(psychic,"ordinary",eligibility)==nil,"Mixed Block source retains legal ordinary target")
+
 sources={}
 r.gameCards.fear={resourceKey="fear"}
 r.cardResourceDefinitions.fear={enemyEffect={powered={choice="other",maxTargets=3}}}
