@@ -15,17 +15,19 @@ local damageRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.P
 local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
+local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews")
 local originalXml,contexts=nil,nil
+local liveMode,liveWaiting=false,false
 
 local function publishVisuals(context)
     if resourceTrackerExperimentVisualSpecs==nil or not context.combatRead then return end
     local preview=context.combatPreview
-    resourceTrackerExperimentVisualSpecs[context.seat]=context.expanded and not (preview and preview.lockInvalid) and visual.specs(preview) or nil
+    resourceTrackerExperimentVisualSpecs[context.seat]=context.expanded and (not context.live or context.visible) and not (preview and preview.lockInvalid) and visual.specs(preview) or nil
     attackAssignmentsRefreshExperimentVisuals()
 end
 
 local function readBasic(context)
-    if context.basicRead~=true or not context.expanded then return false end
+    if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
     context.readCount=(context.readCount or 0)+1
     local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.currentRound)..":"..tostring(gStates.dayRound)
     if context.phaseEpoch~=epoch then
@@ -224,7 +226,7 @@ local function readBasic(context)
 end
 
 local function refreshBasic(context)
-    if context.basicRead~=true or not context.expanded then return false end
+    if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
     local ok,result=pcall(readBasic,context)
     if ok then return result end
     context.move=0
@@ -243,7 +245,7 @@ end
 local eventDeps={
     valid=function(context)
         return contexts~=nil and contexts[context.seat]==context and context.autoRead==true
-            and context.ready==true and context.expanded==true and not UI.loading
+            and context.ready==true and context.expanded==true and (not context.live or context.visible) and not UI.loading
     end,
     getObject=function(guid) return getObjectFromGUID(guid) end,
     ready=physical.readyForXZ,
@@ -282,7 +284,7 @@ local eventDeps={
 function resourceTrackerExperimentNoop() end
 
 function resourceTrackerExperimentStart(options)
-    if originalXml~=nil then return false,"Probe already running" end
+    if originalXml~=nil or liveMode then return false,"Calculator already running" end
     options=type(options)=="table" and options or {}
     local seats=options.seatColors
     local dummyMage=gStates~=nil and gStates.positionMageKnight~=nil and gStates.positionMageKnight[5] or nil
@@ -392,8 +394,128 @@ function resourceTrackerExperimentStartAll(options)
         linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true,skillLinkRead=true,combatRead=true})
 end
 
+-- Static live UI: no setXmlTable, no snapshot restore, no off-turn authority.
+local function liveEligible()
+    return liveViews.eligible(gStates,turnOrder,positionToColor,function(color)
+        return Player[color]~=nil and Player[color].seated==true
+    end)
+end
+
+local function liveContext(entry)
+    local context={seat=entry.seat,hero=entry.hero,live=true,expanded=true,move=0,
+        basicRead=true,poweredRead=true,sharedRead=true,linkedRead=true,skillRead=true,
+        skillLinkRead=true,unitRead=true,unitManaRead=true,combatRead=true,autoRead=true,
+        choiceControls=true,combatDraft={assignments={}},damageDraft={targets={}},
+        selections={},members={},ready=true,view="own"}
+    units.reset(context)
+    return context
+end
+
+local function liveModes()
+    local modes={}
+    for _,context in pairs(contexts or {}) do
+        if context.live and context.offturn then modes[context.color]=context.visible and "own" or "current" end
+    end
+    return modes
+end
+
+function resourceTrackerExperimentSyncLive()
+    if originalXml~=nil then return nil end -- disposable manual probe retains its original behavior
+    local eligible=liveEligible()
+    if next(eligible)==nil and not liveMode then return nil end
+    if UI.loading then
+        if not liveWaiting then
+            liveWaiting=true
+            safeWaitCondition("MultiplayerCalculatorLive",function()
+                liveWaiting=false
+                resourceTrackerRefreshViewerVisibility()
+            end,function() return not UI.loading end,15,function() liveWaiting=false end)
+        end
+        return liveMode and liveModes() or nil
+    end
+    -- An old save/bundle may lack the new static XML. Fail closed, retaining the original viewer.
+    if not liveMode then
+        local ok,attribute=pcall(UI.getAttribute,panels.id(1,"ViewSwitch",true),"visibility")
+        if not ok or attribute==nil or attribute=="" then return nil end
+        liveMode=true
+        contexts={}
+        resourceTrackerExperimentVisualSpecs={}
+        resourceTrackerExperimentEvents={
+            zone=function(ctx) if contexts then scheduler.zone(contexts,ctx,eventDeps) end end,
+            moved=function(obj) if contexts then scheduler.object(contexts,obj,false,eventDeps) end end,
+            randomized=function(obj) if contexts then scheduler.object(contexts,obj,true,eventDeps) end end
+        }
+    end
+    local cleared=false
+    local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.currentRound)..":"..tostring(gStates.dayRound)
+    for seat=1,4 do
+        local entry,context=eligible[seat],contexts[seat]
+        if context and (not entry or context.hero~=entry.hero) then
+            scheduler.cancel(context)
+            resourceTrackerExperimentVisualSpecs[seat]=nil
+            cleared=true
+            contexts[seat]=nil
+            context=nil
+        end
+        if entry then
+            local created=context==nil
+            if created then context=liveContext(entry) contexts[seat]=context end
+            local changed=liveViews.update(context,entry)
+            panels.liveVisibility(UI,seat,context)
+            if context.visible then
+                if created or changed or context.liveEpoch~=epoch then
+                    scheduler.cancel(context)
+                    context.liveEpoch=epoch
+                    panels.initialize(UI,context)
+                    if context.expanded then refreshBasic(context) end
+                else
+                    panels.render(UI,context)
+                end
+            else
+                scheduler.cancel(context)
+                if resourceTrackerExperimentVisualSpecs[seat]~=nil then
+                    resourceTrackerExperimentVisualSpecs[seat]=nil
+                    cleared=true
+                end
+            end
+        else
+            panels.liveVisibility(UI,seat,nil)
+        end
+    end
+    if cleared then attackAssignmentsRefreshExperimentVisuals() end
+    if next(eligible)==nil then
+        resourceTrackerExperimentEvents=nil
+        resourceTrackerExperimentVisualSpecs=nil
+        contexts=nil
+        liveMode=false
+        return nil
+    end
+    return liveModes()
+end
+
+function resourceTrackerExperimentViewerMode(color)
+    if not liveMode then return nil end
+    return liveModes()[color]
+end
+
+function resourceTrackerExperimentViewClick(player,button,id)
+    if not liveMode or not player or type(id)~="string" or UI.loading then return end
+    local seat=tonumber(id:match("^MKMultiLive_(%d+)_ViewSwitch$"))
+    local context=seat and contexts[seat]
+    local entry=seat and liveEligible()[seat]
+    if liveViews.toggle(context,entry,player.color,button) then
+        resourceTrackerRefreshViewerVisibility()
+    end
+end
+
 function resourceTrackerExperimentClick(player,button,id)
-    if contexts==nil or player==nil then return end
+    if contexts==nil or player==nil or UI.loading then return end
+    if liveMode then
+        local seat=type(id)=="string" and tonumber(id:match("^MKMultiLive_(%d+)_")) or nil
+        local entry=seat and liveEligible()[seat]
+        local owner=seat and contexts[seat]
+        if not entry or not owner or not entry.offturn or entry.color~=player.color or entry.hero~=owner.hero then return end
+    end
     local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
         if action=="phaseLock" then
@@ -479,7 +601,7 @@ function resourceTrackerExperimentRefresh()
     for seat=1,4 do
         local context=contexts[seat]
         if context~=nil and context.basicRead then
-            if context.expanded then
+            if context.expanded and (not context.live or context.visible) then
                 scheduler.cancel(context)
                 refreshBasic(context)
                 report[#report+1]=context.lastRead
@@ -498,7 +620,7 @@ end
 function resourceTrackerExperimentSelect(options)
     if contexts==nil or type(options)~="table" or UI.loading then return false end
     local context=contexts[options.seat]
-    if context==nil or not context.poweredRead or type(options.guid)~="string"
+    if liveMode or context==nil or not context.poweredRead or type(options.guid)~="string"
         or type(options.effect)~="string" then return false end
     local zoneGUID=playerPlayAreas[context.seat]
     local zone=zoneGUID~=nil and getObjectFromGUID(zoneGUID) or nil

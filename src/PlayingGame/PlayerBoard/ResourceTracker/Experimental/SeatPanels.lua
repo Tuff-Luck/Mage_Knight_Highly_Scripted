@@ -2,7 +2,8 @@
 -- seat. No gameplay callbacks, scans, gStates or turn ownership in this module.
 local M={}
 local prefix="MKMultiProbe_"
-function M.id(seat,id) return prefix..seat.."_"..id end
+local livePrefix="MKMultiLive_"
+function M.id(seat,id,live) return (live and livePrefix or prefix)..seat.."_"..id end
 local function attrs(node) return node.attributes or {} end
 local function find(nodes,id)
     for _,node in ipairs(nodes or {}) do
@@ -186,9 +187,16 @@ end
 function M.click(contexts,color,button,id)
     if type(id)~="string" then return nil end
     local seat,control=id:match("^"..prefix.."(%d+)_(.+)$")
+    local live=false
+    if seat==nil then
+        seat,control=id:match("^"..livePrefix.."(%d+)_(.+)$")
+        live=true
+    end
     if seat==nil then return nil end
     local context=contexts[tonumber(seat)]
-    if context==nil or (context.color~=color and not (color=="Black" and context.allowBlack)) then return nil end
+    if context==nil or (context.live==true)~=live
+        or (live and (not context.ready or not context.visible))
+        or (context.color~=color and not (color=="Black" and context.allowBlack)) then return nil end
     if control=="DisplayResourceTrackerDetails" and button=="-1" then
         context.expanded=not context.expanded
     elseif control=="MovemAmountPlainAdjust" and context.expanded and (button=="-1" or button=="-2") then
@@ -213,7 +221,7 @@ function M.click(contexts,color,button,id)
 end
 function M.render(ui,context)
     local function set(id,field,value)
-        ui.setAttribute(M.id(context.seat,id),field,value)
+        ui.setAttribute(M.id(context.seat,id,context.live),field,value)
     end
     set("ResourceTracker","height",context.expanded and "140" or "35")
     set("ResourceTrackerDetail","active",context.expanded and "true" or "false")
@@ -249,13 +257,15 @@ function M.render(ui,context)
     end
     set("Canary","active",context.expanded and "true" or "false")
     if context.basicRead then
-        set("resourceTrackerText","text","Seat "..context.seat.." / "..tostring(context.hero or "Unused"))
-        set("MoveCostHeader","active","false")
-        set("MoveCosts","active","false")
-        set("ResourceTrackerAddRow","active","false")
+        set("resourceTrackerText","text",(context.live and "My Board - Planning" or "Seat "..context.seat.." / "..tostring(context.hero or "Unused")))
+        if not context.live then
+            set("MoveCostHeader","active","false")
+            set("MoveCosts","active","false")
+            set("ResourceTrackerAddRow","active","false")
+        end
         set("Canary","height","48")
         set("Canary","text",context.readingText or "Click Move to read mat")
-        set("MovemAmountPlainText","text","Move : "..context.move.."  (read "..tostring(context.readCount or 0)..")")
+        set("MovemAmountPlainText","text","Move : "..context.move..(context.live and "" or "  (read "..tostring(context.readCount or 0)..")"))
         if context.choiceControls then
             set("ProbeChoice","active",context.expanded and "true" or "false")
             set("ProbeChoice","interactable",context.choiceGUID and "true" or "false")
@@ -267,7 +277,7 @@ function M.render(ui,context)
 end
 -- Reapply known values and active states once the rebuilt UI is ready.
 function M.initialize(ui,context)
-    local function set(id,field,value) ui.setAttribute(M.id(context.seat,id),field,value) end
+    local function set(id,field,value) ui.setAttribute(M.id(context.seat,id,context.live),field,value) end
     for _,id in ipairs({"ResourceTracker","DisplayResourceTrackerDetails","resourceTrackerText",
         "MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText"}) do
         set(id,"active","true")
@@ -279,5 +289,18 @@ function M.initialize(ui,context)
         set("CombatEnemyRow1Armour","text",tostring(context.seat+2))
     end
     M.render(ui,context)
+end
+-- These IDs are preallocated in UI/MultiplayerCalculator.xml.
+local liveIds={"ViewSwitch","ResourceTracker","ResourceTrackerDetail","DisplayResourceTrackerDetails",
+    "resourceTrackerText","MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText",
+    "Canary","ProbeChoice","CombatEnemyPanel","ProbeCombatText","ProbeTarget","ProbeEnemy","ProbeGroup","ProbeDamage"}
+function M.liveVisibility(ui,seat,context)
+    local function set(id,field,value) ui.setAttribute(M.id(seat,id,true),field,value) end
+    local color=context and context.color or "Black"
+    for _,id in ipairs(liveIds) do set(id,"visibility",color) end
+    set("ViewSwitch","active",context and context.canSwitch and "true" or "false")
+    set("ViewSwitch","text",context and context.view=="current" and "View My Board" or "View Current Turn")
+    set("ResourceTracker","active",context and context.visible and "true" or "false")
+    if not context or not context.visible then set("CombatEnemyPanel","active","false") end
 end
 return M

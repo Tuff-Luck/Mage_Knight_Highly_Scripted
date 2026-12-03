@@ -675,16 +675,20 @@ function resourceTrackerRefreshViewerVisibility()
     if gStates==nil or gStates.firstStarted~=true then return end
     local current=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
     if current==nil then return end
-    local hidden,shown,hiddenSet={},{"Black","Grey"},{}
+    local modes=resourceTrackerExperimentSyncLive~=nil and resourceTrackerExperimentSyncLive() or {}
+    local hidden,shown,hiddenSet,observerHidden={},{"Black","Grey"},{},{}
     if (gStates.playerCount or 0)>1 then
         for index,entry in ipairs(turnOrder) do
             local seat=entry.seatPos
             if seat~=nil and seat~=current.seatPos and seat>=1 and seat<=4
-                and not resourceCardsSeatEnabled(seat) then
+                then
                 local color=positionToColor(index)
-                if color~="Black" and color~="Grey" and not hiddenSet[color] then
+                local mode=modes[color]
+                if color~="Black" and color~="Grey" and not hiddenSet[color]
+                    and (mode=="own" or (mode==nil and not resourceCardsSeatEnabled(seat))) then
                     hiddenSet[color]=true
                     hidden[#hidden+1]=color
+                    if mode==nil then observerHidden[#observerHidden+1]=color end
                 end
             end
         end
@@ -703,8 +707,12 @@ function resourceTrackerRefreshViewerVisibility()
     for _,id in ipairs({"ResourceTracker","CombatEnemyPanel","CombatCalculatorHelp"}) do
         setUIVisibility(id,shown)
     end
-    setUIVisibility("ResourceTrackerObserverHeader",hidden)
-    UI.setAttribute("ResourceTrackerObserverHeader","active","true")
+    if #observerHidden>0 then
+        setUIVisibility("ResourceTrackerObserverHeader",observerHidden)
+        UI.setAttribute("ResourceTrackerObserverHeader","active","true")
+    else
+        UI.setAttribute("ResourceTrackerObserverHeader","active","false")
+    end
 end
 
 function resourceTrackerToggleObserver(player,mouseButton,id)
@@ -717,6 +725,8 @@ function resourceTrackerToggleObserver(player,mouseButton,id)
         return id=="ResourceTrackerObserverRestore" -- stale observer click: never change the active seat
     end
     if Player[color]==nil or Player[color].seated~=true then return true end
+    -- A live off-turn viewer uses its dedicated view switch, not the active tracker toggle.
+    if resourceTrackerExperimentViewerMode~=nil and resourceTrackerExperimentViewerMode(color)~=nil then return true end
     -- Explicit open/close rather than invert: repeated/stale UI clicks are idempotent.
     local enabled=id=="ResourceTrackerObserverRestore"
     if resourceCardsSeatEnabled(seat)~=enabled then
