@@ -3488,6 +3488,12 @@ end
 -- Resolve permissions against a fresh ordinary allocation before freezing
 -- the phase preview. All probes operate on copies, not committed combat.
 combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
+    if lock==nil then
+        local rowByGUID={}
+        for index,entry in ipairs(entries) do rowByGUID[entry.guid]=index end
+        trackerPrivate.sourceTargetAllocation.ensureAutomaticRoleTargets(
+            entries,sources,rowByGUID,combatAssignmentState,combatCumbersomeActive)
+    end
     local requests=attackAssignmentsOrderedTargets~=nil and attackAssignmentsOrderedTargets() or {}
     local relevant={}
     for _,source in ipairs(sources) do
