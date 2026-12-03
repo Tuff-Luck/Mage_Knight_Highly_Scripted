@@ -21,7 +21,7 @@ contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardContr
     "Every copied Action must show per-use rows")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"),'if #row.entries>1 or (repeatLink~=nil and repeatLink.count>1) then',
     "Fixed copied effects display one non-clickable icon per use")
-contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"),'onClick=#row.entries>1',
+contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"),'#row.entries>1 and "global/resourceCardsChoiceClicked" or nil',
     "A one-choice icon cannot change the effect")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControlOptions.lua"),'choices={{key="other",icon="other"}}',
     "Untracked repeated effects still display numbered manual-use rows")
