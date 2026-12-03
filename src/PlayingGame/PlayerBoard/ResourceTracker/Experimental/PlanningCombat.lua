@@ -4,6 +4,7 @@ local properties=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyPr
 local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation")
 local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
 local bossFactory=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BossAllocation")
+local bossGroup=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningBossGroup")
 local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
@@ -285,14 +286,28 @@ function M.calculate(entries,result,draft,live)
     if #entries==1 then draft.group={} end
     local members,groupKey=targeting.group(entries,draft)
     local rows=targeting.rows(entries,result.observed,draft,groupKey,defaultTarget)
-    -- The production joined-boss allocator also removes early-defeated
-    -- ordinary members. Until that survivor pass is shared, do not guess.
+    local joinedBoss=false
+    local memberSet={}
     if groupKey then
         for _,entry in ipairs(members) do
-            if entry.bossLevel then
-                return {text="Joined boss attack deferred - right-click Group to clear",
-                    deferred=true,targetOnly=true,multi=true,rows=rows,enemies=entries,
-                    targetLabel=targeting.label(rows,draft),enemyLabel="Enemy",groupLabel="Clear group (R)"}
+            memberSet[entry.guid]=true
+            if entry.bossLevel then joinedBoss=true end
+        end
+    end
+    -- Joined members are one offensive destination in production. Normalize
+    -- previously individual Attack/R/S intents to the declared group, while
+    -- retaining the chosen phase and all individual defensive targets.
+    if joinedBoss then
+        for _,row in ipairs(rows) do
+            if row.target and memberSet[row.target.enemy]
+                and (row.family=="attack" or row.family=="ranged" or row.family=="siege") then
+                local key=groupKey.."#"..row.target.phase
+                for _,option in ipairs(row.options) do
+                    if option.key==key then
+                        row.target=option draft.assignments[row.key]=key
+                        break
+                    end
+                end
             end
         end
     end
@@ -307,7 +322,14 @@ function M.calculate(entries,result,draft,live)
     local prepared,reason=defend.prepare(entries,recordsByEnemy,members,groupKey,defence)
     if not prepared then return {text=reason,deferred=true,targetOnly=true,rows=rows} end
     local group=nil
-    if groupKey then
+    if joinedBoss then
+        group,reason=bossGroup.prepare(members,entries,prepared,recordsByEnemy[groupKey] or {},
+            live and live.position,defence,boss)
+        if not group then
+            return {text=reason.." - right-click Group to clear",deferred=true,targetOnly=true,multi=true,
+                rows=rows,enemies=entries,targetLabel=targeting.label(rows,draft),enemyLabel="Enemy",groupLabel="Clear group (R)"}
+        end
+    elseif groupKey then
         local memberSet,groupEntries={},{}
         for _,e in ipairs(members) do
             memberSet[e.guid]=true
@@ -389,14 +411,17 @@ function M.calculate(entries,result,draft,live)
     local results,totalDamage={},0
     for _,e in ipairs(entries) do
         local member=group and group.members[e.guid]
+        local rangeKilled=member and (group.bossSpecial and group.rangeKilled[e.guid] or group.rangeDefeat)
         local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},
-            member and group.rangeDefeat,member and group.attackDefeat,live,prepared[e.guid])
-        r.groupRange=member and group.rangeDefeat or false
+            rangeKilled,member and group.attackDefeat,live,prepared[e.guid])
+        r.groupRange=rangeKilled or false
         r.groupAttack=member and group.attackDefeat or false
         results[#results+1]=r
         totalDamage=totalDamage+r.damage
     end
-    if group then
+    if group and group.bossSpecial then
+        bossGroup.late(group,results,defence,boss,live~=nil)
+    elseif group then
         for _,enemy in ipairs(results) do
             if group.members[enemy.guid] and enemy.summonPending then
                 group.attackDefeat=false
@@ -416,8 +441,10 @@ function M.calculate(entries,result,draft,live)
                 local defeated=target==groupKey and group and group.rangeDefeat
                     or byGUID[target] and byGUID[target].rangeDefeat
                 local targetEnemy=byGUID[target]
-                local spent=targetEnemy and targetEnemy.bossLevel and targetEnemy.bossRangeLevels>0
-                    and phasePolicy.legal(row.family,targetEnemy.rangeFortification)
+                local spent=(targetEnemy and targetEnemy.bossLevel and targetEnemy.bossRangeLevels>0
+                    and phasePolicy.legal(row.family,targetEnemy.rangeFortification))
+                    or (target==groupKey and group and group.bossSpecial and group.rangeSpent
+                        and phasePolicy.legal(row.family,group.fortification))
                 row.resolvedPhase=(defeated or spent) and "range" or "attack"
             elseif row.target then row.resolvedPhase=row.target.phase end
         end
@@ -465,7 +492,9 @@ function M.applyVampiric(preview,damage)
         end
     end
     if not any then return end
-    if group then
+    if group and group.bossSpecial then
+        bossGroup.late(group,enemies,defence,boss,true)
+    elseif group then
         group.armour=group.preVampiricArmour+groupGain
         group.attackDefeat=group.attackAssigned and not group.attackConflict
             and not group.rangeDefeat and group.attack>=group.armour
@@ -474,6 +503,7 @@ function M.applyVampiric(preview,damage)
         end
     end
     for _,enemy in ipairs(enemies) do
+        if not (group and group.bossSpecial and group.members[enemy.guid]) then
         enemy.groupAttack=group and group.members[enemy.guid] and group.attackDefeat or false
         if enemy.bossLevel then
             enemy.bossAttackLevels=not enemy.rangeDefeat and not enemy.summonPending
@@ -482,6 +512,7 @@ function M.applyVampiric(preview,damage)
                 and enemy.bossRangeLevels+enemy.bossAttackLevels>=enemy.bossLevel
         else
             enemy.attackSufficient=not enemy.summonPending and (enemy.groupAttack or enemy.attack>=enemy.armour)
+        end
         end
     end
     local row=enemies[preview.focus or 1]

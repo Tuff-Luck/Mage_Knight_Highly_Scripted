@@ -315,5 +315,6 @@ end)
 assert(#clone==1 and clone[1].preview and clone[1].bossLevel==2)
 local joinedBoss=M.calculate({leader,enemies[2]},{observed={{guid="aa11",resources={attack=9}}},unsupported=0},
     {assignments={},group={a=true,b=true}},live)
-assert(joinedBoss.deferred and joinedBoss.targetOnly and joinedBoss.multi)
+assert(joinedBoss.group.bossSpecial and joinedBoss.enemies[1].bossAttackLevels==2
+    and joinedBoss.enemies[2].groupAttack and not joinedBoss.group.attackDefeat)
 print("Individual boss reductions, spent R/S, fortification, preview and joined guard passed")

@@ -22,6 +22,7 @@ $tests = @(
     "tools/test-planning-action-links.lua",
     "tools/test-planning-choice-controls.lua",
     "tools/test-planning-combat.lua",
+    "tools/test-planning-boss-groups.lua",
     "tools/test-planning-damage.lua",
     "tools/test-planning-payment-policy.lua",
     "tools/test-planning-phase.lua",

@@ -18,7 +18,10 @@ function M.specs(preview)
                 local conflict=row.target.phase=="range" and preview.group.rangeConflict
                     or row.target.phase=="attack" and preview.group.attackConflict
                 if not conflict then
-                    for guid in pairs(preview.group.members) do add(row,guid) end
+                    for guid in pairs(preview.group.members) do
+                        if not preview.group.bossSpecial or row.resolvedPhase=="range"
+                            or not preview.group.rangeKilled[guid] then add(row,guid) end
+                    end
                 end
             else add(row,row.target.enemy) end
         end
