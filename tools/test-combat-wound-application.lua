@@ -243,8 +243,11 @@ end,takeObject=function(args)
     return {guid=args.guid}
 end}
 local held=card("held",false)
-local handObjects={good,existingWound,deck}
-local handZone={getObjects=function() return handObjects end}
+local handObjects,filteredHandObjects={good,existingWound,deck},nil
+local handZone={getObjects=function(includeAll)
+    if filteredHandObjects~=nil then return includeAll and filteredHandObjects or {} end
+    return handObjects
+end}
 local discardZone={getPosition=function() return {x=2,y=1,z=3} end}
 handZones={[1]="hand"}
 deedDeckDiscardZones={[1]="discard"}
@@ -265,14 +268,12 @@ eq(good.use_hands,true,"restore hand eligibility after discarding")
 -- Scripting Zone tag filters may exclude playable cards. Request the
 -- unfiltered contents when available.
 local tagFiltered=card("tagFiltered",false)
-handZone.getObjects=function(includeAll)
-    return includeAll and {tagFiltered} or {}
-end
+filteredHandObjects={tagFiltered}
 discarded,count=discardHand(1)
 eq(discarded,true,"tag-filtered scripting hand must be included")
 eq(count,1,"tag-filtered card moved to discard")
 eq(tagFiltered.getPosition().x,2,"tag-filtered hand card left hand")
-handZone.getObjects=function() return handObjects end
+filteredHandObjects=nil
 held.held_by_color="Blue"
 handObjects={held}
 discarded=discardHand(1)
@@ -1125,7 +1126,8 @@ local function moveSource(guid,amount)
 end
 local function effective(enemy,sources)
     local _,_,_,_,_,_,_,_,_,_,usedBlockKeys,usedMoveKeys=blockResult(enemy,sources)
-    return usedBlockKeys,usedMoveKeys
+    return assert(usedBlockKeys,"Block result must include successful source keys"),
+        assert(usedMoveKeys,"Block result must include spent Move keys")
 end
 local failed=effective(testEnemy("failed"),{blockSource("b2",2)})
 eq(failed.b2,nil,"an ineffective partial Block must remain editable")
@@ -1169,7 +1171,7 @@ rewindTransactionStart(function() mutation=mutation+1 end,"Damage transaction")
 eq(checkpoints,1,"rewind snapshot requested before mutation")
 eq(mutation,0,"no mutation while snapshot is pending")
 eq(rewindTransactionCanStartFresh(),false,"no overlapping checkpoint")
-waiting(true,false) -- TTS also succeeds when no new state was necessary.
+assert(waiting,"Rewind callback must be registered")(true,false) -- TTS also succeeds when no new state was necessary.
 eq(mutation,1,"snapshot success permits damage")
 eq(rewindTransactionCanStartFresh(),false,"rewind stays blocked through commit")
 rewindTransactionFinish("Damage transaction")
@@ -1178,7 +1180,7 @@ eq(rewindTransactionCanStartFresh(),true,"next transaction can start fresh")
 local rejected=0
 rewindTransactionStart(function() mutation=mutation+1 end,"Failed transaction",
     function() rejected=rejected+1 end)
-waiting(false,false)
+assert(waiting,"Rewind callback must be registered")(false,false)
 eq(mutation,1,"failed snapshot must not permit physical mutations")
 eq(rejected,1,"snapshot failure callback invoked")
 eq(rewindTransactionCanStartFresh(),true,"snapshot failure releases pending state")
@@ -1333,6 +1335,7 @@ end)()
     local objects={}
     local function deed(guid,angle)
         objects[guid]={guid=guid,type="Card",getRotation=function() return {0,angle,0} end}
+        return function(value) angle=value end
     end
     local function numeric(guid,field,amount,kind)
         local family=field=="move" and "move" or field=="influence" and "influence"
@@ -1359,8 +1362,9 @@ end)()
         records[guid]={complete=true,resources={block=1},links={}}
         keys[guid]=true positions[guid]={0,1,0}
     end
+    local dieManaFace="Red Mana"
     objects.die={guid="die",type="Dice",isSmoothMoving=function() return false end,
-        getRotationValue=function() return "Red Mana" end}
+        getRotationValue=function() return dieManaFace end}
     getObjectFromGUID=function(guid) return objects[guid] end
     isManaTokenFigurine=function() return false end
     manaTokenColor=function() return nil end
@@ -1456,9 +1460,9 @@ end)()
     late.damagePhaseWound=true
     eq(#lockSources(lock,{late}),0,"Damage-phase Wound remains ineligible for earlier Block")
     late.damagePhaseWound=nil
-    objects.die.getRotationValue=function() return "Blue Mana" end
+    dieManaFace="Blue Mana"
     eq(#lockSources(lock,{powered}),0,"Changed mana face cannot fund earlier Block")
-    objects.die.getRotationValue=function() return "Red Mana" end
+    dieManaFace="Red Mana"
     scan.defenseManaPayments={}
     eq(#lockSources(lock,{powered}),0,"Unpaid powered effect rejected")
     scan.defenseManaPayments={die="battle"}
@@ -1480,7 +1484,7 @@ end)()
         normalChoices={{block=3},{attack=3}},
         poweredChoices={{block=5},{attack=5}},
         requiredLink={mode="discard"}}
-    deed("cost",45)
+    local setCostAngle=deed("cost",45)
     gameCards.cost={cardType="Starting"}
     records.special={complete=true,resources={block=3},links={"cost"}}
     records.cost={complete=true,links={"special"}}
@@ -1489,9 +1493,9 @@ end)()
     records.cost.links={}
     eq(#lockSources(lock,{improv}),0,"Unlinked discard rejected")
     records.cost.links={"special"}
-    objects.cost.getRotation=function() return {0,90,0} end
+    setCostAngle(90)
     eq(#lockSources(lock,{improv}),0,"Sideways resource cannot also pay discard")
-    objects.cost.getRotation=function() return {0,45,0} end
+    setCostAngle(45)
     lock.rangeObjectKeys.cost=true
     eq(#lockSources(lock,{improv}),0,"Spent ranged card cannot pay discard")
     lock.rangeObjectKeys.cost=nil
