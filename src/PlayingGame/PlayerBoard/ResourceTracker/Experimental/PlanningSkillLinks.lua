@@ -42,8 +42,8 @@ function M.new(choices,day,physical,rules)
                     footprints[obj.guid]=physical.footprint(obj)
                 elseif obj.type=="Card" and obj.is_face_down~=true and physical.cardPosture(obj)=="sideways" then
                     local data=catalog[obj.guid]
-                    if k=="wound" or (k=="card" and data~=nil and data.resourceTracked~=false
-                        and (data.cardType=="Starting" or data.cardType=="Advanced Action" or data.cardType=="Spell")) then
+                    if k=="wound" or (k=="card" and data~=nil
+                        and (data.cardType=="Starting" or data.cardType=="Advanced Action" or data.cardType=="Spell" or data.cardType=="Artifact")) then
                         targets[#targets+1]=obj
                         footprints[obj.guid]=physical.footprint(obj)
                     end

@@ -38,4 +38,11 @@ assert(r.totals.move==4 and r.manaAssigned.red=="card")
 r=run({card,universal,object("blue","mana",0,false,"Blue")})
 assert(r.totals.move==3)
 assert(run({card}).totals.move==1)
+-- A neutral printed effect and an Artifact can still receive a sideways Skill.
+gameCards.card.resourceTracked=false
+r=run({card,object("desperate","skill",0,true)})
+assert(r.totals.move==3 and r.recognized==2)
+gameCards.card.cardType="Artifact"
+r=run({card,object("desperate","skill",0,true)})
+assert(r.totals.move==3 and r.recognized==2)
 print("Independent sideways Skill links passed")

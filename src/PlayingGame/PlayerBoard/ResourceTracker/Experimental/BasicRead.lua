@@ -130,11 +130,15 @@ function M.scan(objects,catalog,rules,physical,planning)
             result.observed[#result.observed+1]=observation
             local skillLink=result.skillLinks and result.skillLinks.byTarget[obj.guid]
             local linkedWound=skillLink~=nil and physical.resourceObjectKind and physical.resourceObjectKind(obj)=="wound"
-            local action=linkedWound or data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
+            -- Sideways eligibility is independent of upright tracking and
+            -- printed-effect support, matching the production deed-card rule.
+            local sidewaysDeed=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
+                or data.cardType=="Spell" or data.cardType=="Artifact")
+            local action=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
                 or (planning~=nil and planning.sharedEffects~=nil and data.cardType=="Spell"))
             if obj.is_face_down~=true then
                 if not physical.readyForXZ(obj) then result.unsettled=true observation.posture="moving"
-                elseif action then
+                else
                     local posture=physical.cardPosture(obj)
                     observation.posture=posture
                     -- Explicit false/table defaults avoid using an unset local
@@ -143,10 +147,10 @@ function M.scan(objects,catalog,rules,physical,planning)
                     if result.linkState and result.linkState.discarded[obj.guid]~=nil then
                         observation.consumedBy=result.linkState.discarded[obj.guid]
                         accepted=true
-                    elseif posture=="sideways" then
-                        -- The ordinary tracker defaults to a resource based on
-                        -- context; the probe intentionally uses Move 1 only.
-                        if linkedWound or data.resourceTracked~=false then
+                    elseif posture=="sideways" and (sidewaysDeed or linkedWound) then
+                        -- Upright resourceTracked/resourceAlwaysNeutral flags
+                        -- must never suppress a legal sideways contribution.
+                        do
                             if planning~=nil then
                                 accepted,amount=printedAmounts(planning.choices.effect(obj.guid,nil,false,true))
                                 if skillLink then
@@ -160,7 +164,7 @@ function M.scan(objects,catalog,rules,physical,planning)
                                 end
                             else accepted=true amount={move=1} end
                         end
-                    elseif posture=="upright" then
+                    elseif posture=="upright" and action then
                         local rule=rules[data.resourceKey]
                         if ruleAllowed(rule) and data.resourceTracked~=false
                             and data.resourceAlwaysNeutral~=true then
@@ -192,7 +196,7 @@ function M.scan(objects,catalog,rules,physical,planning)
                         -- value; TTS previously raised userdata arithmetic.
                         accumulate(amount)
                     elseif posture~="discard" then result.unsupported=result.unsupported+1 observation.skipped=true end
-                else result.unsupported=result.unsupported+1 observation.skipped=true end
+                end
             else observation.posture="face down" end
         elseif physical.isMana(obj) then result.hasMana=true
         elseif physical.isOtherEffect(obj) then result.unsupported=result.unsupported+1 end

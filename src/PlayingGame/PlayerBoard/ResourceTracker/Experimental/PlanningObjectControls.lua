@@ -148,7 +148,7 @@ local function addButton(nodes,context,obj,spec,x,y,rotation,depth,scale,deps,bl
         onClick="global/resourceTrackerExperimentObjectClicked",
         position=x.." "..y.." "..depth,rotation=rotation,width="90",height="90",scale=scale,
         colors=spec.active and "#387D30|#4CA940|#387D30|#387D30" or "#454D5D|#69798E|#444C63|#454D5D",
-        fontSize="55",textColor="#FFFFFF",textAlignment="MiddleCenter",tooltip=spec.tip or ""}
+        fontSize="55",textColor="#FFFFFF",textAlignment="MiddleCenter"}
     local node={tag="Button",attributes=a,value=icon and "" or (spec.fallback or "?")}
     if icon then
         node.children={{tag="Image",attributes={image=icon.name,width=82,height=82,
@@ -204,7 +204,7 @@ function M.sync(context,deps)
                 if expanded or selected or (not hasSelected and i==1) then
                     local icon,mark=optionIcon(option)
                     add(row.guid,{action=expanded and "choose_"..option.key or "options",icon=icon,mark=mark,
-                        active=selected,fallback=(option.label or "?"):sub(1,2),tip=option.label})
+                        active=selected,fallback=(option.label or "?"):sub(1,2)})
                 end
             end
         end
@@ -212,11 +212,8 @@ function M.sync(context,deps)
     local row,pending=M.pendingRow(context)
     for _,target in ipairs(M.targetRows(context)) do
         if context.openChoice~=target.guid then
-            local ranged=target.family=="ranged" or target.family=="siege"
             add(target.guid,{action="target_"..target.family,icon="target",fallback="+",
-                active=pending and pending.guid==target.guid and pending.family==target.family,
-                tip=ranged and "Left: ranged/siege; right: regular attack. Then click an enemy."
-                    or "Click to target an enemy; right click clears."})
+                active=pending and pending.guid==target.guid and pending.family==target.family})
         end
     end
     local prior=context.planningControlObjects or {}
