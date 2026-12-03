@@ -242,6 +242,12 @@ local function upvalue(fn,wanted)
 end
 local config=upvalue(env.resourceCardsCombatAssignSource,"combatConfig")
 local runtime=upvalue(config.planAutomaticPools,"trackerPrivate")
+-- Load the actual Vampiric calculation, rather than mock the Armour increase.
+assert(loadfile(root.."CombatEffects.lua","t",env))()
+env.attackAssignmentsDamageTargetsOf=function() return {} end
+local function observation(units)
+    return {units=units or {},commands=0,otherWounds=0}
+end
 local originalEarlyResolve=runtime.earlyCombatPhase.resolve
 local previewCalls=0
 runtime.earlyCombatPhase.resolve=function(entries,groups,allocated,emptyTarget,rangedBeforeBlock,profiler)
@@ -295,7 +301,7 @@ local function calculate(extraBlock)
     local influence=source("8c3de6")
     influence.autoInfluencePool=2
     local sources={source("rage",2),source("determination",extraBlock),influence,permission}
-    config.planAutomaticPools(1,entries,sources,nil)
+    config.planAutomaticPools(1,entries,sources,nil,observation())
     return permission
 end
 assert(calculate(0).convertedAmount==1,"Diplomacy fills exactly the remaining Block")
@@ -345,7 +351,7 @@ local function calculateAgility(extraAttack,powered)
     end
     env.attackAssignmentsOrderedTargets=function() return ordered end
     local sources,move,melee,ranged=agilitySources(extraAttack,powered)
-    local result=config.planAutomaticPools(1,entries,sources,nil)
+    local result=config.planAutomaticPools(1,entries,sources,nil,observation())
     return result,move,melee,ranged
 end
 local result,move,melee=calculateAgility(0,false)
@@ -377,7 +383,7 @@ local function calculateBossAgility(kind,generated,extra,fortified,bossType)
     assignment.targets={[key]=guid,ordinary=guid}
     assignment.explicit={[key]=true,ordinary=true}
     env.attackAssignmentsOrderedTargets=function() return {{sourceKey=key,targetGUID=guid}} end
-    local summary=config.planAutomaticPools(1,bossEntries,sources,nil)
+    local summary=config.planAutomaticPools(1,bossEntries,sources,nil,observation())
     return summary,payer,kind=="ranged" and ranged or melee
 end
 local summary,payer,permission=calculateBossAgility("attack",8,0,false)
@@ -396,5 +402,47 @@ assert(permission.convertedAmount==6 and payer.move==5 and summary.moveSpent==12
 summary,payer,permission=calculateBossAgility("ranged",17,0,true)
 assert(permission.convertedAmount==0 and payer.move==17,"Fortified boss cannot receive Agility Ranged")
 print("Automatic Agility boss-level coordinator regression passed")
+
+-- Run automatic permissions through real Damage and late-Attack preparation.
+-- Damage must not mutate the caller's entries, Unit observation or phase snapshot.
+local function lateCase(data,attack,generated,configure,units)
+    local guid="late"
+    enemyData[guid]=data
+    local caseEntries={{guid=guid,name=data.name,data=data,perks={},
+        baseArmour=data.armour,elusiveArmour=data.armour*2,x=1}}
+    local sources,payer,permission=agilitySources(attack,true)
+    payer.move=generated payer.autoMovePool=generated
+    payer.resources.move=generated payer.details[1].amount=generated
+    arrows={[agilityKey]={[guid]=true},ordinary={[guid]=true}}
+    assignment.targets={[agilityKey]=guid,ordinary=guid}
+    assignment.explicit={[agilityKey]=true,ordinary=true}
+    env.attackAssignmentsOrderedTargets=function() return {{sourceKey=agilityKey,targetGUID=guid}} end
+    env.attackAssignmentsDamageTargetsOf=function() return {} end
+    if configure then configure(sources) end
+    local previous=config.phasePreview
+    local summary=config.planAutomaticPools(1,caseEntries,sources,nil,observation(units))
+    assert(caseEntries[1].baseArmour==data.armour,"Automatic preview must not mutate live Armour")
+    assert(config.phasePreview==previous,"Automatic preview must not replace the actual phase snapshot")
+    return permission.convertedAmount,payer.move,summary
+end
+
+local spent,left=lateCase({name="Vampiric enemy",armour=3,attack={P={3}},vampiric=true},2,4)
+assert(spent==3 and left==1,"Vampiric Armour gain must raise the Agility spend from one to three")
+spent,left=lateCase({name="Paralyzing enemy",armour=3,attack={P={3}},paralyse=true},2,4)
+assert(spent==0 and left==4,"An unplayed Agility cannot manufacture Attack after Paralysis")
+spent,left=lateCase({name="Knockout enemy",armour=3,attack={P={10}}},2,4)
+assert(spent==0 and left==4,"An unplayed Agility cannot manufacture Attack after Knockout")
+local units={ordinary={guid="ordinary",name="Unit",armour=3,level=1,resist={},wounded=false}}
+spent,left=lateCase({name="Wounding enemy",armour=3,attack={P={3}}},3,4,function(sources)
+    sources[3].kind="unit"
+    env.attackAssignmentsDamageTargetsOf=function() return {"ordinary"} end
+end,units)
+assert(spent==3 and left==1,"A wounded Unit's earlier planned Attack must not reduce Agility spend")
+assert(units.ordinary.wounded==false,"Automatic preview must not mutate observed Unit state")
+spent,left=lateCase({name="Enemy",armour=5,attack={P={3}}},1,4,function(sources)
+    sources[3].combatWoundAttack={maxWounds=5,perWound=1,copies=1,baseCredit=0}
+end)
+assert(spent==2 and left==2,"An Attack bonus earned from Wounds must refund surplus Move")
+print("Automatic Damage and late Attack coordinator regression passed")
 
 print("Resource Tracker module assembly, lexical boundaries, public API and Mountain Lore audit passed")
