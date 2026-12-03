@@ -74,3 +74,34 @@ assert(M.click(group,groupDraft,"group","-2")=="changed")
 group=M.calculate(enemies,grouped,groupDraft)
 assert(group.group==nil and groupDraft.assignments["attack#attack"]==nil)
 print("Independent combat and group targeting passed")
+
+-- Exercise the exact live calculation path that supplies physical controls and arrows.
+local visual=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningVisuals")
+local controls=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls")
+local pos={a={0,1,0},b={10,1,0},aa11={1,1,0},bb22={9,1,0},cc33={1,1,0}}
+local live={position=function(guid) return pos[guid] end}
+local sources={observed={{guid="aa11",resources={attack=3}},{guid="bb22",resources={block=4}},
+    {guid="cc33",resources={ranged=1}}},unsupported=0}
+local liveDraft={assignments={}}
+local single=M.calculate({enemies[1]},sources,liveDraft,live)
+assert(single.rows and #single.rows==3 and #visual.specs(single)==3,"Single-enemy live preview must supply targets and arrows")
+assert(single.range==1 and single.attack==3 and single.damage==0,"Ranged must not be counted twice")
+local context={combatPreview=single,combatDraft=liveDraft}
+assert(controls.target(context,"aa11","attack") and controls.target(context,"bb22","block"))
+assert(controls.beginTarget(context,"cc33","ranged","-2"))
+assert(controls.finishTarget(context,"a",false))
+single=M.calculate({enemies[1]},sources,liveDraft,live)
+assert(single.range==0 and single.attack==4,"Ranged retargeted into regular Attack")
+liveDraft={assignments={}}
+local multiLive=M.calculate(enemies,sources,liveDraft,live)
+assert(liveDraft.assignments["aa11#attack"]=="a#attack" and liveDraft.assignments["bb22#block"]=="b#block")
+assert(#visual.specs(multiLive)==3)
+liveDraft.assignments["aa11#attack"]="b#attack"
+multiLive=M.calculate(enemies,sources,liveDraft,live)
+assert(liveDraft.assignments["aa11#attack"]=="b#attack","Manual target survives refresh")
+local special={guid="b",data={name="Summoner",pugType="green",monsters={"tan"},armour=3},settled=true}
+local deferred=M.calculate({enemies[1],special},sources,liveDraft,live)
+assert(deferred.deferred and deferred.targetOnly and #deferred.rows==3)
+assert(#visual.specs(deferred)==3 and controls.target({combatPreview=deferred},"aa11","attack"),
+    "Unsupported enemies must not hide all physical targeting controls")
+print("Live single/multi enemy automatic targets and target-only fallback passed")

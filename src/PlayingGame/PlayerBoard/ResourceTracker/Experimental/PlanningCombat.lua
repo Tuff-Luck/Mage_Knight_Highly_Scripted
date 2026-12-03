@@ -118,22 +118,61 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
         blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
         printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
--- Keep the established single-enemy preview; multi-enemy planning requires
--- explicit phase assignments so a Ranged source cannot be spent twice.
-function M.calculate(entries,result,draft)
-    if #entries<=1 then
+-- Live planning uses the same row/arrow path for one or several enemies.
+-- The disposable manual probe retains its original capacity-only behavior.
+local function defaultTargetFor(live)
+    if not live then return nil end
+    return function(row,entries)
+        local best,distance
+        local source=live.position(row.guid)
+        for _,entry in ipairs(entries) do
+            if not entry.hidden and entry.settled then
+                local pos=live.position(entry.guid)
+                local d=source and pos and ((source.x or source[1])-(pos.x or pos[1]))^2
+                    +((source.z or source[3])-(pos.z or pos[3]))^2 or math.huge
+                if not best or d<distance or (d==distance and entry.guid<best.guid) then
+                    best,distance=entry,d
+                end
+            end
+        end
+        if not best then return nil end
+        local family=row.family
+        if family=="ranged" or family=="siege" then
+            local forts=defence.fortificationCount(best.data,best.perks)
+            family=(live.locked or forts>=2 or (family=="ranged" and forts>0)) and "attack" or "range"
+        end
+        return best.guid.."#"..family
+    end
+end
+
+function M.calculate(entries,result,draft,live)
+    if #entries==0 or (#entries==1 and not live) then
         if draft then draft.assignments={} draft.cursor=nil draft.enemy=nil draft.group={} end
         if #entries==0 then return nil end
         return calculateEnemy(entries[1],result)
     end
     if not draft then return {text="Multiple enemies: targeting pending",deferred=true} end
+    local defaultTarget=defaultTargetFor(live)
     for _,e in ipairs(entries) do
         local ok,reason=supported(e)
-        if not ok then return {text=reason,deferred=true} end
+        if not ok then
+            -- Target intent is still useful even if the draft cannot model
+            -- this enemy. Do not calculate or lock a misleading wound total.
+            if not live then return {text=reason,deferred=true} end
+            local visible={}
+            for _,entry in ipairs(entries) do
+                if not entry.hidden and entry.settled then visible[#visible+1]=entry end
+            end
+            draft.assignments=draft.assignments or {}
+            local rows=targeting.rows(visible,result.observed,draft,nil,defaultTarget)
+            return {text=reason.." - targeting only; combat totals unavailable",
+                deferred=true,targetOnly=true,rows=rows}
+        end
     end
     draft.assignments=draft.assignments or {}
+    if #entries==1 then draft.group={} end
     local members,groupKey=targeting.group(entries,draft)
-    local rows=targeting.rows(entries,result.observed,draft,groupKey)
+    local rows=targeting.rows(entries,result.observed,draft,groupKey,defaultTarget)
     local recordsByEnemy,unassigned={},0
     for _,row in ipairs(rows) do
         if row.target then
@@ -221,6 +260,11 @@ function M.calculate(entries,result,draft)
         text=text.."\nGroup R/S "..rangeStatus.." | A "..attackStatus
     end
     local selected=draft.group and draft.group[row.guid]==true
+    if #entries==1 then
+        row.rows=rows
+        row.unassigned=unassigned
+        return row
+    end
     return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,group=group,
         targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,focus=focus,
         groupLabel=(selected and "- Group" or "+ Group").." ("..#members..")"}

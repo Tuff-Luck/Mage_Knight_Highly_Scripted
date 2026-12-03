@@ -201,7 +201,12 @@ local function readBasic(context)
             end
             local combatDraft=context.phaseLock and phase.copy(context.combatDraft) or context.combatDraft
             local damageDraft=context.phaseLock and phase.copy(context.damageDraft) or context.damageDraft
-            context.combatPreview=combatRead.calculate(enemies,result,combatDraft)
+            local liveTargeting=context.live and {locked=context.phaseLock~=nil,
+                position=function(guid)
+                    local obj=getObjectFromGUID(guid)
+                    return obj and obj.getPosition() or nil
+                end} or nil
+            context.combatPreview=combatRead.calculate(enemies,result,combatDraft,liveTargeting)
             local level=1
             for _,entry in ipairs(turnOrder or {}) do if entry.seatPos==context.seat then level=entry.level break end end
             local eligible=damageRead.units(unitState,gameCards or {})
@@ -282,7 +287,7 @@ local function refreshBasic(context)
     local ok,result=pcall(readBasic,context)
     if ok then return result end
     context.move=0
-    context.readingText="Read failed; see console"
+    context.readingText=context.live and "Read failed; see multiplayer status" or "Read failed; see console"
     context.phaseCandidate=nil
     context.combatPreview=context.phaseLock and {locked=true,lockInvalid=true,text="Draft locked: read failed",damagePreview=phase.copy(context.phaseLock.damage),damageMode=context.damageDraft.mode==true} or nil
     choices.setRows(context,{})

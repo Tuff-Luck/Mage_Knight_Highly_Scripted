@@ -24,7 +24,7 @@ function M.group(entries,draft)
     table.sort(ids)
     return members,#ids>=2 and ("group:"..table.concat(ids,",")) or nil
 end
-function M.rows(entries,records,draft,groupKey)
+function M.rows(entries,records,draft,groupKey,defaultTarget)
     local rows,seen={},{}
     for _,record in ipairs(records or {}) do
         if type(record.resources)=="table" and not record.skipped then
@@ -54,7 +54,19 @@ function M.rows(entries,records,draft,groupKey)
                     for _,option in ipairs(row.options) do
                         if option.key==selected and option.enemy then row.target=option break end
                     end
-                    if not row.target then draft.assignments[key]=nil end
+                    if not row.target then
+                        draft.assignments[key]=nil
+                        if defaultTarget then
+                            local wanted=defaultTarget(row,entries)
+                            for _,option in ipairs(row.options) do
+                                if option.enemy and option.key==wanted then
+                                    row.target=option
+                                    draft.assignments[key]=option.key
+                                    break
+                                end
+                            end
+                        end
+                    end
                     rows[#rows+1]=row
                 end
             end

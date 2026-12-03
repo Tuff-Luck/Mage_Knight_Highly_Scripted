@@ -23,7 +23,7 @@ function M.choice(context,guid)
 end
 function M.targetRows(context)
     local preview=context.combatPreview
-    if not preview or preview.deferred or preview.lockInvalid or preview.damageMode then return {} end
+    if not preview or (preview.deferred and not preview.targetOnly) or preview.lockInvalid or preview.damageMode then return {} end
     return (preview.locked and preview.attackRows or preview.rows) or {}
 end
 function M.target(context,guid,family)
