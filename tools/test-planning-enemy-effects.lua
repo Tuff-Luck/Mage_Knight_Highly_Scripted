@@ -34,6 +34,29 @@ local resist={guid="a",data={name="Ice",pugType="green",armour=4,attack={P={5}},
 p=run({armourReduce=3,iceSpell=true},resist)
 assert(p.armour==4)
 assert(enemy.data.armour==4 and enemy.data.attack.P[1]==5)
+-- Defensive removal uses effective traits in both combat phases, without
+-- changing the observed enemy or its site modifiers.
+local fortified={guid="a",data={name="Fortified",pugType="green",armour=4,attack={P={5}},fortified=true,pResist=true,fResist=true},settled=true,perks={wallFortified=true}}
+assert(effects.spec({enemyEffect={normal={removeFortify=true}}},false))
+assert(effects.spec({enemyEffect={normal={removeResist=true}}},false))
+assert(effects.spec({enemyEffect={normal={removeFireResist=true}}},false))
+p=run({removeFortify=true},fortified,{ranged=8})
+assert(p.rangeDefeat and p.rangeFortification==0)
+p=run({removeFortify=true,noAttackUnfortified=true},fortified)
+assert(p.blocked and p.damage==0)
+p=run({removeResist=true},fortified,{attack=4})
+assert(p.attack==4 and p.attackSufficient)
+p=run({removeFireResist=true},fortified,{attackFire=4})
+assert(p.attack==4 and p.attackSufficient)
+p=run({removeFireResist=true},fortified,{attack=4})
+assert(p.attack==2 and not p.attackSufficient)
+local elemental={guid="a",data={name="Resistant",pugType="green",armour=4,attack={P={5}},fResist=true},settled=true}
+p=run({removeFireResist=true},elemental,{rangedFire=4})
+assert(p.rangeDefeat)
+p=run({removeFireResist=true,fireSpell=true},elemental,{attackFire=4})
+assert(p.attack==2 and not p.attackSufficient)
+assert(fortified.data.fortified and fortified.data.pResist and fortified.data.fResist and fortified.perks.wallFortified)
+assert(elemental.data.fResist)
 -- The actual reader must export only a selected and paid effect.
 local read=require(root.."Experimental.BasicRead")
 local policy=require(root.."Experimental.PlanningPolicies")

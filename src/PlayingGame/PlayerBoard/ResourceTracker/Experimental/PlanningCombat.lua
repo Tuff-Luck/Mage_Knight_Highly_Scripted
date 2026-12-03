@@ -135,6 +135,12 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
             end
             groups[#groups+1]={category=category,sources=eligible}
         end
+        -- Match grouped and R/S calculations: stripped defensive traits must
+        -- also be absent from an individual enemy's regular Attack total.
+        if entry.effect then
+            local effective=defence.groupEntry({entry},{},false)
+            return defence.attackTotal(groups,effective.data,effective.perks,phase)
+        end
         return defence.attackTotal(groups,data,perks,phase)
     end
     local rangeSources={}

@@ -4,6 +4,7 @@ local M={}
 local allowed={choice=true,attackReduce=true,attackIncrease=true,removeOneAttackAbilities=true,
     removeAbilities=true,noAttack=true,noAttackUnfortified=true,armourReduce=true,
     armourReduceFortified=true,armourReduceByResist=true,armourReduceRangedUnfortifiedOnly=true,
+    removeFortify=true,removeResist=true,removeFireResist=true,
     fireSpell=true,iceSpell=true}
 function M.spec(rule,powered,category)
     if not rule or not rule.enemyEffect then return nil end
@@ -45,7 +46,7 @@ function M.prepare(entries,rows,rangeResult,defences,enemyAttacks)
         defences.prepareFortifications({copy},false)
         defences.applyEffects(copy,effect,enemyAttacks)
         copy.noAttack=effect.noAttack==true or (effect.noAttackUnfortified==true
-            and defences.fortificationCount(copy.data,copy.perks)==0)
+            and (copy.stripFortify or defences.fortificationCount(copy.data,copy.perks)==0))
         copy.removeAbilities=effect.removeAbilities==true
         prepared[guid]=copy
     end
