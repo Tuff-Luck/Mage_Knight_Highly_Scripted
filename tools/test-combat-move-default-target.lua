@@ -25,9 +25,10 @@ assert(cardOptions:find('combatEntry.icon="move"',1,true)
     and cardOptions:find('combatEntry.roleBadge=moveOptions.badge("combat")',1,true)
     and not cardOptions:find('combatEntry.stackedIcons={"block","move"}',1,true),
     "Combat Move always uses the Move icon and C badge")
-assert(cardOptions:find('entry.stackedIcons={"block","influence"}',1,true)
-    and cardOptions:find('if category=="influence" and combatPsychicActive',1,true),
-    "Psychic Block option must use full-size shield + Influence icons")
+assert(cardOptions:find('combatEntry.stackedIcons={"block","influence"}',1,true)
+    and cardOptions:find('moveOptions.influenceAvailable(combatConfig,card.guid)',1,true)
+    and cardOptions:find('combatEntry.influenceBadge=true',1,true),
+    "Combat Influence must use a shield with overlapping Influence icon")
 assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('image=stackedAsset.name,width=badge and 48 or 82,height=badge and 48 or 82',1,true)
     and read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('for _,stackedIcon in ipairs(entry.stackedIcons)',1,true),
     "Composite icons must reuse Tempered Steel's full-size stacked rendering")
@@ -37,9 +38,9 @@ assert(unitControls:find('combatConfig.moveRoleAvailable',1,true),
     "Units share the Combat Move availability policy")
 assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('..":PSY:"..tostring(combatPsychicActive)',1,true),
     "Card icons must refresh when the last Psychic attacker disappears")
-assert(unitControls:find('local shield=resourceCardsChoiceIcon("block")',1,true)
-    and unitControls:find('local movement=resourceCardsChoiceIcon("move")',1,true),
-    "Unit combat Move needs the same layered icon")
+assert(unitControls:find('local movement=resourceCardsChoiceIcon(influenceChoice and "block" or "move")',1,true)
+    and unitControls:find('local influence=resourceCardsChoiceIcon("influence")',1,true),
+    "Unit Combat Move and Influence use the same role-specific icons")
 assert(assets:find('move={name="MKChoiceMove"',1,true)
     and assets:find('block={name="MKChoiceBlock"',1,true)
     and assets:find('influence={name="MKChoiceInfluence"',1,true),
