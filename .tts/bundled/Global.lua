@@ -338,6 +338,7 @@ local expectedProtectedUICallbacks={
 	"proxyManaChoiceSelect","pursuingRampagers","unitReplacementCancel","unitReplacementSelectClicked","resourceCardsCombatWoundsSkipChanged","randomizedDragonHeadsSelection","randomSetup","resourceTracker","riseOfTheForgemasterOption",
 	"scenarioSelection","setBugReportComment","switchSetup","toggleDropDown","toggleScenarioEndAchieved","valueAdjust",
     "resourceTrackerExperimentClick","resourceTrackerExperimentViewClick","resourceTrackerExperimentNoop",
+    "resourceTrackerExperimentObjectClicked","resourceTrackerExperimentEnemyClicked",
 	"volkarePartial","volkareRetreat","wallAssaultChoice","zigguratPyramidInteract","MKRollDieButton",
 	--Dynamic Object UI / scenario controls
 	"adjustCityLevel","adjustOverkill","againstDragonAttackComplete","againstDragonAttendFull",
@@ -407,8 +408,44 @@ local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Planni
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews")
+local objectControls=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls")
+local highlights=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHighlights")
+local observation=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObservation")
 local originalXml,contexts=nil,nil
 local liveMode,liveWaiting,liveXmlKnown=false,false,false
+local objectDeps={getObject=function(guid) return getObjectFromGUID(guid) end,
+    xml=resourceObjectUiXmlTable,setXml=resourceObjectUiSetTable,same=resourceObjectUiSameXML,
+    removePrefixes=resourceObjectUiRemovePrefixes,icon=resourceCardsChoiceIcon,assets=resourceCardsChoiceAssetsFor,
+    posture=physical.cardPosture,kind=physical.resourceObjectKind,ready=physical.readyForXZ,owner=Global}
+local highlightDeps={
+    getObject=objectDeps.getObject,ready=physical.readyForXZ,kind=physical.resourceObjectKind,
+    crystal=function(obj) return isManaTokenFigurine(obj) end,
+    cardData=function(guid) return gameCards[guid] end,
+    productionOwns=function(guid) return resourceCardsProductionHighlightOwns(guid) end,
+    color=function(kind,powered) return resourceCardsProductionHighlightColor(kind,powered) end,
+    belongs=function(context,obj)
+        local playGUID=playerPlayAreas and playerPlayAreas[context.seat]
+        local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
+        local play=playGUID and getObjectFromGUID(playGUID)
+        local unit=unitGUID and getObjectFromGUID(unitGUID)
+        return context.members and context.members[obj.guid]
+            and (physical.zoneFootprintContainsXZ(obj,play) or physical.zoneFootprintContainsXZ(obj,unit))
+    end
+}
+function resourceTrackerExperimentRelinquishHighlight(guid)
+    return highlights.relinquish(guid)
+end
+local function clearPlanningObjects(context)
+    objectControls.clear(context,objectDeps)
+    highlights.clear(context,highlightDeps)
+    context.desiredHighlights=nil
+end
+local function syncObjectControls(context)
+    if context.live then
+        objectControls.sync(context,objectDeps)
+        highlights.sync(context,context.desiredHighlights or {},highlightDeps)
+    end
+end
 
 local function publishVisuals(context)
     if resourceTrackerExperimentVisualSpecs==nil or not context.combatRead then return end
@@ -417,6 +454,9 @@ local function publishVisuals(context)
     attackAssignmentsRefreshExperimentVisuals()
 end
 
+local observationDeps={getObject=objectDeps.getObject,kind=physical.resourceObjectKind,
+    ready=physical.readyForXZ,inside=physical.zoneFootprintContainsXZ,
+    enemy=function(obj) return combatRead.isEnemy(obj,monsterPugs or {}) end}
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
     context.readCount=(context.readCount or 0)+1
@@ -429,6 +469,7 @@ local function readBasic(context)
     local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
     local zone=guid~=nil and getObjectFromGUID(guid) or nil
     if zone==nil then
+        context.desiredHighlights=nil
         context.readingText="No play area for this seat"
         context.move=0
         context.phaseCandidate=nil
@@ -437,7 +478,9 @@ local function readBasic(context)
         context.choiceLabel=choices.label(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
-        local objects=zone.getObjects()
+        local objects=context.live and observation.objects(context,zone,observationDeps) or zone.getObjects()
+        local highlightObjects={}
+        if context.live then for _,obj in ipairs(objects) do highlightObjects[#highlightObjects+1]=obj end end
         local unitState=nil
         local unitManaDeferred=false
         local unitCounts,unitOwners=nil,nil
@@ -455,7 +498,10 @@ local function readBasic(context)
                 local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
                 local unitZone=unitGUID and getObjectFromGUID(unitGUID)
                 local unitObjects=unitZone and unitZone.getObjects() or {}
-                for _,obj in ipairs(unitObjects) do if obj.guid~=nil then observedMembers[obj.guid]=true end end
+                for _,obj in ipairs(unitObjects) do
+                    if obj.guid~=nil then observedMembers[obj.guid]=true end
+                    if context.live then highlightObjects[#highlightObjects+1]=obj end
+                end
                 unitCounts,unitOwners=units.payments(unitState,objects,unitObjects,physical)
             end
             for _,entry in ipairs(unitState and unitState.units or {}) do
@@ -547,7 +593,12 @@ local function readBasic(context)
             end
             local combatDraft=context.phaseLock and phase.copy(context.combatDraft) or context.combatDraft
             local damageDraft=context.phaseLock and phase.copy(context.damageDraft) or context.damageDraft
-            context.combatPreview=combatRead.calculate(enemies,result,combatDraft)
+            local liveTargeting=context.live and {locked=context.phaseLock~=nil,
+                position=function(guid)
+                    local obj=getObjectFromGUID(guid)
+                    return obj and obj.getPosition() or nil
+                end} or nil
+            context.combatPreview=combatRead.calculate(enemies,result,combatDraft,liveTargeting)
             local level=1
             for _,entry in ipairs(turnOrder or {}) do if entry.seatPos==context.seat then level=entry.level break end end
             local eligible=damageRead.units(unitState,gameCards or {})
@@ -581,6 +632,10 @@ local function readBasic(context)
                 context.combatPreview.lockReason=reason
             end
         end
+        if context.live then
+            result.unitManaOwners=unitOwners
+            context.desiredHighlights=highlights.project(result,highlightObjects,highlightDeps)
+        end
         context.move=reading.familyTotal(result,"move")
         context.readingText=reading.summary(result)..(unitManaDeferred and " / unit mana deferred" or "")
         choices.setRows(context,result.choiceRows)
@@ -600,19 +655,22 @@ local function readBasic(context)
                 ..(entry.consumedBy and " discarded by "..entry.consumedBy or "")
         end
         context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
-            recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
+            recognized=result.recognized,skipped=result.unsupported,partial=result.partial,totals=result.totals,
             cards=table.concat(details,"; "),unsettled=result.unsettled,
             manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred,unitManaOwners=unitOwners,combat=context.combatPreview}
-        local cards={}
-        for _,obj in ipairs(objects) do
-            if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
+        if not context.live then
+            local cards={}
+            for _,obj in ipairs(objects) do
+                if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
+            end
+            print("Multiplayer read: seat "..context.seat.." / "..tostring(context.hero or "UNUSED")
+                .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
+                .."read="..result.recognized.." skipped="..result.unsupported)
         end
-        print("Multiplayer read: seat "..context.seat.." / "..tostring(context.hero or "UNUSED")
-            .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
-            .."read="..result.recognized.." skipped="..result.unsupported)
     end
     publishVisuals(context)
     panels.render(UI,context)
+    syncObjectControls(context)
     return true
 end
 
@@ -621,7 +679,7 @@ local function refreshBasic(context)
     local ok,result=pcall(readBasic,context)
     if ok then return result end
     context.move=0
-    context.readingText="Read failed; see console"
+    context.readingText=context.live and "Read failed; see multiplayer status" or "Read failed; see console"
     context.phaseCandidate=nil
     context.combatPreview=context.phaseLock and {locked=true,lockInvalid=true,text="Draft locked: read failed",damagePreview=phase.copy(context.phaseLock.damage),damageMode=context.damageDraft.mode==true} or nil
     choices.setRows(context,{})
@@ -629,7 +687,10 @@ local function refreshBasic(context)
     context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
     publishVisuals(context)
     panels.render(UI,context)
-    print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
+    if context.live then clearPlanningObjects(context) end
+    if not context.live then
+        print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
+    end
     return false
 end
 
@@ -640,6 +701,7 @@ local eventDeps={
     end,
     getObject=function(guid) return getObjectFromGUID(guid) end,
     ready=physical.readyForXZ,
+    dieFace=function(obj) return physical.manaColor(obj) end,
     wait=function(callback,frames) safeWaitFrames("MultiplayerCalculatorProbe",callback,frames) end,
     refresh=refreshBasic,
     unitRelevant=function(context,obj)
@@ -648,6 +710,14 @@ local eventDeps={
     end,
     inventoryRelevant=function(context,obj)
         return context.inventoryRead==true and isManaTokenFigurine(obj)
+    end,
+    rememberPlay=function(context,obj)
+        if not context.live then return end
+        local guid=playerPlayAreas and playerPlayAreas[context.seat]
+        local zone=guid and getObjectFromGUID(guid)
+        if zone and physical.zoneFootprintContainsXZ(obj,zone) then
+            observation.remember(context,obj,observationDeps)
+        end
     end,
     relevant=function(obj)
         return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil
@@ -828,6 +898,7 @@ function resourceTrackerExperimentOnLoad()
     end
     if staticXmlAvailable() then
         for seat=1,4 do panels.liveVisibility(UI,seat,nil) end
+        if gStates and (gStates.playerCount or 0)>1 then objectControls.cleanupSaved(getAllObjects(),objectDeps) end
     end
     resourceTrackerRefreshViewerVisibility()
 end
@@ -863,6 +934,7 @@ function resourceTrackerExperimentSyncLive()
     for seat=1,4 do
         local entry,context=eligible[seat],contexts[seat]
         if context and (not entry or context.hero~=entry.hero) then
+            clearPlanningObjects(context)
             scheduler.cancel(context)
             resourceTrackerExperimentVisualSpecs[seat]=nil
             cleared=true
@@ -884,6 +956,7 @@ function resourceTrackerExperimentSyncLive()
                     panels.render(UI,context)
                 end
             else
+                clearPlanningObjects(context)
                 scheduler.cancel(context)
                 if resourceTrackerExperimentVisualSpecs[seat]~=nil then
                     resourceTrackerExperimentVisualSpecs[seat]=nil
@@ -926,10 +999,73 @@ function resourceTrackerExperimentStatus()
             seated=Player[color]~=nil and Player[color].seated==true,
             eligible=registered~=nil,view=context and context.view or "none",
             switch=attr("ViewSwitch","active"),panel=attr("ResourceTracker","active"),
-            visibility=attr("ResourceTracker","visibility")}
+            visibility=attr("ResourceTracker","visibility"),
+            lastRead=context and context.lastRead or nil}
     end
     status.xml=not status.loading and staticXmlAvailable() or false
     return status
+end
+
+-- Called from the production tracker layout only when its height changes.
+function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
+    if not liveMode then return end
+    local context=contexts and contexts[nextSeat]
+    if context then clearPlanningObjects(context) scheduler.cancel(context) end
+end
+
+local function planningOwner(seat,color)
+    if not liveMode or not contexts or UI.loading then return nil end
+    local context=contexts[seat]
+    local entry=liveEligible()[seat]
+    if not context or not entry or not entry.offturn or entry.color~=color or entry.hero~=context.hero
+        or context.color~=color or not context.visible or not context.expanded or not context.ready then return nil end
+    return context
+end
+
+-- Refresh before applying a physical click: a card can have changed mana,
+-- orientation, or mat since the previous rendered control.
+function resourceTrackerExperimentObjectClicked(player,button,id)
+    if not player or (button~="-1" and button~="-2") then return end
+    local seat,guid,action=objectControls.parse(id)
+    local context=seat and planningOwner(seat,player.color)
+    if not context or not context.planningControlObjects or not context.planningControlObjects[guid] then return end
+    if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
+    if not refreshBasic(context) or not context.planningControlObjects[guid] then return end
+    if action=="options" then
+        if not objectControls.choice(context,guid) then return end
+        if context.openChoice==guid then context.openChoice=nil else context.openChoice=guid end
+        context.pendingTarget=nil
+        syncObjectControls(context)
+        return
+    end
+    local key=action:match("^choose_(.+)$")
+    local family=action:match("^target_(.+)$")
+    if key then
+        if button~="-1" or context.openChoice~=guid or not objectControls.select(context,guid,key) then return end
+    elseif family then
+        if not objectControls.beginTarget(context,guid,family,button) then return end
+    else return end
+    refreshBasic(context)
+end
+
+function resourceTrackerExperimentEnemyClicked(obj,color,alt)
+    if not liveMode or not obj then return end
+    for seat,context in pairs(contexts or {}) do
+        if context.color==color and context.planningEnemyObjects and context.planningEnemyObjects[obj.guid]
+            and planningOwner(seat,color)==context then
+            if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
+            if refreshBasic(context) and context.planningEnemyObjects[obj.guid]
+                and objectControls.finishTarget(context,obj.guid,alt==true) then refreshBasic(context) end
+            return
+        end
+    end
+end
+
+function resourceTrackerExperimentActiveLayoutChanged(height)
+    if not liveMode or UI.loading then return end
+    for _,context in pairs(contexts or {}) do
+        if context.canSwitch and context.view=="current" then panels.switchPosition(UI,context,height) end
+    end
 end
 
 function resourceTrackerExperimentViewerMode(color)
@@ -1029,6 +1165,7 @@ function resourceTrackerExperimentClick(player,button,id)
             if context.unitRead and not context.expanded and not context.phaseLock then units.reset(context) end
             publishVisuals(context)
             panels.render(UI,context)
+            syncObjectControls(context)
         end
     end
 end
@@ -1096,8 +1233,454 @@ end
 publishPublicUICallbacks({
     resourceTrackerExperimentClick=resourceTrackerExperimentClick,
     resourceTrackerExperimentViewClick=resourceTrackerExperimentViewClick,
-    resourceTrackerExperimentNoop=resourceTrackerExperimentNoop
+    resourceTrackerExperimentNoop=resourceTrackerExperimentNoop,
+    resourceTrackerExperimentObjectClicked=resourceTrackerExperimentObjectClicked,
+    resourceTrackerExperimentEnemyClicked=resourceTrackerExperimentEnemyClicked
 })
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObservation", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Recover known released play sources above the shallow trigger.
+-- Mana membership is authoritative: only current zone objects can pay.
+local M={}
+function M.remember(context,obj,deps)
+    if not obj or not obj.guid then return end
+    local kind=deps.kind(obj)
+    if kind=="card" or kind=="skill" or kind=="wound" or kind=="factionReward"
+        or kind=="puppet" or deps.enemy(obj) then
+        context.playCandidates=context.playCandidates or {}
+        context.playCandidates[obj.guid]=true
+    end
+end
+function M.objects(context,zone,deps)
+    local objects,seen={},{}
+    for _,obj in ipairs(zone.getObjects()) do
+        if obj.guid and not seen[obj.guid] then
+            seen[obj.guid]=true
+            objects[#objects+1]=obj
+            M.remember(context,obj,deps)
+        end
+    end
+    for guid in pairs(context.playCandidates or {}) do
+        if not seen[guid] then
+            local obj=deps.getObject(guid)
+            if not obj or (obj.isDestroyed and obj.isDestroyed()) then
+                context.playCandidates[guid]=nil
+            elseif deps.inside(obj,zone) then
+                if deps.ready(obj) and deps.kind(obj)~="mana" then objects[#objects+1]=obj end
+            else
+                context.playCandidates[guid]=nil
+            end
+        end
+    end
+    return objects
+end
+return M
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHighlights", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Read-only planning highlights. Use the production palette but never
+-- modify the production tracker cache, history or its live resource records.
+local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
+local M={}
+local owners={}
+local function contributes(resources)
+    for _,value in pairs(resources or {}) do
+        if type(value)=="number" and value>0 then return true end
+    end
+    return false
+end
+function M.project(result,objects,deps)
+    local desired,records,choiceRows={}, {}, {}
+    for _,row in ipairs(result.choiceRows or {}) do choiceRows[row.guid]=row end
+    for _,record in ipairs(result.observed or {}) do
+        records[record.guid]=record
+        local object=deps.getObject(record.guid)
+        if object and deps.ready(object) and record.posture~="moving" and record.posture~="face down" then
+            local kind=deps.kind(object)
+            local data=deps.cardData(record.guid)
+            local linked=record.linkedBy or record.linkedTarget or record.consumedBy
+                or (result.linkState and result.linkState.links and #(result.linkState.links[record.guid] or {})>0)
+            local status
+            if linked then status="purple"
+            elseif kind=="wound" or kind==nil or record.posture=="discard" then status=nil
+            elseif record.uncast or record.partial or (record.rule=="unit" and record.skipped) then status="yellow"
+            elseif record.skipped then
+                if data and (data.resourceAlwaysNeutral or data.resourceTracked==false) then status="blue"
+                else status=policy.certainty(kind=="skill" or data~=nil,false) end
+            elseif record.resources then status=policy.contribution(contributes(record.resources)) end
+            if status then
+                -- Production Unit activation highlights are not brightened by mana.
+                desired[record.guid]={kind=status,powered=record.rule~="unit" and (record.powered==true or record.linkedBy~=nil or record.linkedTarget~=nil)}
+            end
+        end
+    end
+    for _,obj in ipairs(objects or {}) do
+        if deps.ready(obj) and not deps.crystal(obj) then
+            local kind=deps.kind(obj)
+            if kind=="mana" then
+                local target=(result.manaAssigned or {})[obj.guid]
+                local unitTarget=(result.unitManaOwners or {})[obj.guid]
+                local record=records[target or unitTarget]
+                desired[obj.guid]={kind=record and contributes(record.resources) and "green" or "yellow",
+                    powered=target~=nil or unitTarget~=nil}
+            elseif not desired[obj.guid] and not records[obj.guid]
+                and (kind=="skill" or kind=="factionReward" or kind=="puppet") then
+                desired[obj.guid]={kind="yellow",powered=false}
+            end
+        end
+    end
+    return desired
+end
+-- The production scanner takes ownership before it writes its own colour.
+-- Invalidate the draft cache without turning the outline off underneath it.
+function M.relinquish(guid)
+    local prior=owners[guid]
+    if not prior then return false end
+    owners[guid]=nil
+    if prior.context.planningHighlights then prior.context.planningHighlights[guid]=nil end
+    return true
+end
+local function clearOne(context,guid,deps)
+    local prior=owners[guid]
+    if not prior or prior.context~=context then return end
+    M.relinquish(guid)
+    if not deps.productionOwns(guid) then
+        local obj=deps.getObject(guid)
+        if obj then obj.highlightOff() end
+    end
+end
+function M.clear(context,deps)
+    local previous=context.planningHighlights or {}
+    local guids={}
+    for guid in pairs(previous) do guids[#guids+1]=guid end
+    for _,guid in ipairs(guids) do clearOne(context,guid,deps) end
+    context.planningHighlights={}
+end
+function M.sync(context,desired,deps)
+    if not context.live or not context.visible or not context.expanded or not context.ready then M.clear(context,deps) return end
+    local previous=context.planningHighlights or {}
+    local stale={}
+    for guid in pairs(previous) do
+        if not desired[guid] or deps.productionOwns(guid) then stale[#stale+1]=guid end
+    end
+    for _,guid in ipairs(stale) do clearOne(context,guid,deps) end
+    context.planningHighlights=previous
+    for guid,spec in pairs(desired) do
+        local obj=deps.getObject(guid)
+        if obj and deps.ready(obj) and not deps.crystal(obj) and not deps.productionOwns(guid)
+            and deps.belongs(context,obj) then
+            local token=spec.kind..(spec.powered and "Bright" or "Normal")
+            local prior=owners[guid]
+            if not prior or prior.context~=context or prior.token~=token then
+                local color=deps.color(spec.kind,spec.powered)
+                if color then
+                    M.relinquish(guid)
+                    obj.highlightOn(color)
+                    owners[guid]={context=context,token=token}
+                    previous[guid]=token
+                end
+            end
+        else clearOne(context,guid,deps) end
+    end
+end
+return M
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Semantic resource highlights. Brightness, lifecycle and actual TTS
+-- highlight calls remain with the coordinator and the current object owner.
+local M={}
+function M.contribution(contributes)
+    return contributes and "green" or "blue"
+end
+function M.certainty(recognized,complete)
+    if not recognized then return "blue" end
+    return complete and "green" or "yellow"
+end
+function M.linkedSource(record)
+    record.status="purple"
+end
+-- A bonus to an activated Unit does not change its activation color
+-- or acquire ownership of the currently displayed historical use.
+function M.linkedTarget(record)
+    if record.kind=="unit" then return false end
+    M.linkedSource(record)
+    return true
+end
+-- Dynamic Skill contributors may also be Units that are NOT activated.
+function M.dynamicUnit(activated,contributes)
+    if activated then return M.contribution(contributes),false end
+    return "purple",true
+end
+return M
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObjectControls", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Physical planning controls. Distinct IDs, per-seat draft data and no
+-- production assignment/choice callbacks. Preserve all unrelated object UI.
+local M={}
+local prefix="MKPlanning_"
+local enemyCallback="resourceTrackerExperimentEnemyClicked"
+local function seatPrefix(seat) return prefix..seat.."_" end
+function M.id(seat,guid,action)
+    return seatPrefix(seat)..guid.."_"..action
+end
+function M.parse(id)
+    if type(id)~="string" then return nil end
+    local seat,guid,action=id:match("^"..prefix.."(%d+)_([%da-fA-F]+)_(.+)$")
+    return tonumber(seat),guid,action
+end
+local function enabled(context)
+    return context.live and context.visible and context.expanded and context.ready
+end
+function M.choice(context,guid)
+    if context.phaseLock then return nil end
+    for _,row in ipairs(context.choiceRows or {}) do
+        if row.guid==guid then return row end
+    end
+end
+function M.targetRows(context)
+    local preview=context.combatPreview
+    if not preview or (preview.deferred and not preview.targetOnly) or preview.lockInvalid or preview.damageMode then return {} end
+    return (preview.locked and preview.attackRows or preview.rows) or {}
+end
+function M.target(context,guid,family)
+    for _,row in ipairs(M.targetRows(context)) do
+        if row.guid==guid and row.family==family then return row end
+    end
+end
+function M.select(context,guid,key)
+    local row=M.choice(context,guid)
+    if not row then return false end
+    for _,option in ipairs(row.options) do
+        if option.key==key then
+            local selected=context.selections[guid] or {}
+            if row.sideways then selected.sideways=key else selected.effect=key end
+            context.selections[guid]=selected
+            context.openChoice=nil
+            context.pendingTarget=nil
+            return true
+        end
+    end
+    return false
+end
+function M.beginTarget(context,guid,family,button)
+    local row=M.target(context,guid,family)
+    if not row or (button~="-1" and button~="-2") then return false end
+    local ranged=family=="ranged" or family=="siege"
+    if button=="-2" and not ranged then
+        context.combatDraft.assignments[row.key]=nil
+        context.pendingTarget=nil
+        return true
+    end
+    local phase=ranged and ((button=="-2" or context.phaseLock) and "attack" or "range") or family
+    local possible=false
+    for _,option in ipairs(row.options) do
+        if option.enemy and option.phase==phase then possible=true break end
+    end
+    if not possible then return false end
+    local pending=context.pendingTarget
+    if pending and pending.guid==guid and pending.family==family and pending.phase==phase then
+        context.pendingTarget=nil
+    else
+        context.pendingTarget={guid=guid,family=family,phase=phase}
+    end
+    context.openChoice=nil
+    return true
+end
+function M.pendingRow(context)
+    local pending=context.pendingTarget
+    local row=pending and M.target(context,pending.guid,pending.family)
+    if row then
+        for _,option in ipairs(row.options) do
+            if option.enemy and option.phase==pending.phase then return row,pending end
+        end
+    end
+    context.pendingTarget=nil
+end
+function M.finishTarget(context,guid,alt)
+    local row,pending=M.pendingRow(context)
+    if not row then return false end
+    for _,option in ipairs(row.options) do
+        if option.enemy==guid and option.phase==pending.phase then
+            if alt or context.combatDraft.assignments[row.key]==option.key then
+                context.combatDraft.assignments[row.key]=nil
+            else
+                context.combatDraft.assignments[row.key]=option.key
+            end
+            context.pendingTarget=nil
+            return true
+        end
+    end
+    return false
+end
+local function optionIcon(option)
+    local key=option.key:lower()
+    local label=(option.label or ""):lower()
+    for _,family in ipairs({"siege","ranged","block","attack","influence","healing","move"}) do
+        if key:find(family,1,true) or label:find(family,1,true) then
+            local elemental=key.." "..label
+            local fire=elemental:find("fire",1,true)~=nil
+            local ice=elemental:find("ice",1,true)~=nil
+            local cold=elemental:find("cold",1,true)~=nil
+            return family, (fire and (ice or cold)) and "IF" or fire and "F" or ice and "I" or nil
+        end
+    end
+    return nil
+end
+local function removeNative(obj)
+    local indexes={}
+    for _,button in ipairs(obj.getButtons() or {}) do
+        if button.click_function==enemyCallback then indexes[#indexes+1]=button.index end
+    end
+    table.sort(indexes,function(a,b) return a>b end)
+    for _,index in ipairs(indexes) do obj.removeButton(index) end
+end
+local function removeObject(guid,seat,deps)
+    local obj=deps.getObject(guid)
+    if obj and obj.UI then deps.removePrefixes(obj,{seatPrefix(seat)}) end
+end
+function M.clear(context,deps)
+    for guid in pairs(context.planningControlObjects or {}) do removeObject(guid,context.seat,deps) end
+    for guid in pairs(context.planningEnemyObjects or {}) do
+        local obj=deps.getObject(guid)
+        if obj then removeNative(obj) end
+    end
+    context.planningControlObjects={}
+    context.planningEnemyObjects={}
+    context.pendingTarget=nil
+    context.openChoice=nil
+end
+-- Clear serialized draft-only controls on multiplayer reload, without touching
+-- ordinary object controls. One load-time pass, not part of the scan loop.
+function M.cleanupSaved(objects,deps)
+    for _,obj in ipairs(objects or {}) do
+        if obj.UI then deps.removePrefixes(obj,{prefix}) end
+        if obj.getButtons then removeNative(obj) end
+    end
+end
+local function addButton(nodes,context,obj,spec,x,y,rotation,depth,scale,deps,blocked)
+    local icon=spec.icon and deps.icon(spec.icon)
+    if icon and blocked[icon.name] then icon=nil end
+    local a={id=M.id(context.seat,obj.guid,spec.action),
+        onClick="global/resourceTrackerExperimentObjectClicked",
+        position=x.." "..y.." "..depth,rotation=rotation,width="90",height="90",scale=scale,
+        colors=spec.active and "#387D30|#4CA940|#387D30|#387D30" or "#454D5D|#69798E|#444C63|#454D5D",
+        fontSize="55",textColor="#FFFFFF",textAlignment="MiddleCenter",tooltip=spec.tip or ""}
+    local node={tag="Button",attributes=a,value=icon and "" or (spec.fallback or "?")}
+    if icon then
+        node.children={{tag="Image",attributes={image=icon.name,width=82,height=82,
+            preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}}
+        if spec.mark then
+            node.children[#node.children+1]={tag="Text",attributes={text=spec.mark,width=82,height=82,
+                alignment="MiddleCenter",fontSize=62,fontStyle="Bold",color=spec.mark=="I" and "#68BEFF" or "#FF564A",
+                outline="#1C1514",outlineSize="2 -2",raycastTarget="false"}}
+        end
+    end
+    nodes[#nodes+1]=node
+end
+local function renderObject(context,obj,specs,deps)
+    local old=deps.xml(obj.UI)
+    local nodes={}
+    local p=seatPrefix(context.seat)
+    for _,node in ipairs(old) do
+        local id=node.attributes and node.attributes.id
+        if type(id)~="string" or id:sub(1,#p)~=p then nodes[#nodes+1]=node end
+    end
+    local categories={}
+    for _,spec in ipairs(specs) do if spec.icon then categories[#categories+1]=spec.icon end end
+    local assets,blocked=deps.assets(obj.UI,categories)
+    blocked=blocked or {}
+    local posture=deps.posture(obj)
+    local rotation=posture=="sideways" and ((obj.getRotation()[2]%360<180) and "0 0 90" or "0 0 270") or "0 0 180"
+    local skill=deps.kind(obj)=="skill"
+    if obj.is_face_down then rotation="0 180 180" end
+    local depth=skill and (obj.is_face_down and "12" or "-12") or "-35"
+    local scale=skill and "0.58 0.58" or "0.25 0.25"
+    local spacing=skill and 65 or 44
+    for i,spec in ipairs(specs) do
+        local x=((#specs+1)/2-i)*spacing
+        addButton(nodes,context,obj,spec,x,skill and 0 or -12,rotation,depth,scale,deps,blocked)
+    end
+    if assets or not deps.same(old,nodes) then deps.setXml(obj.UI,nodes,assets) end
+end
+function M.sync(context,deps)
+    if not enabled(context) then M.clear(context,deps) return end
+    if context.openChoice and not M.choice(context,context.openChoice) then context.openChoice=nil end
+    local desired={}
+    local function add(guid,spec)
+        desired[guid]=desired[guid] or {}
+        desired[guid][#desired[guid]+1]=spec
+    end
+    if not context.phaseLock then
+        for _,row in ipairs(context.choiceRows or {}) do
+            local expanded=context.openChoice==row.guid
+            local hasSelected=false
+            for _,option in ipairs(row.options) do if option.key==row.selected then hasSelected=true break end end
+            for i,option in ipairs(row.options) do
+                local selected=option.key==row.selected
+                if expanded or selected or (not hasSelected and i==1) then
+                    local icon,mark=optionIcon(option)
+                    add(row.guid,{action=expanded and "choose_"..option.key or "options",icon=icon,mark=mark,
+                        active=selected,fallback=(option.label or "?"):sub(1,2),tip=option.label})
+                end
+            end
+        end
+    end
+    local row,pending=M.pendingRow(context)
+    for _,target in ipairs(M.targetRows(context)) do
+        if context.openChoice~=target.guid then
+            local ranged=target.family=="ranged" or target.family=="siege"
+            add(target.guid,{action="target_"..target.family,icon="target",fallback="+",
+                active=pending and pending.guid==target.guid and pending.family==target.family,
+                tip=ranged and "Left: ranged/siege; right: regular attack. Then click an enemy."
+                    or "Click to target an enemy; right click clears."})
+        end
+    end
+    local prior=context.planningControlObjects or {}
+    local now={}
+    for guid,specs in pairs(desired) do
+        local obj=deps.getObject(guid)
+        if obj and obj.UI and deps.ready(obj) then
+            renderObject(context,obj,specs,deps)
+            now[guid]=true
+        end
+    end
+    for guid in pairs(prior) do if not now[guid] then removeObject(guid,context.seat,deps) end end
+    context.planningControlObjects=now
+    local enemies={}
+    if row then
+        for _,option in ipairs(row.options) do
+            local guid=option.enemy
+            if guid and option.phase==pending.phase and not guid:find("^group:") then
+                local obj=deps.getObject(guid)
+                if obj and deps.ready(obj) then
+                    enemies[guid]=true
+                    local present=false
+                    for _,button in ipairs(obj.getButtons() or {}) do
+                        if button.click_function==enemyCallback then present=true break end
+                    end
+                    if not present then
+                        local bounds=obj.getBounds()
+                        local scale=obj.getScale()
+                        local size=(bounds and bounds.size and bounds.size[1] or 1.5)/((scale and scale.x) or 1)*500
+                        obj.createButton({click_function=enemyCallback,function_owner=deps.owner,
+                            label="",position={0,0.25,0},rotation={0,0,0},width=size,height=size,color={0,0,0,0}})
+                    end
+                end
+            end
+        end
+    end
+    for guid in pairs(context.planningEnemyObjects or {}) do
+        if not enemies[guid] then
+            local obj=deps.getObject(guid)
+            if obj then removeNative(obj) end
+        end
+    end
+    context.planningEnemyObjects=enemies
+end
+return M
 
 end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews", function(require, _LOADED, __bundle_register, __bundle_modules)
@@ -1212,9 +1795,10 @@ function M.queue(context,guid,waitForDie,deps)
     if pending~=nil then
         if guid~=nil then pending.guids[guid]=pending.guids[guid] or waitForDie==true end
         pending.quiet=0
+        if guid~=nil then pending.faces[guid]=nil end
         return
     end
-    pending={guids={},quiet=0,attempts=0}
+    pending={guids={},faces={},quiet=0,attempts=0}
     if guid~=nil then pending.guids[guid]=waitForDie==true end
     context.pendingRead=pending
     local function sample()
@@ -1223,7 +1807,18 @@ function M.queue(context,guid,waitForDie,deps)
         local ready=true
         for id,die in pairs(pending.guids) do
             local obj=deps.getObject(id)
-            if obj~=nil and (not deps.ready(obj) or (die and obj.resting==false)) then ready=false end
+            if obj~=nil then
+                if not deps.ready(obj) then
+                    ready=false
+                    pending.faces[id]=nil
+                elseif die and context.live and deps.dieFace then
+                    -- Released mana dice can wobble indefinitely. Use the same
+                    -- visible-face recognition as production, not resting=true.
+                    local face=deps.dieFace(obj)
+                    if face==nil or pending.faces[id]~=face then ready=false end
+                    pending.faces[id]=face
+                elseif die and obj.resting==false then ready=false end
+            end
         end
         if ready then pending.quiet=pending.quiet+1 else pending.quiet=0 end
         -- Two quiet samples allow delayed zone/rotation events to coalesce.
@@ -1256,6 +1851,7 @@ function M.zone(contexts,ctx,deps)
     if ctx.zoneInfo.kind~="play" or not deps.relevant(ctx.obj) then return end
     context.members=context.members or {}
     context.members[ctx.objGUID]=true
+    if deps.rememberPlay then deps.rememberPlay(context,ctx.obj) end
     M.queue(context,ctx.objGUID,ctx.obj.type=="Dice",deps)
 end
 function M.object(contexts,obj,waitForDie,deps)
@@ -1263,6 +1859,7 @@ function M.object(contexts,obj,waitForDie,deps)
     for _,context in pairs(contexts) do
         if deps.valid(context) and ((context.members~=nil and context.members[obj.guid])
             or deps.inside(context,obj)) then
+            if deps.rememberPlay then deps.rememberPlay(context,obj) end
             M.queue(context,obj.guid,waitForDie==true or obj.type=="Dice",deps)
         end
     end
@@ -1385,7 +1982,7 @@ function M.group(entries,draft)
     table.sort(ids)
     return members,#ids>=2 and ("group:"..table.concat(ids,",")) or nil
 end
-function M.rows(entries,records,draft,groupKey)
+function M.rows(entries,records,draft,groupKey,defaultTarget)
     local rows,seen={},{}
     for _,record in ipairs(records or {}) do
         if type(record.resources)=="table" and not record.skipped then
@@ -1415,7 +2012,19 @@ function M.rows(entries,records,draft,groupKey)
                     for _,option in ipairs(row.options) do
                         if option.key==selected and option.enemy then row.target=option break end
                     end
-                    if not row.target then draft.assignments[key]=nil end
+                    if not row.target then
+                        draft.assignments[key]=nil
+                        if defaultTarget then
+                            local wanted=defaultTarget(row,entries)
+                            for _,option in ipairs(row.options) do
+                                if option.enemy and option.key==wanted then
+                                    row.target=option
+                                    draft.assignments[key]=option.key
+                                    break
+                                end
+                            end
+                        end
+                    end
                     rows[#rows+1]=row
                 end
             end
@@ -2136,13 +2745,15 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
         or forts==1 and total({"siege"},"range") or 0
     local attack=total({"attack","ranged","siege"},"attack")
     local killed=groupRangeDefeat==true or range>=armour
-    local damage,blocked,lines,damageItems=0,true,{},{}
+    local damage,blocked,lines,damageItems,printedAttacks,blockAmounts=0,true,{},{},{},{}
     if not killed then
         local plan,solved=solver.solve(enemyAttacks,items,0)
         for i,a in ipairs(enemyAttacks) do
             local step=plan[i]
             local need=a.value*(a.swift and 2 or 1)
             local spent=solver.spent(a,solved,step.used)
+            printedAttacks[#printedAttacks+1]=a.key.." "..a.value
+            blockAmounts[#blockAmounts+1]=tostring(spent).."/"..need
             if not step.blocked then
                 local value=a.value*(a.brutal and 2 or 1)
                 damage=damage+value
@@ -2159,24 +2770,64 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,range=range,attack=attack,damage=damage,damageItems=damageItems,
-        blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text}
+        blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
+        printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
--- Keep the established single-enemy preview; multi-enemy planning requires
--- explicit phase assignments so a Ranged source cannot be spent twice.
-function M.calculate(entries,result,draft)
-    if #entries<=1 then
+-- Live planning uses the same row/arrow path for one or several enemies.
+-- The disposable manual probe retains its original capacity-only behavior.
+local function defaultTargetFor(live)
+    if not live then return nil end
+    return function(row,entries)
+        local best,distance
+        local source=live.position(row.guid)
+        for _,entry in ipairs(entries) do
+            if not entry.hidden and entry.settled then
+                local pos=live.position(entry.guid)
+                local d=source and pos and ((source.x or source[1])-(pos.x or pos[1]))^2
+                    +((source.z or source[3])-(pos.z or pos[3]))^2 or math.huge
+                if not best or d<distance or (d==distance and entry.guid<best.guid) then
+                    best,distance=entry,d
+                end
+            end
+        end
+        if not best then return nil end
+        local family=row.family
+        if family=="ranged" or family=="siege" then
+            local forts=defence.fortificationCount(best.data,best.perks)
+            family=(live.locked or forts>=2 or (family=="ranged" and forts>0)) and "attack" or "range"
+        end
+        return best.guid.."#"..family
+    end
+end
+
+function M.calculate(entries,result,draft,live)
+    if #entries==0 or (#entries==1 and not live) then
         if draft then draft.assignments={} draft.cursor=nil draft.enemy=nil draft.group={} end
         if #entries==0 then return nil end
         return calculateEnemy(entries[1],result)
     end
     if not draft then return {text="Multiple enemies: targeting pending",deferred=true} end
+    local defaultTarget=defaultTargetFor(live)
     for _,e in ipairs(entries) do
         local ok,reason=supported(e)
-        if not ok then return {text=reason,deferred=true} end
+        if not ok then
+            -- Target intent is still useful even if the draft cannot model
+            -- this enemy. Do not calculate or lock a misleading wound total.
+            if not live then return {text=reason,deferred=true} end
+            local visible={}
+            for _,entry in ipairs(entries) do
+                if not entry.hidden and entry.settled then visible[#visible+1]=entry end
+            end
+            draft.assignments=draft.assignments or {}
+            local rows=targeting.rows(visible,result.observed,draft,nil,defaultTarget)
+            return {text=reason.." - targeting only; combat totals unavailable",
+                deferred=true,targetOnly=true,rows=rows}
+        end
     end
     draft.assignments=draft.assignments or {}
+    if #entries==1 then draft.group={} end
     local members,groupKey=targeting.group(entries,draft)
-    local rows=targeting.rows(entries,result.observed,draft,groupKey)
+    local rows=targeting.rows(entries,result.observed,draft,groupKey,defaultTarget)
     local recordsByEnemy,unassigned={},0
     for _,row in ipairs(rows) do
         if row.target then
@@ -2264,8 +2915,13 @@ function M.calculate(entries,result,draft)
         text=text.."\nGroup R/S "..rangeStatus.." | A "..attackStatus
     end
     local selected=draft.group and draft.group[row.guid]==true
+    if #entries==1 then
+        row.rows=rows
+        row.unassigned=unassigned
+        return row
+    end
     return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,group=group,
-        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,
+        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,focus=focus,
         groupLabel=(selected and "- Group" or "+ Group").." ("..#members..")"}
 end
 function M.click(preview,draft,action,button)
@@ -4592,35 +5248,6 @@ return function(deps)
 end
 
 end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Semantic resource highlights. Brightness, lifecycle and actual TTS
--- highlight calls remain with the coordinator and the current object owner.
-local M={}
-function M.contribution(contributes)
-    return contributes and "green" or "blue"
-end
-function M.certainty(recognized,complete)
-    if not recognized then return "blue" end
-    return complete and "green" or "yellow"
-end
-function M.linkedSource(record)
-    record.status="purple"
-end
--- A bonus to an activated Unit does not change its activation color
--- or acquire ownership of the currently displayed historical use.
-function M.linkedTarget(record)
-    if record.kind=="unit" then return false end
-    M.linkedSource(record)
-    return true
-end
--- Dynamic Skill contributors may also be Units that are NOT activated.
-function M.dynamicUnit(activated,contributes)
-    if activated then return M.contribution(contributes),false end
-    return "purple",true
-end
-return M
-
-end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
 -- Adapter for the read-only shared ActionLinks resolver. Only stronger-side
 -- grants and single ordinary discard costs are admitted by SharedEffects.
@@ -5433,34 +6060,39 @@ function M.newChoices(selections,posture)
         end
     }
 end
--- Restrict payment to plain Actions with no competing special sources.
--- If a Skill, Spell, Artifact or other unresolved upright effect is present,
--- do not guess about its mana consumption. Still show unpowered estimates.
+-- Supported ordinary payments remain available even when another effect on
+-- the mat is unsupported. Reserve only overlapping uncertain payments.
 function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,passiveSkill,linkedSkill)
     local cards,footprints,mana,powered,assigned={},{},{},{},{}
-    local blocked=false
+    local unresolved={}
+    local deferred=false
     local spellMana,cast={},{}
+    local function add(obj,blocked)
+        cards[#cards+1]=obj
+        footprints[obj.guid]=physical.footprint(obj)
+        if blocked then unresolved[obj.guid]=true end
+    end
     for _,obj in ipairs(objects or {}) do
         if obj.type=="Card" and obj.is_face_down~=true then
-            if not physical.readyForXZ(obj) then blocked=true
-            elseif physical.cardPosture(obj)=="upright" then
-                local data=catalog[obj.guid]
-                local rule=data~=nil and rules[data.resourceKey] or nil
-                if data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
+            local kind=physical.resourceObjectKind and physical.resourceObjectKind(obj)
+            local data=catalog[obj.guid]
+            if kind~="wound" and not (data and (data.resourceAlwaysNeutral or data.resourceTracked==false)) then
+                if not physical.readyForXZ(obj) then add(obj,true)
+                elseif physical.cardPosture(obj)=="upright" then
+                    local rule=data~=nil and rules[data.resourceKey] or nil
+                    local ordinary=data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
                         or (allowSpells and data.cardType=="Spell"))
-                    and simpleRule(rule) and data.resourceTracked~=false and data.resourceAlwaysNeutral~=true then
-                    cards[#cards+1]=obj
-                    footprints[obj.guid]=physical.footprint(obj)
-                else blocked=true end
+                    add(obj,not (ordinary and simpleRule(rule)))
+                end
             end
         elseif physical.isOtherEffect(obj) then
-            if not ((passiveSkill and passiveSkill(obj)) or (linkedSkill and linkedSkill(obj))) or not physical.readyForXZ(obj) then blocked=true end
+            if not ((passiveSkill and passiveSkill(obj)) or (linkedSkill and linkedSkill(obj)))
+                or not physical.readyForXZ(obj) then add(obj,true) end
         elseif physical.readyForXZ(obj) then
             local color=physical.manaColor(obj)
             if color~=nil then mana[#mana+1]={object=obj,color=color} end
         end
     end
-    if blocked then return powered,assigned,true,cast end
     table.sort(mana,function(a,b) return a.object.guid<b.object.guid end)
     local seen={}
     for _,entry in ipairs(mana) do
@@ -5468,6 +6100,7 @@ function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,pas
         if not seen[obj.guid] then
             seen[obj.guid]=true
             local best=payments.bestManaCard(obj,cards,footprints,function(card)
+                if unresolved[card.guid] then return true end
                 if color=="Black" then return allowSpells and not day and catalog[card.guid].cardType=="Spell" end
                 if color~="Red" and color~="Blue" and color~="Green" and color~="White" and color~="Gold" then return false end
                 local colors=catalog[card.guid].color
@@ -5477,7 +6110,9 @@ function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,pas
                 end
                 return false
             end)
-            if best~=nil then
+            if best~=nil and unresolved[best.guid] then
+                deferred=true
+            elseif best~=nil then
                 if catalog[best.guid].cardType=="Spell" then
                     local candidates=spellMana[best.guid] or {}
                     candidates[#candidates+1]={guid=obj.guid,color=color}
@@ -5492,7 +6127,7 @@ function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,pas
         cast[guid]=paid==true
         powered[guid]=strong==true
     end
-    return powered,assigned,false,cast
+    return powered,assigned,deferred,cast
 end
 return M
 
@@ -6358,7 +6993,7 @@ function M.click(contexts,color,button,id)
         if not context.basicRead then
             context.move=math.max(0,context.move+(button=="-1" and 1 or -1))
         end
-    elseif control=="ProbeChoice" and context.expanded and context.choiceControls
+    elseif not context.live and control=="ProbeChoice" and context.expanded and context.choiceControls
         and (button=="-1" or button=="-2") then
         return context,"choice"
     elseif context.expanded and context.combatRead and (button=="-1" or button=="-2") then
@@ -6374,7 +7009,119 @@ function M.click(contexts,color,button,id)
     else return nil end
     return context
 end
+local liveFamilies={{"Movem","move","Move"},{"Siege","siege","Siege"},{"Range","ranged","Ranged"},{"Block","block","Block"},{"Attac","attack","Attack"},{"Influ","influence","Influence"},{"Heali","healing","Healing"}}
+local liveElements={{"Physi","","Physical"},{"Firex","Fire","Fire"},{"Icexx","Ice","Ice"},{"ColdF","ColdFire","Cold Fire"},{"Psych","Psychic","Psychic"}}
+local liveColumns={"Name","Armour","Range","EnemyAttack","Block","Attack","Result"}
+function M.switchPosition(ui,context,activeHeight)
+    if not context or not context.live then return end
+    local height=context.view=="current" and (tonumber(activeHeight) or tonumber(ui.getAttribute("ResourceTracker","height")) or 35)
+        or (context.panelHeight or 35)
+    ui.setAttribute(M.id(context.seat,"ViewSwitch",true),"offsetXY","135 "..tostring(-80-height-6))
+end
+local function renderLive(ui,context)
+    local function set(id,field,value) ui.setAttribute(M.id(context.seat,id,true),field,tostring(value)) end
+    local function active(id,value) set(id,"active",value and "true" or "false") end
+    local totals=context.lastRead and context.lastRead.totals or {}
+    local height=0
+    for _,family in ipairs(liveFamilies) do
+        local prefix,key,label=family[1],family[2],family[3]
+        local typed=prefix=="Siege" or prefix=="Range" or prefix=="Block" or prefix=="Attac"
+        local sum,types,single=tonumber(totals[key]) or 0,0,nil
+        if typed then
+            sum=0
+            for _,element in ipairs(liveElements) do
+                local value=tonumber(totals[key..element[2]]) or 0
+                sum=sum+value
+                if value>0 then types=types+1 single=element[3] end
+            end
+        end
+        local row=prefix.."AmountPlain"
+        active(row.."Row",sum>0)
+        set(row.."Text","text",label.." : "..sum)
+        if sum>0 then height=height+35 end
+        if typed then
+            set(prefix.."SingleElement","text",types==1 and single~="Physical" and single or "")
+            for _,element in ipairs(liveElements) do
+                local value=tonumber(totals[key..element[2]]) or 0
+                local sub=prefix.."Amount"..element[1]
+                local visible=types>1 and value>0
+                active(sub.."Row",visible)
+                set(sub.."Text","text",element[3].." : "..value)
+                if visible then height=height+23 end
+            end
+        end
+    end
+    local read=context.lastRead
+    local warning=read and (read.error and "Planning: read failed" or
+        ((read.skipped or 0)>0 or read.manaDeferred or read.unitManaDeferred or read.unsettled or read.partial)
+        and "Planning: incomplete resources")
+    set("Canary","text",warning or "Planning only")
+    set("Canary","color",warning and "#E2B46B" or "#D8CBB5")
+    height=height+23
+    context.panelHeight=context.expanded and height+35 or 35
+    set("ResourceTracker","height",context.panelHeight)
+    set("ResourceTrackerDetail","height",height)
+    active("ResourceTrackerDetail",context.expanded)
+    M.switchPosition(ui,context)
+    local preview=context.combatPreview
+    active("CombatEnemyPanel",context.expanded and preview~=nil)
+    if not preview then return end
+    local damage=preview.damagePreview
+    local mode=damage and preview.damageMode
+    local locked=preview.locked==true
+    local invalid=preview.lockInvalid==true
+    local multi=preview.multi==true
+    local targetActive=(mode and not locked) or (multi and not mode and not invalid)
+    local controls=damage~=nil or multi or locked
+    local enemies=not mode and not invalid and not preview.deferred and (preview.enemies or (preview.guid and {preview})) or {}
+    local start=math.floor(((preview.focus or 1)-1)/6)*6
+    local shown=0
+    for n=1,6 do
+        local e=enemies[start+n]
+        local row="EnemyRow"..n
+        active(row,e~=nil)
+        if e then
+            shown=shown+1
+            local values={Name=(multi and start+n==(preview.focus or 1) and "> " or "")..tostring(e.name),
+                Armour=e.armour,Range=e.range,EnemyAttack=e.rangeDefeat and "-" or e.printedAttacks,
+                Block=e.rangeDefeat and "-" or e.blockAmounts,Attack=e.rangeDefeat and "-" or e.attack,
+                Result=e.rangeDefeat and "R/S defeat" or (e.attackSufficient and "Attack sufficient" or "Attack short")..(e.damage>0 and " / Dmg "..e.damage or "")}
+            for _,key in ipairs(liveColumns) do set(row..key,"text",values[key] or "") end
+        end
+    end
+    local summary
+    if mode then summary=damage.text
+    elseif invalid or preview.deferred then summary=preview.text
+    else
+        summary="Planning only"
+        if multi then summary=summary.." | Damage "..preview.damage.." | "..preview.unassigned.." unassigned" end
+        if preview.group then
+            local group=preview.group
+            summary=summary.." | Group R/S "..(group.rangeConflict and "conflict" or group.range.."/"..group.rangeArmour)
+                .." | Attack "..(group.attackConflict and "conflict" or group.attack.."/"..group.armour)
+        end
+        if preview.incomplete or (enemies[start+1] and enemies[start+1].incomplete) then summary=summary.." | Partial resources" end
+    end
+    if locked then summary=(invalid and "LOCKED / DEFENSE CHANGED - " or "LOCKED / Attack only - ")..(summary or "") end
+    local summaryHeight=mode and 105 or 38
+    set("ProbeCombatText","text",summary or "")
+    set("ProbeCombatText","preferredHeight",summaryHeight)
+    active("DraftControls",controls)
+    active("ProbeTarget",targetActive)
+    set("ProbeTarget","interactable",targetActive and ((mode and #damage.candidates>0) or (not mode and #(locked and preview.attackRows or preview.rows)>0)))
+    set("ProbeTarget","text",mode and damage.unitLabel or multi and preview.targetLabel or "")
+    set("ProbeTarget","tooltip",mode and "Left: add/remove Unit / Right: next Unit" or "Left: cycle destination / Right: next resource")
+    active("ProbeEnemy",targetActive)
+    set("ProbeEnemy","text",mode and "Next attack" or multi and preview.enemyLabel or "")
+    active("ProbeGroup",locked or mode or multi)
+    set("ProbeGroup","interactable",locked or (mode and preview.canLock) or (multi and not mode))
+    set("ProbeGroup","text",locked and "Reset (R)" or mode and "Lock draft" or multi and preview.groupLabel or "")
+    active("ProbeDamage",damage~=nil)
+    set("ProbeDamage","text",mode and "Combat" or "Damage")
+    set("CombatEnemyPanel","height",32+shown*32+summaryHeight+(controls and 27 or 0)+(targetActive and 27 or 0))
+end
 function M.render(ui,context)
+    if context.live then return renderLive(ui,context) end
     local function set(id,field,value)
         ui.setAttribute(M.id(context.seat,id,context.live),field,value)
     end
@@ -6432,6 +7179,7 @@ function M.render(ui,context)
 end
 -- Reapply known values and active states once the rebuilt UI is ready.
 function M.initialize(ui,context)
+    if context.live then return renderLive(ui,context) end
     local function set(id,field,value) ui.setAttribute(M.id(context.seat,id,context.live),field,value) end
     for _,id in ipairs({"ResourceTracker","DisplayResourceTrackerDetails","resourceTrackerText",
         "MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText"}) do
@@ -6446,15 +7194,33 @@ function M.initialize(ui,context)
     M.render(ui,context)
 end
 -- These IDs are preallocated in UI/MultiplayerCalculator.xml.
-local liveIds={"ViewSwitch","ResourceTracker","ResourceTrackerDetail","DisplayResourceTrackerDetails",
-    "resourceTrackerText","MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText",
-    "Canary","ProbeChoice","CombatEnemyPanel","ProbeCombatText","ProbeTarget","ProbeEnemy","ProbeGroup","ProbeDamage"}
+local liveIds={"ViewSwitch","ViewSwitchText","ResourceTracker","ResourceTrackerDetail","DisplayResourceTrackerDetails",
+    "DisplayResourceTrackerDetailsImage","resourceTrackerText","Canary",
+    "CombatEnemyPanel","ProbeCombatText","DraftControls","ProbeTarget","ProbeEnemy","ProbeGroup","ProbeDamage"}
+for _,family in ipairs(liveFamilies) do
+    local prefix=family[1]
+    liveIds[#liveIds+1]=prefix.."AmountPlainRow"
+    liveIds[#liveIds+1]=prefix.."AmountPlainText"
+    if prefix=="Siege" or prefix=="Range" or prefix=="Block" or prefix=="Attac" then
+        liveIds[#liveIds+1]=prefix.."SingleElement"
+        for _,element in ipairs(liveElements) do
+            liveIds[#liveIds+1]=prefix.."Amount"..element[1].."Row"
+            liveIds[#liveIds+1]=prefix.."Amount"..element[1].."Text"
+        end
+    end
+end
+for _,key in ipairs(liveColumns) do liveIds[#liveIds+1]="Header"..key end
+for n=1,6 do
+    liveIds[#liveIds+1]="EnemyRow"..n
+    for _,key in ipairs(liveColumns) do liveIds[#liveIds+1]="EnemyRow"..n..key end
+end
 function M.liveVisibility(ui,seat,context)
     local function set(id,field,value) ui.setAttribute(M.id(seat,id,true),field,value) end
     local color=context and context.color or "Black"
     for _,id in ipairs(liveIds) do set(id,"visibility",color) end
     set("ViewSwitch","active",context and context.canSwitch and "true" or "false")
-    set("ViewSwitch","text",context and context.view=="current" and "View My Board" or "View Current Turn")
+    set("ViewSwitchText","text",context and context.view=="current" and "View My Board" or "View Current Turn")
+    if context then M.switchPosition(ui,context) end
     set("ResourceTracker","active",context and context.visible and "true" or "false")
     if not context or not context.visible then set("CombatEnemyPanel","active","false") end
 end
@@ -12155,8 +12921,10 @@ function resourceTrackerSyncLayout(expanded,changedPanel,changedActive)
     local terrainVisible=changedPanel=="MoveCosts" and changedActive
         or (changedPanel~="MoveCosts" and UI.getAttribute("MoveCosts","active")=="true")
     local detailHeight=math.max(38,resourceTrackerVisibleHeight)+(terrainVisible and 240 or 0)
-    UI.setAttribute("ResourceTracker","height",tostring(expanded and detailHeight+35 or 35))
+    local totalHeight=expanded and detailHeight+35 or 35
+    UI.setAttribute("ResourceTracker","height",tostring(totalHeight))
     UI.setAttribute("ResourceTrackerDetail","height",tostring(detailHeight))
+    if resourceTrackerExperimentActiveLayoutChanged~=nil then resourceTrackerExperimentActiveLayoutChanged(totalHeight) end
 end
 
 -- Restore geometry before revealing details after a TTS rewind.
@@ -62794,12 +63562,20 @@ local function setHighlight(obj,kind,powered)
         return
     end
     local choice=kind..(powered and "Bright" or "Normal")
-    if shown[obj.guid]==choice then return end
+    local reclaimed=resourceTrackerExperimentRelinquishHighlight~=nil and resourceTrackerExperimentRelinquishHighlight(obj.guid)
+    if shown[obj.guid]==choice and not reclaimed then return end
     -- Omit duration: TTS keeps this highlight until highlightOff() is called.
     obj.highlightOn(trackerPrivate.palette[kind][powered and 2 or 1])
     shown[obj.guid]=choice
 end
 
+
+-- Read-only access for the experimental planning renderer.
+function resourceCardsProductionHighlightOwns(guid) return shown[guid]~=nil end
+function resourceCardsProductionHighlightColor(kind,powered)
+    local colors=trackerPrivate.palette[kind]
+    return colors and colors[powered and 2 or 1] or nil
+end
 
 -- Only a deliberately tilted card can pay a discard cost, not an upright
 -- action or a fully sideways +1 play (notably Improvisation).
@@ -65217,6 +65993,7 @@ end
 -- Clear the outgoing seat before changing turnNumber so rewards, overlays,
 -- damage previews and locks cannot leak into the next player's combat.
 function resourceCardsBeforeTurnHandoff(nextSeat)
+    if resourceTrackerExperimentBeforeTurnHandoff~=nil then resourceTrackerExperimentBeforeTurnHandoff(nextSeat) end
     if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
     return trackerPrivate.trackerLifecycle.beforeTurnHandoff(nextSeat,function()
         selectedResourceByGUID={}
