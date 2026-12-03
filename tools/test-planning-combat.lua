@@ -148,3 +148,37 @@ gResources.observed[2].resources.block=3
 g=M.calculate(elusiveGroup,gResources,gDraft,live)
 assert(g.group.armour==10 and not g.group.attackDefeat)
 print("Shared Elusive and grouped Armour parity passed")
+
+-- Defend: identical allocation module, fresh entries and production table order.
+local defender={name="Defender",pugType="green",attack={P={2}},armour=3,defend=2}
+local ds={{guid="b",data=defender,settled=true},{guid="a",data=plain,settled=true}}
+local dr={observed={{guid="aa11",resources={ranged=4}},{guid="bb22",resources={attack=3}}},unsupported=0}
+local dd={assignments={["aa11#ranged"]="a#range",["bb22#attack"]="b#attack"}}
+local dp=M.calculate(ds,dr,dd,live)
+assert(dp.enemies[1].guid=="a" and dp.enemies[1].rangeArmour==5 and not dp.enemies[1].rangeDefeat)
+assert(dp.enemies[2].attackArmour==3 and dp.enemies[2].attackSufficient)
+assert(defender.armour==3 and plain.armour==3,"Do not modify printed catalogue")
+local repeatPreview=M.calculate(ds,dr,dd,live)
+assert(repeatPreview.enemies[1].rangeArmour==5,"No repeated Defend bonus")
+-- A melee-only target receives a late bonus, not a retroactive Range bonus.
+dd={assignments={["aa11#ranged"]="a#attack",["bb22#attack"]="b#attack"}}
+dp=M.calculate(ds,dr,dd,live)
+assert(dp.enemies[1].rangeArmour==3 and dp.enemies[1].attackArmour==5)
+-- Defeat the only defender in Range: its already spent symbol cannot
+-- also protect the other enemy in Attack.
+dr.observed[1].resources.ranged=5
+dd={assignments={["aa11#ranged"]="b#range",["bb22#attack"]="a#attack"}}
+dp=M.calculate(ds,dr,dd,live)
+assert(dp.enemies[2].rangeDefeat and dp.enemies[1].attackArmour==3)
+-- Joined R/S receives one bonus, not one bonus per resource.
+dr={observed={{guid="aa11",resources={siege=8}}},unsupported=0}
+dd={assignments={["aa11#siege"]="group:a,b#range"},group={a=true,b=true}}
+dp=M.calculate(ds,dr,dd,live)
+assert(dp.group.rangeArmour==8 and dp.group.rangeDefeat and dp.damage==0)
+dr.observed[2]={guid="bb22",resources={attack=3}}
+dd.assignments["bb22#attack"]="b#attack"
+dp=M.calculate(ds,dr,dd,live)
+assert(dp.deferred and dp.targetOnly,"Incompatible draft grouping must not produce a Defend verdict")
+local one=run(defender,{{ranged=4}})
+assert(one.rangeArmour==5 and not one.rangeDefeat)
+print("Shared Defend allocation, phase ordering, grouping and isolation passed")

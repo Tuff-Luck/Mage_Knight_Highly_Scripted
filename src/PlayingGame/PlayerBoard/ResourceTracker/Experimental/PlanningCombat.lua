@@ -3,6 +3,7 @@
 local properties=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyProperties")
 local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation")
 local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
+local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
 local M={}
 local config={
@@ -26,7 +27,7 @@ local solver=blocks.solver(config)
 local ordinary={green=true,grey=true,gray=true,brown=true,tan=true,yellow=true,violet=true,purple=true,white=true,red=true}
 local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true,wallFortified=true,
     unfortified=true,pResist=true,fResist=true,iResist=true,mResist=true,swiftness=true,brutal=true,
-    poison=true,paralyse=true,assassination=true,cumbersome=true,elusive=true}
+    poison=true,paralyse=true,assassination=true,cumbersome=true,elusive=true,defend=true}
 function M.isEnemy(obj,catalog)
     local data=obj and catalog[obj.guid]
     return data~=nil and data.name~="Ruin"
@@ -47,7 +48,7 @@ local function supported(entry)
     local data,perks=entry.data,entry.perks
     if entry.hidden or not entry.settled then return false,"Enemy hidden or moving" end
     if not ordinary[data.pugType] or type(data.attack)~="table" or type(data.armour)~="number"
-        or data.monsters or data.vampiric or data.defend or data.arcaneImmunity
+        or data.monsters or data.vampiric or data.arcaneImmunity
         or data.cumbersome then return false,"Special enemy rules deferred" end
     for key,value in pairs(perks or {}) do
         if not perkKeys[key] and value~=false then return false,"Special enemy modifiers deferred" end
@@ -55,12 +56,12 @@ local function supported(entry)
     if perks and perks.cumbersome then return false,"Cumbersome Move deferred" end
     return true
 end
-local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefeat,live)
+local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefeat,live,prepared)
     local ok,reason=supported(e)
     if not ok then return {text=reason,deferred=true} end
     local data,perks=e.data,e.perks
     local baseArmour,elusiveArmour=rangeResult.armour(data,perks)
-    local entry={guid=e.guid,data=data,perks=perks,baseArmour=baseArmour,elusiveArmour=elusiveArmour}
+    local entry=prepared or {guid=e.guid,data=data,perks=perks,baseArmour=baseArmour,elusiveArmour=elusiveArmour}
     local enemyAttacks=attacks.printed(data,perks,false,e.guid)
     local sources,items={},{}
     local records=assigned or result.observed or {}
@@ -93,7 +94,8 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     for _,source in ipairs(sources) do
         if source.phase==nil or source.phase=="range" then rangeSources[#rangeSources+1]=source end
     end
-    local range,rangeArmour,rangeDefeat=rangeResult.resolve(entry,rangeSources,defence)
+    local rangeEntry=entry.defendMeleeBonus and defence.rangeGroupEntry({entry}) or entry
+    local range,rangeArmour,rangeDefeat=rangeResult.resolve(rangeEntry,rangeSources,defence)
     local killed=groupRangeDefeat==true or rangeDefeat
     -- Match the production fallback: unspent R/S can be used in Attack.
     -- Recompute combined resistance rather than adding rounded phase totals.
@@ -128,6 +130,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,rangeArmour=rangeArmour,attackArmour=attackArmour,
         range=range,attack=attack,damage=damage,damageItems=damageItems,
+        defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,
         blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
         printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
@@ -163,9 +166,26 @@ function M.calculate(entries,result,draft,live)
     if #entries==0 or (#entries==1 and not live) then
         if draft then draft.assignments={} draft.manualMelee={} draft.cursor=nil draft.enemy=nil draft.group={} end
         if #entries==0 then return nil end
-        return calculateEnemy(entries[1],result)
+        local e=entries[1]
+        local ok,reason=supported(e)
+        if not ok then return {text=reason,deferred=true} end
+        local prepared=defend.prepare(entries,{[e.guid]=result.observed or {}},{},nil,defence)
+        return calculateEnemy(e,result,nil,nil,nil,nil,prepared[e.guid])
     end
     if not draft then return {text="Multiple enemies: targeting pending",deferred=true} end
+    if live then
+        -- Match production left-to-right ordering without changing caller data.
+        local ordered={}
+        for _,entry in ipairs(entries) do ordered[#ordered+1]=entry end
+        table.sort(ordered,function(a,b)
+            local ap,bp=live.position(a.guid),live.position(b.guid)
+            local x=ap and (ap.x or ap[1]) or 0
+            local y=bp and (bp.x or bp[1]) or 0
+            if x~=y then return x<y end
+            return a.guid<b.guid
+        end)
+        entries=ordered
+    end
     local defaultTarget=defaultTargetFor(live)
     for _,e in ipairs(entries) do
         local ok,reason=supported(e)
@@ -195,18 +215,20 @@ function M.calculate(entries,result,draft,live)
             recordsByEnemy[row.target.enemy]=records
         else unassigned=unassigned+1 end
     end
+    local prepared,reason=defend.prepare(entries,recordsByEnemy,members,groupKey,defence)
+    if not prepared then return {text=reason,deferred=true,targetOnly=true,rows=rows} end
     local group=nil
     if groupKey then
         local memberSet,groupEntries={},{}
         for _,e in ipairs(members) do
             memberSet[e.guid]=true
             local base,elusive=rangeResult.armour(e.data,e.perks)
-            groupEntries[#groupEntries+1]={guid=e.guid,data=e.data,perks=e.perks,
+            groupEntries[#groupEntries+1]=prepared[e.guid] or {guid=e.guid,data=e.data,perks=e.perks,
                 baseArmour=base,elusiveArmour=elusive}
         end
         local blockedAll={}
         for _,e in ipairs(members) do
-            local individual=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},nil,nil,live)
+            local individual=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},nil,nil,live,prepared[e.guid])
             blockedAll[e.guid]=individual.blocked
         end
         local shared,attackArmour=defence.groupEntry(groupEntries,blockedAll,false)
@@ -255,7 +277,7 @@ function M.calculate(entries,result,draft,live)
         if live and group.attackAssigned and not group.rangeDefeat then
             for _,e in ipairs(members) do
                 local records=recordsByEnemy[e.guid] or {}
-                local individual=calculateEnemy(e,result,records,nil,nil,live)
+                local individual=calculateEnemy(e,result,records,nil,nil,live,prepared[e.guid])
                 for _,record in ipairs(records) do
                     if record.phase=="attack" or (record.phase=="range" and not individual.rangeDefeat) then
                         group.attackConflict=true
@@ -269,7 +291,7 @@ function M.calculate(entries,result,draft,live)
         if group.attackAssigned and group.rangeDefeat then group.attackConflict=true end
         if group.attackAssigned and not group.rangeDefeat then
             for _,e in ipairs(members) do
-                local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},nil,nil,live)
+                local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},nil,nil,live,prepared[e.guid])
                 if r.rangeDefeat then group.attackConflict=true end
             end
         end
@@ -279,7 +301,7 @@ function M.calculate(entries,result,draft,live)
     for _,e in ipairs(entries) do
         local member=group and group.members[e.guid]
         local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},
-            member and group.rangeDefeat,member and group.attackDefeat,live)
+            member and group.rangeDefeat,member and group.attackDefeat,live,prepared[e.guid])
         r.groupRange=member and group.rangeDefeat or false
         r.groupAttack=member and group.attackDefeat or false
         results[#results+1]=r
