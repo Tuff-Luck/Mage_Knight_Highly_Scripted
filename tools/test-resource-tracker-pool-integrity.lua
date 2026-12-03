@@ -118,8 +118,9 @@ local cards={
     ["8c3de6"]={combatConversion="diplomacy",resources={}},
     moveA={resources={move=4}},
     moveB={resources={move=2}},
-    influenceA={resources={influence=4}},
-    influenceB={resources={influence=3}}}
+    influenceA={influenceRole="combat",resources={influence=4}},
+    ordinary={influenceRole="interaction",resources={influence=9}},
+    influenceB={influenceRole="combat",resources={influence=3}}}
 local conversionEnv={
     gStates={},
     combatConfig={hasPsychicAttack=function(guid)

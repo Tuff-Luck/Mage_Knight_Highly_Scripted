@@ -121,7 +121,7 @@ local combatConfig={}
 local gStates={}
 local resourceCardScanBySeat={
     [1]={cards={
-        ["8c3de6"]={combatConversion="diplomacy",resources={influence=8},
+        ["8c3de6"]={combatConversion="diplomacy",influenceRole="combat",resources={influence=8},
             powered=true,repeatLink={count=2}}
     }}
 }

@@ -275,6 +275,9 @@ render(march,state.cardResourceDefinitions.march.normalChoices,false,nil,nil,{mo
 assert(choiceButton("march","combatMovemove")~=nil,
     "Removing last Cumbersome enemy retains the selected Combat Move role")
 
+local influenceRole="interaction"
+state.combatConfig.influenceRoleAvailable=function(guid) return guid=="psychic" and (state.combatPsychicActive or influenceRole=="combat") end
+state.combatConfig.influenceRole=function() return influenceRole end
 local psychic=makeCard("psychic")
 state.gameCards.psychic={resourceKey="psychic",cardType="Starting"}
 state.cardResourceDefinitions.psychic={normalChoices={{influence=2},{attack=2}}}
@@ -286,16 +289,20 @@ assert(plainInfluence~=nil and #plainInfluence.children==1
     and plainInfluence.children[1].attributes.image=="test_influence",
     "Without Psychic attacks, Influence must not display a Block overlay")
 state.combatPsychicActive=true
+influenceRole="combat"
 render(psychic,state.cardResourceDefinitions.psychic.normalChoices,false,
     nil,nil,{influence=2},nil)
-local psychicBlock=choiceButton("psychic","influence")
-assert(psychicBlock~=nil and #psychicBlock.children==2
+local psychicBlock=choiceButton("psychic","combatInfluenceinfluence")
+assert(psychicBlock~=nil and #psychicBlock.children==3
     and psychicBlock.children[1].attributes.image=="test_block"
     and psychicBlock.children[2].attributes.image=="test_influence"
     and psychicBlock.children[1].attributes.width==82
-    and psychicBlock.children[2].attributes.width==82,
-    "Psychic Block must layer two full-size icons")
+    and psychicBlock.children[2].attributes.width==48,
+    "Combat Influence uses the Block icon, small Influence overlay and role badge")
 state.combatPsychicActive=false
+render(psychic,state.cardResourceDefinitions.psychic.normalChoices,false,nil,nil,{influence=2},nil)
+assert(choiceButton("psychic","combatInfluenceinfluence")~=nil,"Combat role persists after Psychic enemy leaves")
+influenceRole="interaction"
 render(psychic,state.cardResourceDefinitions.psychic.normalChoices,false,
     nil,nil,{influence=2},nil)
 plainInfluence=choiceButton("psychic","influence")
