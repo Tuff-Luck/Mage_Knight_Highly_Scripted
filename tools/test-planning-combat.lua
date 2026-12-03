@@ -254,3 +254,34 @@ iSeat.phaseLock=nil
 influence.update(iSeat,{}, {})
 assert(not next(iSeat.influenceRoles))
 print("Psychic Block and independent Combat Influence roles passed")
+
+-- Real summon ownership, pending slots and revealed attacks.
+local summonCatalog={a={name="Summoner",pugType="green",monsters={"tan"},armour=3},
+    b={name="Summoned",pugType="tan",attack={F={4}},armour=9,poison=true},
+    c={name="Other summon",pugType="tan",attack={P={7}},armour=5}}
+local objects={{guid="a"},{guid="b"},{guid="c"}}
+local state={attackedMonsters={b={{},{},"summoned","a"},c={{},{},"summoned","elsewhere"}},
+    summonStates={b="summoned",c="summoned",a="SummonDone"},summonDrawPlans={a={count=0}}}
+local function observed(objs) return M.observe(objs,summonCatalog,{},function(o) return not o.moving end,state) end
+local foes=observed(objects)
+assert(#foes==1 and #foes[1].summoned==1 and foes[1].summoned[1].guid=="b")
+local sr={observed={{guid="aa11",resources={attack=3}}},unsupported=0}
+local sp=M.calculate(foes,sr,{assignments={}},live)
+assert(sp.damage==4 and sp.attackSufficient and sp.armour==3)
+assert(sp.damageItems[1].owner=="b" and sp.damageItems[1].key=="b:1" and sp.damageItems[1].poison)
+assert(sp.damageItems[1].name=="Summoned")
+sr.observed[2]={guid="bb22",resources={blockIce=4}}
+sp=M.calculate(foes,sr,{assignments={}},live)
+assert(sp.blocked and sp.damage==0)
+sp=M.calculate(observed({objects[1]}),sr,{assignments={}},live)
+assert(sp.summonPending and sp.incomplete and not sp.attackSufficient)
+state.attackedMonsters.b=nil state.summonStates.a=nil
+sp=M.calculate(observed({objects[1]}),sr,{assignments={}},live)
+assert(sp.summonPending and sp.incomplete and not sp.attackSufficient)
+sr.observed[3]={guid="cc33",resources={ranged=3}}
+sp=M.calculate(observed({objects[1]}),sr,{assignments={}},live)
+assert(sp.rangeDefeat and not sp.summonPending and sp.damage==0)
+sr.observed[3]=nil state.summonStates.a="SummonDone" state.summonDrawPlans.a={count=0,preventAll=true}
+sp=M.calculate(observed({objects[1]}),sr,{assignments={}},live)
+assert(not sp.summonPending and sp.blocked and sp.damage==0)
+print("Summon ownership, pending protection and shared attack records passed")

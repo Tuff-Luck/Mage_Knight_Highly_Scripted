@@ -299,7 +299,7 @@ local function renderLive(ui,context)
             local values={Name=(multi and start+n==(preview.focus or 1) and "> " or "")..tostring(e.name),
                 Armour=e.armour,Range=e.range,EnemyAttack=e.rangeDefeat and "-" or e.printedAttacks,
                 Block=e.rangeDefeat and "-" or e.blockAmounts,Attack=e.rangeDefeat and "-" or e.attack,
-                Result=e.rangeDefeat and "R/S defeat" or (e.attackSufficient and "Attack sufficient" or "Attack short")..(e.damage>0 and " / Dmg "..e.damage or "")}
+                Result=e.rangeDefeat and "R/S defeat" or e.summonPending and "Summon pending" or (e.attackSufficient and "Attack sufficient" or "Attack short")..(e.damage>0 and " / Dmg "..e.damage or "")}
             for _,key in ipairs(liveColumns) do set(row..key,"text",values[key] or "") end
         end
     end

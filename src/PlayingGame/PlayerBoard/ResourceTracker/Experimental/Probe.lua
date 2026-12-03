@@ -196,7 +196,7 @@ local function readBasic(context)
             units.append(result,records,rows,context.choiceControls)
         end
         if context.combatRead then
-            local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ)
+            local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ,gStates)
             if context.live then
                 result.totals.move,result.totals.combatMove=movement.update(context,result.observed,enemies)
                 result.totals.influence,result.totals.combatInfluence=influence.update(context,result.observed,enemies)

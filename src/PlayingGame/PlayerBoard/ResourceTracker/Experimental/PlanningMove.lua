@@ -2,8 +2,22 @@
 -- first observed before combat remains ordinary Move until explicitly changed.
 local M={}
 function M.cumbersome(entry)
-    return entry and entry.data and (entry.data.cumbersome==true or
-        (entry.perks and entry.perks.cumbersome==true)) and not entry.hidden and entry.settled
+    if not entry or not entry.data or entry.hidden or not entry.settled or entry.noAttack then return false end
+    local function eligible(e)
+        local trait=e.data.cumbersome==true or (e.perks and e.perks.cumbersome==true)
+        if not trait then return false end
+        local base=e.data.attack or {}
+        local override=e.perks and e.perks.attack or {}
+        if type(override)~="table" then override={} end
+        for _,kind in ipairs({"P","F","I","IF"}) do
+            local values=override[kind] or base[kind]
+            if type(values)=="table" and #values>0 then return true end
+        end
+        return false
+    end
+    if eligible(entry) then return true end
+    for _,child in ipairs(entry.summoned or {}) do if eligible(child) then return true end end
+    return false
 end
 function M.update(context,records,enemies)
     local roles=context.moveRoles or {}

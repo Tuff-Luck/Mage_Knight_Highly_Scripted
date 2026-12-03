@@ -2,11 +2,13 @@
 -- a new combat choice. No diplomacy or other conversion receipts here.
 local M={}
 function M.psychic(entry)
-    if not entry or not entry.data or entry.hidden or not entry.settled then return false end
+    if not entry or not entry.data or entry.hidden or not entry.settled or entry.noAttack then return false end
     local printed=entry.data.attack
     local overrides=entry.perks and entry.perks.attack
     local values=(type(overrides)=="table" and overrides.M) or (type(printed)=="table" and printed.M)
-    return type(values)=="table" and #values>0
+    if type(values)=="table" and #values>0 then return true end
+    for _,child in ipairs(entry.summoned or {}) do if M.psychic(child) then return true end end
+    return false
 end
 function M.update(context,records,enemies)
     local roles=context.influenceRoles or {}

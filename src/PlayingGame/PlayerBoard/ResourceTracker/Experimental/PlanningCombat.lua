@@ -5,6 +5,7 @@ local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalcul
 local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
 local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
+local summons=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSummons")
 local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
 local vampiricArmour=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.VampiricArmour")
 local influence=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningInfluence")
@@ -35,7 +36,7 @@ function M.isEnemy(obj,catalog)
     local data=obj and catalog[obj.guid]
     return data~=nil and data.name~="Ruin"
 end
-function M.observe(objects,catalog,perks,ready)
+function M.observe(objects,catalog,perks,ready,summonState)
     local list,seen={},{}
     for _,obj in ipairs(objects or {}) do
         if M.isEnemy(obj,catalog) and not seen[obj.guid] then
@@ -45,15 +46,22 @@ function M.observe(objects,catalog,perks,ready)
         end
     end
     table.sort(list,function(a,b) return a.guid<b.guid end)
-    return list
+    return summons.observe(list,summonState)
 end
 local function supported(entry)
     local data,perks=entry.data,entry.perks
     if entry.hidden or not entry.settled then return false,"Enemy hidden or moving" end
-    if not ordinary[data.pugType] or type(data.attack)~="table" or type(data.armour)~="number"
-        or data.monsters or data.arcaneImmunity then return false,"Special enemy rules deferred" end
+    if not ordinary[data.pugType] or (type(data.attack)~="table" and not data.monsters) or type(data.armour)~="number"
+        or (data.monsters and not entry.summonObserved) or data.arcaneImmunity then return false,"Special enemy rules deferred" end
     for key,value in pairs(perks or {}) do
         if not perkKeys[key] and value~=false then return false,"Special enemy modifiers deferred" end
+    end
+    for _,child in ipairs(entry.summoned or {}) do
+        -- A summoned token contributes attacks only; its defensive traits
+        -- cannot modify the summoner Armour. Defer unsupported special effects.
+        if child.data.monsters or child.data.arcaneImmunity or not supported(child) then
+            return false,"Special summoned enemy rules deferred"
+        end
     end
     return true
 end
@@ -63,7 +71,9 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local data,perks=e.data,e.perks
     local baseArmour,elusiveArmour=rangeResult.armour(data,perks)
     local entry=prepared or {guid=e.guid,data=data,perks=perks,baseArmour=baseArmour,elusiveArmour=elusiveArmour}
-    local enemyAttacks=attacks.printed(data,perks,false,e.guid)
+    local enemyAttacks=attacks.enemyAttacks(e)
+    local names={[e.guid]=data.name}
+    for _,child in ipairs(e.summoned or {}) do names[child.guid]=child.data.name end
     local sources,items={},{}
     local movePool=0
     local records=assigned or result.observed or {}
@@ -112,7 +122,13 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local attack=total({"attack","ranged","siege"},"attack",live and not killed)
     local damage,blocked,lines,damageItems,printedAttacks,blockAmounts=0,true,{},{},{},{}
     local moveSpent,influenceSpent=0,0
+    local summonPending=not killed and e.summonUnresolved==true
     if not killed then
+        -- Pending zero-value placeholders are not actual Block or Damage.
+        -- Preserve known attack results but never lock an incomplete summon.
+        for index=#enemyAttacks,1,-1 do
+            if enemyAttacks[index].pending then table.remove(enemyAttacks,index) end
+        end
         local plan,solved=solver.solve(enemyAttacks,items,movePool)
         for i,a in ipairs(enemyAttacks) do
             local step=plan[i]
@@ -134,7 +150,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
                 local value=math.max(0,(a.damageValue or a.value)-reduction)*(a.brutal and 2 or 1)
                 damage=damage+value
                 blocked=false
-                damageItems[#damageItems+1]={key=e.guid..":"..a.slot,owner=e.guid,name=data.name,type=a.key,
+                damageItems[#damageItems+1]={key=a.owner..":"..a.slot,owner=a.owner,name=names[a.owner] or data.name,type=a.key,
                     damage=value,poison=a.poison,paralyse=a.paralyse,assassination=a.assassination}
             end
             lines[#lines+1]=a.key.." "..spent.."/"..need..(step.blocked and " blocked" or " unblocked")
@@ -142,9 +158,14 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     end
     -- Elusive uses its higher Armour in Range and in Attack unless
     -- every printed attack was blocked. Printed Armour bonuses apply once.
+    if summonPending then
+        blocked=false
+        printedAttacks[#printedAttacks+1]="Summon pending"
+        blockAmounts[#blockAmounts+1]="?"
+    end
     local _,attackArmour=defence.groupEntry({entry},{[e.guid]=blocked},false)
     local armour=killed and rangeArmour or attackArmour
-    local incomplete=(result.unsupported or 0)>0 or result.partial~=nil or result.manaDeferred or result.unsettled
+    local incomplete=summonPending or (result.unsupported or 0)>0 or result.partial~=nil or result.manaDeferred or result.unsettled
     local text=data.name.." | Armour "..armour.."\nR/S "..range.." | Attack "..attack.."\n"
     if killed then text=text.."R/S defeat"
     else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
@@ -153,7 +174,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
         range=range,attack=attack,damage=damage,damageItems=damageItems,
         defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,moveSpent=moveSpent,influenceSpent=influenceSpent,
         vampiric=defence.hasTrait(data,perks,"vampiric"),preVampiricAttackArmour=attackArmour,
-        blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
+        summonPending=summonPending,blocked=blocked,rangeDefeat=killed,attackSufficient=not summonPending and (groupAttackDefeat==true or attack>=armour),incomplete=incomplete,text=text,
         printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
 -- Live planning uses the same row/arrow path for one or several enemies.
@@ -330,6 +351,17 @@ function M.calculate(entries,result,draft,live)
         results[#results+1]=r
         totalDamage=totalDamage+r.damage
     end
+    if group then
+        for _,enemy in ipairs(results) do
+            if group.members[enemy.guid] and enemy.summonPending then
+                group.attackDefeat=false
+                for _,member in ipairs(results) do
+                    if group.members[member.guid] then member.groupAttack=false member.attackSufficient=false end
+                end
+                break
+            end
+        end
+    end
     if live then
         local byGUID={}
         for _,enemy in ipairs(results) do byGUID[enemy.guid]=enemy end
@@ -389,10 +421,13 @@ function M.applyVampiric(preview,damage)
         group.armour=group.preVampiricArmour+groupGain
         group.attackDefeat=group.attackAssigned and not group.attackConflict
             and not group.rangeDefeat and group.attack>=group.armour
+        for _,enemy in ipairs(enemies) do
+            if group.members[enemy.guid] and enemy.summonPending then group.attackDefeat=false end
+        end
     end
     for _,enemy in ipairs(enemies) do
         enemy.groupAttack=group and group.members[enemy.guid] and group.attackDefeat or false
-        enemy.attackSufficient=enemy.groupAttack or enemy.attack>=enemy.armour
+        enemy.attackSufficient=not enemy.summonPending and (enemy.groupAttack or enemy.attack>=enemy.armour)
     end
     local row=enemies[preview.focus or 1]
     local status=row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
