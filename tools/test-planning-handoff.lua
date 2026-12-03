@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 local M=assert(loadfile("src/PlayingGame/PlayerBoard/ResourceTracker/Experimental/PlanningHandoff.lua"))()
 local context={seat=3,hero="Krang",live=true,offturn=true,ready=true,
     selections={rage={effect="block"},unit={effect="unit:2"},removed={effect="attack"}},
@@ -65,4 +66,29 @@ assert(activation.manaChoice==4)
 snapshot.unitChoices.unit=2
 activation.frozenCounts=nil activation.seatPos=1
 assert(not M.unitChoice(snapshot,unit,abilities,activation,{},decide))
-print("Planning handoff identity, choices, live source mapping, group and Unit validation passed")
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
+context.offturn=true
+context.combatDraft={assignments={["bow#ranged"]="a#attack",["siege#siege"]="b#attack"},
+    manualMelee={["bow#ranged"]=true}}
+snapshot=M.capture(context,round)
+local ranged={guid="bow",key="bow",kind="card",ranged=4}
+local siege={guid="siege",key="siege",kind="unit",siege=3}
+state={targets={},explicit={}}
+M.targets(snapshot,{ranged,siege},entries,state,{},function(_source,_target) return true end)
+assert(state.targets.bow=="a" and state.targets.siege=="b")
+assert(ranged.planningMeleeOnly and not siege.planningMeleeOnly)
+assert(not phasePolicy.legal("ranged",0,ranged) and phasePolicy.legal("siege",1,siege))
+phasePolicy.clear(state,"bow") phasePolicy.apply(ranged,state)
+assert(not ranged.planningMeleeOnly and phasePolicy.legal("ranged",0,ranged))
+state={targets={},explicit={}}
+ranged.forkedLightning=true
+M.targets(snapshot,{ranged},entries,state,{},function(_source,_target) return true end)
+assert(not ranged.planningMeleeOnly and state.targets.bow=="a")
+ranged.forkedLightning=nil
+state={targets={},explicit={}}
+M.targets(snapshot,{ranged},entries,state,{},function(_source,_target) return true end)
+assert(ranged.planningMeleeOnly)
+state.targets.bow="b"
+phasePolicy.apply(ranged,state)
+assert(not ranged.planningMeleeOnly and not state.rangeMelee.bow)
+print("Planning handoff identity, choices, live source mapping, group, Unit and phase validation passed")

@@ -152,7 +152,7 @@ end
 
 function M.calculate(entries,result,draft,live)
     if #entries==0 or (#entries==1 and not live) then
-        if draft then draft.assignments={} draft.cursor=nil draft.enemy=nil draft.group={} end
+        if draft then draft.assignments={} draft.manualMelee={} draft.cursor=nil draft.enemy=nil draft.group={} end
         if #entries==0 then return nil end
         return calculateEnemy(entries[1],result)
     end

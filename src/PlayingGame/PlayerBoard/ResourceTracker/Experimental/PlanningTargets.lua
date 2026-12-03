@@ -56,6 +56,7 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                     end
                     if not row.target then
                         draft.assignments[key]=nil
+                        if draft.manualMelee then draft.manualMelee[key]=nil end
                         if defaultTarget then
                             local wanted=defaultTarget(row,entries)
                             for _,option in ipairs(row.options) do
@@ -72,7 +73,12 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
             end
         end
     end
-    for key in pairs(draft.assignments) do if not seen[key] then draft.assignments[key]=nil end end
+    for key in pairs(draft.assignments) do
+        if not seen[key] then
+            draft.assignments[key]=nil
+            if draft.manualMelee then draft.manualMelee[key]=nil end
+        end
+    end
     table.sort(rows,function(a,b) return a.key<b.key end)
     return rows
 end
@@ -99,6 +105,8 @@ function M.click(rows,draft,button)
     end
     local option=row.options[current%#row.options+1]
     draft.assignments[row.key]=option.enemy and option.key or nil
+    draft.manualMelee=draft.manualMelee or {}
+    draft.manualMelee[row.key]=((row.family=="ranged" or row.family=="siege") and option.phase=="attack") or nil
     draft.cursor=row.key
     return "changed"
 end

@@ -93,6 +93,7 @@ assert(controls.beginTarget(context,"cc33","ranged","-2"))
 assert(controls.finishTarget(context,"a",false))
 single=M.calculate({enemies[1]},sources,liveDraft,live)
 assert(single.range==0 and single.attack==4,"Ranged retargeted into regular Attack")
+assert(liveDraft.manualMelee["cc33#ranged"])
 local sufficient={observed={{guid="cc33",resources={ranged=3}}},unsupported=0}
 local automatic=M.calculate({enemies[1]},sufficient,{assignments={}},live)
 assert(automatic.rangeDefeat and automatic.attack==0 and automatic.damage==0)

@@ -1,12 +1,13 @@
 -- One-way handover of planning intent. No draft amounts, phase locks,
 -- damage decisions, payment receipts, reward effects or Unit activations are
 -- promoted to authoritative state. The live scanner revalidates the intent.
+local phasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
 local M={}
 local families={attack=true,block=true,ranged=true,siege=true}
 function M.capture(context,state)
     if not context or not context.live or not context.offturn or not context.ready then return nil end
     local result={seat=context.seat,hero=context.hero,round=state.currentRound,day=state.dayRound,
-        choices={},unitChoices={},assignments={},group={},candidates={}}
+        choices={},unitChoices={},assignments={},manualMelee={},group={},candidates={}}
     if not (context.lastRead and context.lastRead.error) and context.unitEpoch==tostring(state.currentRound)..":"..tostring(state.dayRound) then
         for guid,index in pairs(context.unitDisplayedChoices or {}) do
             if context.unitActive and context.unitActive[guid] and type(index)=="number" and index>=1 and index%1==0 then
@@ -33,6 +34,11 @@ function M.capture(context,state)
     end
     for key,target in pairs(context.combatDraft and context.combatDraft.assignments or {}) do
         if type(key)=="string" and type(target)=="string" then result.assignments[key]=target end
+    end
+    for key,chosen in pairs(context.combatDraft and context.combatDraft.manualMelee or {}) do
+        if chosen==true and result.assignments[key] and result.assignments[key]:match("#attack$") then
+            result.manualMelee[key]=true
+        end
     end
     for guid,chosen in pairs(context.combatDraft and context.combatDraft.group or {}) do
         if chosen==true then result.group[guid]=true end
@@ -113,7 +119,7 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
     -- Production may split one object into more than one source. Only
     -- transfer an unambiguous mapping, rather than inventing a split or
     -- overwriting a different target that the production scan already set.
-    local candidate,conflicts,sourceCount={},{},{}
+    local candidate,conflicts,sourceCount,reservations={},{},{},{}
     for _,source in ipairs(sources) do
         for family in pairs(families) do
             if (tonumber(source[family]) or 0)>0 then
@@ -134,6 +140,10 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
                     and accepts(source,target) then
                     if candidate[source.key] and candidate[source.key]~=target then conflicts[source.key]=true end
                     candidate[source.key]=target
+                    if phase=="attack" and snapshot.manualMelee and snapshot.manualMelee[key]
+                        and phasePolicy.canReserve(source,family) then
+                        reservations[source.key]={target=target,family=family}
+                    end
                 end
             end
         end
@@ -142,7 +152,12 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
         if not conflicts[key] and state.targets[key]==nil then
             state.targets[key]=target
             state.explicit[key]=true
+            if reservations[key] then
+                state.rangeMelee=state.rangeMelee or {}
+                state.rangeMelee[key]=reservations[key]
+            end
         end
     end
+    for _,source in ipairs(sources) do phasePolicy.apply(source,state) end
 end
 return M

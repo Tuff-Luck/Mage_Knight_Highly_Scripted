@@ -85,10 +85,14 @@ function M.finishTarget(context,guid,alt)
     if not row then return false end
     for _,option in ipairs(row.options) do
         if option.enemy==guid and option.phase==pending.phase then
-            if alt or context.combatDraft.assignments[row.key]==option.key then
-                context.combatDraft.assignments[row.key]=nil
+            local draft=context.combatDraft
+            draft.manualMelee=draft.manualMelee or {}
+            if alt or draft.assignments[row.key]==option.key then
+                draft.assignments[row.key]=nil
+                draft.manualMelee[row.key]=nil
             else
-                context.combatDraft.assignments[row.key]=option.key
+                draft.assignments[row.key]=option.key
+                draft.manualMelee[row.key]=((row.family=="ranged" or row.family=="siege") and option.phase=="attack") or nil
             end
             context.pendingTarget=nil
             return true
