@@ -1,6 +1,6 @@
 -- Flame Wave resources depend on enemies surviving the Ranged/Siege phase.
 -- Operates on fresh source records; preview Armour must not leak into real combat entries.
-return function(combatApplyDefend,collectGroup,combatRangeGroupEntry,combatRangeResult)
+return function(combatApplyDefend,collectGroup,combatRangeGroupEntry,combatRangeResult,combatBossPhasePlan)
     local function apply(entries,groups,allocated,sources)
         -- Flame Wave counts only enemies still faced in the Block/Attack phase.
         -- Resolve the Ranged/Siege preview (including Defender) first: summoned
@@ -20,10 +20,15 @@ return function(combatApplyDefend,collectGroup,combatRangeGroupEntry,combatRange
             local remaining=0
             for _,group in ipairs(groups) do
                 local members,rangeSources=collectGroup(group,preview,allocated)
-                local _,_,rangeDefeated=combatRangeResult(combatRangeGroupEntry(members),rangeSources)
+                local total,_,rangeDefeated=combatRangeResult(combatRangeGroupEntry(members),rangeSources)
+                local plan=combatBossPhasePlan~=nil and combatBossPhasePlan(group,preview,total,"range",{}) or nil
+                -- A partially defeated boss group may contain enemies already
+                -- killed in Ranged/Siege. Count only the living members.
+                if plan~=nil then rangeDefeated=plan.full end
                 if not rangeDefeated then
                     for _,member in ipairs(members) do
-                        if not member.attackOnly and not member.destroyed then
+                        if not member.attackOnly and not member.destroyed
+                            and not (plan~=nil and plan.killed[member.guid]) then
                             remaining=remaining+1
                         end
                     end
