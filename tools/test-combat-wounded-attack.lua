@@ -182,9 +182,9 @@ local resourceDisplay=resourceFile:read("*a")
 resourceFile:close()
 assert(resourceDisplay:find("wounded=wounded,paralysisCard=paralysisCard,ineffective=paralysisCard",1,true),
     "Paralyzed card Attack icon is rendered dark/red")
-contains("local knockout=totalHeroWounds+otherCombatWounds>=handLimit",
+contains("local knockout=heroWounds+otherWounds>=handLimit",
     "Knockout includes only this combat's Wounds")
-contains("local paralysisAttackCards=combatConfig.paralysisAttackCards(sources,damageResults,earlyLock,knockout)",
+contains("combatConfig.paralysisAttackCards(sources,damageResults,lock,knockout,phase)",
     "Paralysis and Knockout invalidate Attack using resolved Hero damage")
 assert(latePhase:find("attackPhaseSources(group.sources,woundedBeforeAttack,paralysisAttackCards)",1,true),
     "Defeat calculation excludes paralyzed card Attack")
