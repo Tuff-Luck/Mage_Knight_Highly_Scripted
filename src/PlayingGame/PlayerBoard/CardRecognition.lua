@@ -471,8 +471,10 @@ function resourceTrackerExperimentBossObservation(obj)
     if data==nil then return nil end
     local perks=gStates.monsterPerks and gStates.monsterPerks[obj.guid]
     local kind,level,head=combatBossIdentity(obj.guid,data,perks,mode)
-    if kind==nil then return nil end
-    return {data=data,bossType=kind,bossLevel=level,bossHead=head,preview=mode=="preview"}
+    local attackOnly=mode=="attackOnly" or data.attackOnly==true or kind=="control"
+    if kind==nil and not attackOnly then return nil end
+    return {data=data,bossType=kind,bossLevel=not attackOnly and level or nil,bossHead=head,
+        preview=mode=="preview",attackOnly=attackOnly}
 end
 
 local function combatTypeRich(text,typeKey,reduced)

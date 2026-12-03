@@ -183,6 +183,7 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
                 if target==groupKey then target=groupLeader end
                 if target and live[target] and (phase==family
                     or ((family=="ranged" or family=="siege") and (phase=="attack" or phase=="range")))
+                    and (not live[target].attackOnly or family=="block" or family=="move" or family=="influence")
                     and (family~="move" or (snapshot.moveRoles and snapshot.moveRoles[source.guid]=="combat"
                         and ((live[target].data and live[target].data.cumbersome==true)
                             or (live[target].perks and live[target].perks.cumbersome==true))))

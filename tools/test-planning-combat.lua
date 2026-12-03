@@ -318,3 +318,41 @@ local joinedBoss=M.calculate({leader,enemies[2]},{observed={{guid="aa11",resourc
 assert(joinedBoss.group.bossSpecial and joinedBoss.enemies[1].bossAttackLevels==2
     and joinedBoss.enemies[2].groupAttack and not joinedBoss.group.attackDefeat)
 print("Individual boss reductions, spent R/S, fortification, preview and joined guard passed")
+
+-- Attack-only reminders and Dragon Control are never legal kill targets.
+local control={guid="a",data={name="Control",pugType="dragonHead",attack={M={4}},armour=0},
+    perks={dragonGround=true,dragonGroundLevel=5},bossType="control",bossLevel=0,attackOnly=true,settled=true}
+local trap={guid="b",data={name="Trap",armour=0,trap=true,attackOnly=true},
+    perks={attack={P={4}},cumbersome=true,brutal=true},attackOnly=true,settled=true}
+local reminders=M.observe({{guid="a"},{guid="b"}},{},{a=control.perks,b=trap.perks},function() return true end,{},function(o)
+    local e=o.guid=="a" and control or trap
+    return {data=e.data,bossType=e.bossType,bossLevel=e.bossLevel,attackOnly=true}
+end)
+assert(#reminders==2 and reminders[1].attackOnly and reminders[2].attackOnly)
+local rr={observed={{guid="aa11",resources={attack=99}},{guid="bb22",resources={ranged=99}},
+    {guid="cc33",resources={influence=4},influenceRole="combat"},{guid="dd44",resources={move=2},moveRole="combat"}},
+    unsupported=0}
+local rd={assignments={["aa11#attack"]="a#attack",["bb22#ranged"]="b#range"},group={a=true,b=true}}
+local rp=M.calculate(reminders,rr,rd,live)
+assert(not rp.deferred and not rp.group and not next(rd.group))
+assert(not rd.assignments["aa11#attack"] and not rd.assignments["bb22#ranged"])
+assert(rd.assignments["cc33#influence"]=="a#influence" and rd.assignments["dd44#move"]=="b#move")
+assert(rp.enemies[1].blocked and rp.enemies[1].damage==0 and not rp.enemies[1].attackSufficient)
+assert(rp.enemies[1].bossLevel==nil and not rp.enemies[1].rangeDefeat)
+assert(rp.enemies[2].damage==4 and not rp.enemies[2].rangeDefeat)
+for _,row in ipairs(rp.rows) do
+    if row.family=="attack" or row.family=="ranged" then assert(#row.options==1 and not row.target) end
+end
+local lone=M.calculate({trap},rr,{assignments={}},live)
+assert(not lone.rangeDefeat and not lone.attackSufficient and lone.attack==0)
+local normal={guid="c",data=plain,settled=true}
+rd={assignments={},group={a=true,c=true}}
+rp=M.calculate({control,normal},rr,rd,live)
+assert(not rp.deferred and not rp.group and rp.enemies[1].attackOnly and not rp.enemies[1].attackSufficient)
+assert(rd.assignments["aa11#attack"]=="c#attack" and rd.assignments["bb22#ranged"]=="c#range")
+local other={guid="d",data=plain,settled=true}
+local byPosition={c=1,b=2,d=3}
+local orderedLive={position=function(guid) return {byPosition[guid] or 0,1,0} end}
+rp=M.calculate({normal,trap,other},rr,{assignments={},group={c=true,d=true}},orderedLive)
+assert(rp.deferred and rp.targetOnly and rp.text:find("defence%-only"))
+print("Attack-only recognition, defence, offensive exclusion and group boundary passed")

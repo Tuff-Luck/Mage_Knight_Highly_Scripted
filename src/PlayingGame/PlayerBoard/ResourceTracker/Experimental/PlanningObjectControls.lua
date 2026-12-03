@@ -231,7 +231,7 @@ function M.sync(context,deps)
     end
     local row,pending=M.pendingRow(context)
     for _,target in ipairs(M.targetRows(context)) do
-        if context.openChoice~=target.guid then
+        if context.openChoice~=target.guid and #(target.options or {})>1 then
             add(target.guid,{action="target_"..target.family,icon="target",fallback="+",
                 active=pending and pending.guid==target.guid and pending.family==target.family})
         end

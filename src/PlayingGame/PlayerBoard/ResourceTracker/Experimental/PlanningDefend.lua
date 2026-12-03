@@ -54,7 +54,8 @@ function M.prepare(entries,recordsByEnemy,members,groupKey,defences)
     for index,entry in ipairs(entries) do
         local base,elusive=rangeResult.armour(entry.data,entry.perks)
         local copy={guid=entry.guid,data=entry.data,perks=entry.perks,
-            baseArmour=base,elusiveArmour=elusive,bossLevel=entry.bossLevel,bossType=entry.bossType}
+            baseArmour=base,elusiveArmour=elusive,bossLevel=entry.bossLevel,bossType=entry.bossType,
+            attackOnly=entry.attackOnly}
         fresh[index]=copy byGUID[copy.guid]=copy
         local row={sources={},details={}}
         allocated[index]=row

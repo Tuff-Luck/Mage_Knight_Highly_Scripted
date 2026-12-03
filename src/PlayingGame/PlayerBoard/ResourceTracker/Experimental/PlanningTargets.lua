@@ -13,16 +13,26 @@ local function amountFor(resources,family)
     end
     return out,sum
 end
+function M.eligible(entry,family)
+    return not entry.attackOnly or (family=="block" or family=="move" or family=="influence")
+end
 function M.group(entries,draft)
     local members,ids,live={},{},{}
-    for _,entry in ipairs(entries) do
-        live[entry.guid]=true
-        if draft.group and draft.group[entry.guid] then
+    local first,last
+    for i,entry in ipairs(entries) do
+        if not entry.attackOnly then live[entry.guid]=true end
+        if live[entry.guid] and draft.group and draft.group[entry.guid] then
+            first=first or i last=i
             members[#members+1]=entry
             ids[#ids+1]=entry.guid
         end
     end
     for guid in pairs(draft.group or {}) do if not live[guid] then draft.group[guid]=nil end end
+    if first and last>first then
+        for i=first,last do
+            if entries[i].attackOnly then return members,nil,"Cannot join across a defence-only token" end
+        end
+    end
     table.sort(ids)
     return members,#ids>=2 and ("group:"..table.concat(ids,",")) or nil
 end
@@ -40,7 +50,9 @@ function M.rows(entries,records,draft,groupKey,defaultTarget)
                         label=(record.label or record.rule or record.guid).." "..family.." "..sum,options={{key="none",label="Unassigned"}}}
                     for index,e in ipairs(entries) do
                         local name=index..". "..e.data.name
-                        if family=="ranged" or family=="siege" then
+                        if not M.eligible(e,family) then
+                            -- No offensive target on a defensive-only entry.
+                        elseif family=="ranged" or family=="siege" then
                             row.options[#row.options+1]={key=e.guid.."#range",enemy=e.guid,phase="range",label=name.." R/S"}
                             row.options[#row.options+1]={key=e.guid.."#attack",enemy=e.guid,phase="attack",label=name.." Attack"}
                         elseif (family~="move" or movement.cumbersome(e))

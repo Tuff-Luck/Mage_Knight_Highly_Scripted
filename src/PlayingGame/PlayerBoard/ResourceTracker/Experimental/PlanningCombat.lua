@@ -52,7 +52,8 @@ function M.observe(objects,catalog,perks,ready,summonState,bossLookup)
                 list[#list+1]={guid=obj.guid,data=data,perks=perks and perks[obj.guid],
                     hidden=obj.is_face_down==true,settled=ready(obj),
                     bossType=identity and identity.bossType,bossLevel=identity and identity.bossLevel,
-                    bossHead=identity and identity.bossHead,preview=identity and identity.preview}
+                    bossHead=identity and identity.bossHead,preview=identity and identity.preview,
+                    attackOnly=(identity and identity.attackOnly==true) or data.attackOnly==true}
             end
         end
     end
@@ -64,13 +65,17 @@ local function supported(entry)
     if entry.hidden or not entry.settled then return false,"Enemy hidden or moving" end
     local levelBoss=(entry.bossType=="leader" or entry.bossType=="dragon")
         and type(entry.bossLevel)=="number" and entry.bossLevel>0
-    if (not ordinary[data.pugType] and not levelBoss)
-        or (type(data.attack)~="table" and not data.monsters) or type(data.armour)~="number"
-        or (data.monsters and not entry.summonObserved) or (data.arcaneImmunity and not levelBoss) then
+    local attackOnly=entry.attackOnly==true
+    if (not ordinary[data.pugType] and not levelBoss and not attackOnly)
+        or (type(data.attack)~="table" and not data.monsters
+            and not (attackOnly and perks and type(perks.attack)=="table"))
+        or (not attackOnly and type(data.armour)~="number")
+        or (data.monsters and not entry.summonObserved)
+        or (data.arcaneImmunity and not levelBoss and not attackOnly) then
         return false,"Special enemy rules deferred"
     end
     for key,value in pairs(perks or {}) do
-        local bossMetadata=entry.bossType=="dragon" and
+        local bossMetadata=(entry.bossType=="dragon" or entry.bossType=="control") and
             (key=="dragonGround" or key=="dragonGroundLevel" or key=="dragonLevelFame" or key=="dragonControlBonus")
         if not perkKeys[key] and not bossMetadata and value~=false then return false,"Special enemy modifiers deferred" end
     end
@@ -138,16 +143,17 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local rangeEntry=entry.defendMeleeBonus and defence.rangeGroupEntry({entry}) or entry
     local range,rangeArmour,rangeDefeat,fortification=rangeResult.resolve(rangeEntry,rangeSources,defence)
     rangeFortification=fortification
-    local bossLevel=e.bossLevel
+    local bossLevel=not e.attackOnly and e.bossLevel or nil
     if bossLevel then
         bossRangeLevels=boss.levelCount(range,rangeArmour,bossLevel)
         rangeSpent=bossRangeLevels>0
         rangeDefeat=bossRangeLevels>=bossLevel
     end
-    local killed=groupRangeDefeat==true or rangeDefeat
+    if e.attackOnly then range,rangeDefeat=0,false end
+    local killed=not e.attackOnly and (groupRangeDefeat==true or rangeDefeat)
     -- Match the production fallback: unspent R/S can be used in Attack.
     -- Recompute combined resistance rather than adding rounded phase totals.
-    local attack=total({"attack","ranged","siege"},"attack",live and not killed)
+    local attack=e.attackOnly and 0 or total({"attack","ranged","siege"},"attack",live and not killed)
     local damage,blocked,lines,damageItems,printedAttacks,blockAmounts=0,true,{},{},{},{}
     local moveSpent,influenceSpent=0,0
     local summonPending=not killed and e.summonUnresolved==true
@@ -195,17 +201,19 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local armour=killed and rangeArmour or attackArmour
     local bossAttackLevels=bossLevel and (not killed and not summonPending
         and boss.levelCount(attack,attackArmour,bossLevel-bossRangeLevels) or 0) or nil
-    local sufficient=not summonPending and (bossLevel and (bossRangeLevels+bossAttackLevels>=bossLevel)
+    local sufficient=not e.attackOnly and not summonPending and (bossLevel and (bossRangeLevels+bossAttackLevels>=bossLevel)
         or (not bossLevel and (groupAttackDefeat==true or attack>=armour)))
     local incomplete=summonPending or (result.unsupported or 0)>0 or result.partial~=nil or result.manaDeferred or result.unsettled
     local text=data.name.." | Armour "..armour.."\nR/S "..range.." | Attack "..attack.."\n"
-    if killed then text=text.."R/S defeat"
-    else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
+    if e.attackOnly then
+        text=data.name.." | Defence only\n"..table.concat(lines,", ").."\nDamage "..damage
+    elseif killed then text=text.."R/S defeat"
+    else text=text..table.concat(lines,", ").."\nDamage "..damage..(sufficient and " | Attack sufficient" or " | Attack short") end
     if bossLevel then text=text.."\nLevels "..(bossRangeLevels+bossAttackLevels).."/"..bossLevel end
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,rangeArmour=rangeArmour,attackArmour=attackArmour,
         bossType=e.bossType,bossLevel=bossLevel,bossRangeLevels=bossRangeLevels,bossAttackLevels=bossAttackLevels,
-        rangeFortification=rangeFortification,preview=e.preview,
+        rangeFortification=rangeFortification,preview=e.preview,attackOnly=e.attackOnly==true,
         range=range,attack=attack,damage=damage,damageItems=damageItems,
         defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,moveSpent=moveSpent,influenceSpent=influenceSpent,
         vampiric=defence.hasTrait(data,perks,"vampiric"),preVampiricAttackArmour=attackArmour,
@@ -220,7 +228,8 @@ local function defaultTargetFor(live)
         local best,distance
         local source=live.position(row.guid)
         for _,entry in ipairs(entries) do
-            if not entry.hidden and entry.settled and (row.family~="move" or movement.cumbersome(entry))
+            if not entry.hidden and entry.settled
+                and targeting.eligible(entry,row.family) and (row.family~="move" or movement.cumbersome(entry))
                 and (row.family~="influence" or influence.psychic(entry)) then
                 local pos=live.position(entry.guid)
                 local d=source and pos and ((source.x or source[1])-(pos.x or pos[1]))^2
@@ -284,8 +293,12 @@ function M.calculate(entries,result,draft,live)
     end
     draft.assignments=draft.assignments or {}
     if #entries==1 then draft.group={} end
-    local members,groupKey=targeting.group(entries,draft)
+    local members,groupKey,groupReason=targeting.group(entries,draft)
     local rows=targeting.rows(entries,result.observed,draft,groupKey,defaultTarget)
+    if groupReason then
+        return {text=groupReason.." - right-click Group to clear",deferred=true,targetOnly=true,multi=true,
+            rows=rows,enemies=entries,targetLabel=targeting.label(rows,draft),enemyLabel="Enemy",groupLabel="Clear group (R)"}
+    end
     local joinedBoss=false
     local memberSet={}
     if groupKey then
@@ -453,7 +466,7 @@ function M.calculate(entries,result,draft,live)
     for i,r in ipairs(results) do if r.guid==draft.enemy then focus=i break end end
     draft.enemy=results[focus].guid
     local row=results[focus]
-    local status=row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
+    local status=row.attackOnly and ("Defence only | Damage "..row.damage) or row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
         or ("Damage "..row.damage..(row.groupAttack and " | Group Attack sufficient" or row.attackSufficient and " | Attack sufficient" or " | Attack short"))
     local text=focus.."/"..#results.." "..row.name.." | Armour "..row.armour.."\nR/S "..row.range.." | Attack "..row.attack.." | "..status
         .."\nTotal damage "..totalDamage.." | "..unassigned.." unassigned"..(row.incomplete and " | Partial" or "")
@@ -470,7 +483,7 @@ function M.calculate(entries,result,draft,live)
     end
     return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,group=group,
         targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,focus=focus,
-        groupLabel=(selected and "- Group" or "+ Group").." ("..#members..")"}
+        groupLabel=row.attackOnly and "Defence only" or (selected and "- Group" or "+ Group").." ("..#members..")"}
 end
 -- Complete the late Armour pass only after the actual draft damage resolver
 -- has allocated wounds. Never change early Armour, R/S kills or Block results.
@@ -482,7 +495,7 @@ function M.applyVampiric(preview,damage)
     local group=preview.group
     local groupGain,any=0,false
     for _,enemy in ipairs(enemies) do
-        if enemy.vampiric then
+        if enemy.vampiric and not enemy.attackOnly then
             any=true
             local bonus=not enemy.rangeDefeat and (gains[enemy.guid] or 0) or 0
             enemy.vampiricBonus=bonus
@@ -503,7 +516,7 @@ function M.applyVampiric(preview,damage)
         end
     end
     for _,enemy in ipairs(enemies) do
-        if not (group and group.bossSpecial and group.members[enemy.guid]) then
+        if not enemy.attackOnly and not (group and group.bossSpecial and group.members[enemy.guid]) then
         enemy.groupAttack=group and group.members[enemy.guid] and group.attackDefeat or false
         if enemy.bossLevel then
             enemy.bossAttackLevels=not enemy.rangeDefeat and not enemy.summonPending
@@ -516,7 +529,7 @@ function M.applyVampiric(preview,damage)
         end
     end
     local row=enemies[preview.focus or 1]
-    local status=row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
+    local status=row.attackOnly and ("Defence only | Damage "..row.damage) or row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
         or ("Damage "..row.damage..(row.groupAttack and " | Group Attack sufficient" or row.attackSufficient and " | Attack sufficient" or " | Attack short"))
     local prefix=preview.multi and ((preview.focus or 1).."/"..#enemies.." ") or ""
     preview.text=prefix..row.name.." | Armour "..row.armour.."\nR/S "..row.range.." | Attack "..row.attack.." | "..status
@@ -537,6 +550,9 @@ function M.click(preview,draft,action,button)
         draft.group=draft.group or {}
         if button=="-2" then draft.group={}
         elseif button=="-1" and draft.enemy~=nil then
+            for _,entry in ipairs(preview.enemies or {}) do
+                if entry.guid==draft.enemy and entry.attackOnly then return false end
+            end
             draft.group[draft.enemy]=not draft.group[draft.enemy] or nil
         else return false end
         return "changed"
