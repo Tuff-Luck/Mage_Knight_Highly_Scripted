@@ -688,8 +688,11 @@ function resourceTrackerExperimentObjectClicked(player,button,id)
     end
     local key=action:match("^choose_(.+)$")
     local family=action:match("^target_(.+)$")
+    local slotFamily=action:match("^slot_(.+)$")
     if key then
         if button~="-1" or context.openChoice~=guid or not objectControls.select(context,guid,key) then return end
+    elseif slotFamily then
+        if not objectControls.cycleAttackSlot(context,guid,slotFamily,button) then return end
     elseif family then
         if not objectControls.beginTarget(context,guid,family,button) then return end
     else return end

@@ -31,6 +31,19 @@ function M.target(context,guid,family)
         if row.guid==guid and row.family==family then return row end
     end
 end
+function M.cycleAttackSlot(context,guid,family,button)
+    if context.phaseLock or (button~="-1" and button~="-2") then return false end
+    local row=M.target(context,guid,family)
+    if not row or not row.target or not row.slotSignature or #(row.attackSlots or {})<2 then return false end
+    local current=1
+    for i,option in ipairs(row.attackSlots) do if option.index==row.attackSlot then current=i break end end
+    local nextIndex=(current-1+(button=="-1" and 1 or -1))%#row.attackSlots+1
+    local draft=context.combatDraft
+    draft.attackSlots=draft.attackSlots or {}
+    draft.attackSlots[row.key]={enemy=row.target.enemy,signature=row.slotSignature,index=row.attackSlots[nextIndex].index}
+    context.pendingTarget=nil
+    return true
+end
 function M.select(context,guid,key)
     local row=M.choice(context,guid)
     if not row then return false end
@@ -39,6 +52,9 @@ function M.select(context,guid,key)
             local selected=context.selections[guid] or {}
             if row.sideways then selected.sideways=key else selected.effect=key end
             context.selections[guid]=selected
+            for key in pairs(context.combatDraft and context.combatDraft.attackSlots or {}) do
+                if key:sub(1,#guid+1)==guid.."#" then context.combatDraft.attackSlots[key]=nil end
+            end
             context.openChoice=nil
             context.pendingTarget=nil
             return true
@@ -52,6 +68,7 @@ function M.beginTarget(context,guid,family,button)
     local ranged=family=="ranged" or family=="siege"
     if button=="-2" and not ranged then
         context.combatDraft.assignments[row.key]=nil
+        if context.combatDraft.attackSlots then context.combatDraft.attackSlots[row.key]=nil end
         context.pendingTarget=nil
         return true
     end
@@ -86,6 +103,7 @@ function M.finishTarget(context,guid,alt)
     for _,option in ipairs(row.options) do
         if option.enemy==guid and option.phase==pending.phase then
             local draft=context.combatDraft
+            if draft.attackSlots then draft.attackSlots[row.key]=nil end
             draft.manualMelee=draft.manualMelee or {}
             if alt or draft.assignments[row.key]==option.key then
                 draft.assignments[row.key]=nil
@@ -236,6 +254,10 @@ function M.sync(context,deps)
             add(target.guid,{action="target_"..target.family,icon="target",
                 mark=target.family=="effect" and "E" or nil,fallback=target.family=="effect" and "E" or "+",
                 active=pending and pending.guid==target.guid and pending.family==target.family})
+            if not context.phaseLock and #(target.attackSlots or {})>1 then
+                local label="A"..tostring(target.attackSlot or "?")
+                add(target.guid,{action="slot_"..target.family,fallback=label})
+            end
         end
     end
     local prior=context.planningControlObjects or {}

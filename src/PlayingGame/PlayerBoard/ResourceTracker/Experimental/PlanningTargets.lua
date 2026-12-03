@@ -154,6 +154,7 @@ function M.click(rows,draft,button)
         if row.target and option.key==row.target.key then current=i break end
     end
     local option=row.options[current%#row.options+1]
+    if draft.attackSlots then draft.attackSlots[row.key]=nil end
     draft.assignments[row.key]=option.enemy and option.key or nil
     draft.manualMelee=draft.manualMelee or {}
     draft.manualMelee[row.key]=((row.family=="ranged" or row.family=="siege") and option.phase=="attack") or nil

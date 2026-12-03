@@ -92,7 +92,7 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
         return true
     end
 
-    local function combatApplyAttackReductions(attacks,effect,ownerGUID,chosenAttacks)
+    local function combatApplyAttackReductions(attacks,effect,ownerGUID,chosenAttacks,observeChoice)
         for _,reduction in ipairs(combatOrderedReductions(effect)) do
             local sourceKey=reduction.id or tostring(reduction.source)
             local choice=chosenAttacks~=nil and chosenAttacks[sourceKey] or nil
@@ -119,6 +119,23 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
                         target=attack
                     end
                 end
+            end
+            -- Optional read-only inspection for planning controls. Use the
+            -- same explicit-selection legality as the resolver above, after
+            -- earlier reductions have already been applied.
+            if observeChoice then
+                local options,selected={},nil
+                for index,attack in ipairs(attacks) do
+                    if attack==target then selected=index end
+                    if not (attack.trap and reduction.cancelAttack)
+                        and not (attack.pending and not reduction.cancelAttack)
+                        and not (attack.summoned and reduction.cancelAttack)
+                        and not attack.cancelled and (ownerGUID==nil or attack.owner==ownerGUID)
+                        and stripEligible(attack,reduction) then
+                        options[#options+1]={index=index,slot=attack.slot,key=attack.key,value=attack.value}
+                    end
+                end
+                observeChoice(sourceKey,options,selected)
             end
             if target~=nil then
                 if reduction.cancelAttack then
@@ -150,7 +167,7 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
         end
     end
 
-    local function combatEnemyAttacks(entry,includeCancelled,chosenAttacks)
+    local function combatEnemyAttacks(entry,includeCancelled,chosenAttacks,observeChoice)
         if entry.noAttack or entry.destroyed then return {} end
         local attacks=combatEnemyPrintedAttacks(entry.data,entry.perks,entry.removeAbilities,entry.guid)
         if entry.data.trap then for _,attack in ipairs(attacks) do attack.trap=true end end
@@ -196,7 +213,7 @@ return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
             end
             convertPreyAttacks(ownAttacks,entry.effect)
         end
-        combatApplyAttackReductions(attacks,entry.effect,nil,chosenAttacks)
+        combatApplyAttackReductions(attacks,entry.effect,nil,chosenAttacks,observeChoice)
         if entry.effect~=nil and entry.effect.grantCumbersome==true then
             for _,attack in ipairs(attacks) do
                 if attack.owner==entry.guid and attack.key~="M"

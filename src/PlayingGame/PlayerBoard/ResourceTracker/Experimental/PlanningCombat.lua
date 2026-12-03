@@ -95,7 +95,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local data,perks=e.data,e.perks
     local baseArmour,elusiveArmour=rangeResult.armour(data,perks)
     local entry=prepared or {guid=e.guid,data=data,perks=perks,baseArmour=baseArmour,elusiveArmour=elusiveArmour}
-    local enemyAttacks=attacks.enemyAttacks(entry.effect and entry or e)
+    local enemyAttacks=attacks.enemyAttacks(entry.effect and entry or e,false,entry.planningAttackChoices)
     local names={[e.guid]=data.name}
     for _,child in ipairs(e.summoned or {}) do names[child.guid]=child.data.name end
     local sources,items={},{}
@@ -259,7 +259,7 @@ end
 
 function M.calculate(entries,result,draft,live)
     if #entries==0 or (#entries==1 and not live) then
-        if draft then draft.assignments={} draft.manualMelee={} draft.cursor=nil draft.enemy=nil draft.group={} end
+        if draft then draft.assignments={} draft.manualMelee={} draft.attackSlots={} draft.cursor=nil draft.enemy=nil draft.group={} end
         if #entries==0 then return nil end
         local e=entries[1]
         local ok,reason=supported(e)
@@ -342,7 +342,7 @@ function M.calculate(entries,result,draft,live)
             recordsByEnemy[row.target.enemy]=records
         elseif not row.automatic then unassigned=unassigned+1 end
     end
-    local effectEntries,effectIncomplete=enemyEffects.prepare(entries,rows,rangeResult,defence,attacks.enemyAttacks)
+    local effectEntries,effectIncomplete=enemyEffects.prepare(entries,rows,rangeResult,defence,attacks.enemyAttacks,draft)
     local prepared,reason=defend.prepare(entries,recordsByEnemy,members,groupKey,defence,effectEntries)
     if not prepared then return {text=reason,deferred=true,targetOnly=true,rows=rows} end
     if effectIncomplete then

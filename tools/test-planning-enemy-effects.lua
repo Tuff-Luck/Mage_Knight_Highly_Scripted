@@ -185,3 +185,42 @@ assert(globalSpec.all and not effects.spec({enemyEffect={normal={all=true,destro
 assert(not effects.amounts({block=3,conditionalFireAttack=4}))
 assert(effects.mode({},true,{attack=3})==nil)
 print("Mixed enemy effects, shared and independent targeting passed")
+
+-- Spear Glare: the Block and attack modification retain independent targets.
+local spearRule={normalChoices={{attack=2},{block=2}},poweredChoices={{key="block",block=3},
+    {key="stripFire",block=3,icon="block",iconOverlay="F"},
+    {key="stripBrutal",block=3,icon="block",iconOverlay="B"}},
+    separateEffectTargetAllSides=true,enemyEffect={powered={
+        {choice="stripFire",stripAttackColor="F",iceSpell=true},
+        {choice="stripBrutal",stripAttackTrait="brutal",iceSpell=true}}}}
+gameCards.spear={cardType="Advanced Action",resourceKey="spearGlare",color={"Blue"}}
+cardResourceDefinitions.spearGlare=spearRule
+local spear={guid="spear",type="Card",getPosition=function() return {0,1,0} end}
+result=scan({spear,blue},{spear={effect="stripFire"}})
+local spearRecord=assert(observed(result,"spear"))
+assert(spearRecord.powered and spearRecord.resources.block==3 and spearRecord.enemyEffect.stripAttackColor=="F")
+assert(#result.choiceRows==1 and #result.choiceRows[1].options==3)
+local multi={guid="a",data={name="Multi",pugType="green",armour=4,attack={F={3},IF={5}},brutal=true},settled=true}
+draft={assignments={["spear#block"]="b#block",["spear#effect"]="a#effect"}}
+p=M.calculate({multi,second},result,draft,live)
+local effectRow=p.rows[2]
+assert(effectRow.family=="effect" and effectRow.attackSlot==2 and #effectRow.attackSlots==2)
+assert(p.enemies[1].printedAttacks=="F 3, I 5" and p.enemies[2].blocked==false)
+local controls=require(root.."Experimental.PlanningObjectControls")
+local ctx={combatPreview=p,combatDraft=draft}
+assert(controls.cycleAttackSlot(ctx,"spear","effect","-1"))
+p=M.calculate({multi,second},result,draft,live)
+assert(p.enemies[1].printedAttacks=="P 3, IF 5" and p.rows[2].attackSlot==1)
+assert(draft.attackSlots["spear#effect"].index==1)
+-- A changed effect choice invalidates the old per-slot preference.
+result=scan({spear,blue},{spear={effect="stripBrutal"}})
+p=M.calculate({multi,second},result,draft,live)
+assert(p.enemies[1].damage==11 and not draft.attackSlots["spear#effect"])
+assert(multi.data.attack.F[1]==3 and multi.data.attack.IF[1]==5 and multi.data.brutal)
+-- Two drafts cannot share selections or change the catalogue.
+local independent={assignments={["spear#block"]="b#block",["spear#effect"]="a#effect"}}
+result=scan({spear,blue},{spear={effect="stripFire"}})
+p=M.calculate({multi,second},result,independent,live)
+assert(p.rows[2].attackSlot==2)
+assert(not effects.spec({enemyEffect={normal={all=true,stripAttackColor="F"}}},false))
+print("Spear Glare and private attack-slot selection passed")

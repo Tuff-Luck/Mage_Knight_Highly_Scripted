@@ -5,6 +5,7 @@ local allowed={choice=true,attackReduce=true,attackIncrease=true,removeOneAttack
     removeAbilities=true,noAttack=true,noAttackUnfortified=true,armourReduce=true,
     armourReduceFortified=true,armourReduceByResist=true,armourReduceRangedUnfortifiedOnly=true,
     removeFortify=true,removeResist=true,removeFireResist=true,
+    stripAttackColor=true,stripAttackTrait=true,
     fireSpell=true,iceSpell=true,all=true,armourBeforeFortificationRemoval=true}
 -- Global effects are currently limited to static defensive modifiers. Attack
 -- suppression and delayed/destructive effects require separate integration.
@@ -63,8 +64,10 @@ function M.eligible(entry)
     return entry.settled and not entry.hidden and not entry.attackOnly and not entry.data.monsters
         and not entry.preview
 end
-function M.prepare(entries,rows,rangeResult,defences,enemyAttacks)
-    local byGUID,aggregate,prepared={},{},{}
+function M.prepare(entries,rows,rangeResult,defences,enemyAttacks,draft)
+    local byGUID,aggregate,prepared,slotRows={},{},{},{}
+    local stored=draft and draft.attackSlots or {}
+    local retained={}
     for _,entry in ipairs(entries) do byGUID[entry.guid]=entry end
     local incomplete=false
     for _,row in ipairs(rows) do
@@ -91,7 +94,22 @@ function M.prepare(entries,rows,rangeResult,defences,enemyAttacks)
                 end
             else
                 local entry=row.target and byGUID[row.target.enemy]
-                if entry and M.eligible(entry) then apply(entry)
+                if entry and M.eligible(entry) then
+                    apply(entry)
+                    -- The shared accumulator keys strip effects by row.key,
+                    -- and ordinary single reductions by their source GUID.
+                    local spec=row.effect
+                    if spec.stripAttackColor or spec.stripAttackTrait or spec.removeOneAttackAbilities
+                        or (tonumber(spec.attackReduce) or 0)~=0 or (tonumber(spec.attackIncrease) or 0)~=0 then
+                        local id=(spec.stripAttackColor or spec.stripAttackTrait) and row.key or row.guid
+                        local signature=table.concat({tostring(spec.choice),tostring(spec.stripAttackColor),
+                            tostring(spec.stripAttackTrait),tostring(spec.removeOneAttackAbilities),
+                            tostring(spec.attackReduce),tostring(spec.attackIncrease)},":")
+                        row.slotSignature=signature
+                        local map=slotRows[entry.guid] or {}
+                        map[id]=row
+                        slotRows[entry.guid]=map
+                    end
                 else incomplete=true end
             end
         end
@@ -107,8 +125,31 @@ function M.prepare(entries,rows,rangeResult,defences,enemyAttacks)
         copy.noAttack=effect.noAttack==true or (effect.noAttackUnfortified==true
             and (copy.stripFortify or defences.fortificationCount(copy.data,copy.perks)==0))
         copy.removeAbilities=effect.removeAbilities==true
+        local map=slotRows[guid]
+        if map then
+            local requested={}
+            for id,row in pairs(map) do
+                local old=stored and stored[row.key]
+                if old and old.enemy==guid and old.signature==row.slotSignature then requested[id]=old.index end
+            end
+            -- The production resolver observes each eligible set in reduction
+            -- order. Retain only a choice still valid at that exact point.
+            local effective={}
+            enemyAttacks(copy,false,requested,function(id,options,selected)
+                local row=map[id]
+                if not row then return end
+                row.attackSlots=options
+                row.attackSlot=selected
+                if requested[id] and selected==requested[id] then
+                    effective[id]=selected
+                    retained[row.key]={enemy=guid,signature=row.slotSignature,index=selected}
+                end
+            end)
+            copy.planningAttackChoices=effective
+        end
         prepared[guid]=copy
     end
+    if draft then draft.attackSlots=retained end
     return prepared,incomplete
 end
 return M
