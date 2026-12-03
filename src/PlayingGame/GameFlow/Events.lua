@@ -575,7 +575,10 @@ function eventsOnLoadRawBase(saved_data, loaded_data)
 	-----------
 	automaticLuaSetLoadStage("Events: resource tracker and offer UI")
 	refreshResourceTrackerText()--Refresh the tracker from saved values so TTS resolves its language tags on load.
-    safeWaitFrames("Events",function() resourceCardsOnLoad(true) end,4)
+    safeWaitFrames("Events",function()
+        if resourceTrackerExperimentOnLoad~=nil then resourceTrackerExperimentOnLoad() end
+        resourceCardsOnLoad(true)
+    end,4)
     safeWaitFrames("Events",function() callOfferRestoreOnLoad() end,4)
     safeWaitFrames("Events",function() trainingOfferRestoreOnLoad() end,4)
     safeWaitFrames("Events",function() magicTalentRestoreOnLoad() end,5)

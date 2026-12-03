@@ -86,6 +86,29 @@ sees("Yellow",false)
 sees("Green",true)
 eq(click("Yellow","ResourceTrackerObserverRestore"),true,"Seat preference follows colour changes")
 eq(attr("ResourceTrackerObserverHeader","active"),"false","No hidden observers")
+-- Integrate the live own/current selection with the existing observer visibility.
+local modes={Red="own",Green="current"}
+env.resourceTrackerExperimentSyncLive=function() return modes end
+env.resourceTrackerExperimentViewerMode=function(color) return modes[color] end
+env.resourceCardsSetSeatEnabled(false,4)
+env.resourceTrackerRefreshViewerVisibility()
+sees("Red",false)
+sees("Green",true)
+sees("Blue",true)
+assert(canSee("ResourceTrackerObserverHeader","Green")==false)
+assert(canSee("ResourceTrackerObserverHeader","Red")==false)
+eq(click("Green","DisplayResourceTrackerDetails"),true,"Current-turn observer cannot change tracker setting")
+eq(env.resourceCardsSeatEnabled(4),false,"Observer click leaves incoming seat setting unchanged")
+modes.Red="current"
+env.resourceTrackerRefreshViewerVisibility()
+sees("Red",true)
+sees("Green",true)
+modes.Green="own"
+env.resourceTrackerRefreshViewerVisibility()
+sees("Green",false)
+sees("Red",true)
+env.resourceTrackerExperimentSyncLive=nil
+env.resourceTrackerExperimentViewerMode=nil
 env.gStates.playerCount=1
 eq(click("Red","DisplayResourceTrackerDetails"),false,"Solo unchanged")
 assert(xml:find('id="ResourceTrackerObserverHeader"',1,true))

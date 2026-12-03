@@ -13,6 +13,7 @@ $tests = @(
     "tools/test-concentration-mana-settle.lua",
     "tools/test-multiplayer-calculator-probe.lua",
     "tools/test-multiplayer-live-views.lua",
+    "tools/test-resource-tracker-viewers.lua",
     "tools/test-planning-action-links.lua",
     "tools/test-planning-choice-controls.lua",
     "tools/test-planning-combat.lua",

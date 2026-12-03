@@ -181,6 +181,13 @@ function onPlayerConnect(player)
 		function() return automaticLuaPlayerContext(player,"Player connected") end)
 end
 
+-- A disconnect can leave a colour unseated without changing any hero data.
+function onPlayerDisconnect(player)
+    return safeCallback("onPlayerDisconnect",function()
+        safeWaitFrames("MultiplayerCalculatorLive",function() reassertGlobalUIVisibility() end,2)
+    end)
+end
+
 function onPlayerChangeColor(color)
 	return safeCallback("onPlayerChangeColor", function() __onPlayerChangeColor_raw(color) end,
 		function() return automaticLuaPlayerContext(color,"Player changed color") end)
@@ -218,6 +225,7 @@ local expectedProtectedUICallbacks={
 	"nightTactic2","nightTactic4","nightTactic6","openBugReportPanel","optionsUpdate","plunderVillage",
 	"proxyManaChoiceSelect","pursuingRampagers","unitReplacementCancel","unitReplacementSelectClicked","resourceCardsCombatWoundsSkipChanged","randomizedDragonHeadsSelection","randomSetup","resourceTracker","riseOfTheForgemasterOption",
 	"scenarioSelection","setBugReportComment","switchSetup","toggleDropDown","toggleScenarioEndAchieved","valueAdjust",
+    "resourceTrackerExperimentClick","resourceTrackerExperimentViewClick","resourceTrackerExperimentNoop",
 	"volkarePartial","volkareRetreat","wallAssaultChoice","zigguratPyramidInteract","MKRollDieButton",
 	--Dynamic Object UI / scenario controls
 	"adjustCityLevel","adjustOverkill","againstDragonAttackComplete","againstDragonAttendFull",

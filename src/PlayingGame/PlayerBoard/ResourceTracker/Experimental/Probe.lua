@@ -17,7 +17,7 @@ local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Re
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local liveViews=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.LiveViews")
 local originalXml,contexts=nil,nil
-local liveMode,liveWaiting=false,false
+local liveMode,liveWaiting,liveXmlKnown=false,false,false
 
 local function publishVisuals(context)
     if resourceTrackerExperimentVisualSpecs==nil or not context.combatRead then return end
@@ -419,6 +419,28 @@ local function liveModes()
     return modes
 end
 
+local function staticXmlAvailable()
+    if liveXmlKnown then return true end
+    local ok,attribute=pcall(UI.getAttribute,panels.id(1,"ViewSwitch",true),"visibility")
+    liveXmlKnown=ok and type(attribute)=="string" and attribute~=""
+    return liveXmlKnown
+end
+
+-- TTS may save runtime XML attributes. Hide any previously visible static
+-- panel before restoring current seats, including solo/setup/Black saves.
+function resourceTrackerExperimentOnLoad()
+    if originalXml~=nil or liveMode then return end
+    if UI.loading then
+        safeWaitCondition("MultiplayerCalculatorLiveLoad",resourceTrackerExperimentOnLoad,
+            function() return not UI.loading end,15)
+        return
+    end
+    if staticXmlAvailable() then
+        for seat=1,4 do panels.liveVisibility(UI,seat,nil) end
+    end
+    resourceTrackerRefreshViewerVisibility()
+end
+
 function resourceTrackerExperimentSyncLive()
     if originalXml~=nil then return nil end -- disposable manual probe retains its original behavior
     local eligible=liveEligible()
@@ -435,8 +457,7 @@ function resourceTrackerExperimentSyncLive()
     end
     -- An old save/bundle may lack the new static XML. Fail closed, retaining the original viewer.
     if not liveMode then
-        local ok,attribute=pcall(UI.getAttribute,panels.id(1,"ViewSwitch",true),"visibility")
-        if not ok or attribute==nil or attribute=="" then return nil end
+        if not staticXmlAvailable() then return nil end
         liveMode=true
         contexts={}
         resourceTrackerExperimentVisualSpecs={}
@@ -651,3 +672,11 @@ function resourceTrackerExperimentStop()
     if not ok then print("Multiplayer probe restore failed: "..tostring(err)) end
     return ok
 end
+
+
+-- Static and manual UI callbacks share the ordinary error-report boundary.
+publishPublicUICallbacks({
+    resourceTrackerExperimentClick=resourceTrackerExperimentClick,
+    resourceTrackerExperimentViewClick=resourceTrackerExperimentViewClick,
+    resourceTrackerExperimentNoop=resourceTrackerExperimentNoop
+})
