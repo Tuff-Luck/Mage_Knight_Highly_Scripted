@@ -39,8 +39,12 @@ assert(private.resourceTrackerForSeat(5)==nil and private.resourceDraftBySeat[5]
 local source=read(root.."CardRecognition.lua")
 local snapshot=section(source,"function resourceCardsCurrentTotals()","local function resourceCardsMoveByRole(")
 assert(load(snapshot,"Effective pool projection","t",env))()
-local active=env.resourceCardsEffectiveValueSnapshot()
-local other=env.resourceCardsEffectiveValueSnapshot(2)
+-- Bind the function installed in this isolated environment, not the global
+-- active-player signature inferred from the production source.
+---@type fun(seat?: integer): table
+local effectiveSnapshot=assert(rawget(env,"resourceCardsEffectiveValueSnapshot"))
+local active=effectiveSnapshot()
+local other=effectiveSnapshot(2)
 assert(active.tracker==live and other.tracker==two)
 assert(env.resourceCardsEffectiveValue("influence","generated",active)==5)
 assert(env.resourceCardsEffectiveValue("influence","generated",other)==4)
@@ -54,12 +58,12 @@ local scores=choiceFactory(private,function() return {} end,{},nil).trackerChoic
 assert(scores("unused",1).influence==5,"Active score excludes interaction modifiers")
 assert(scores("unused",2).influence==4 and scores("unused",2).healing==5,
     "Planning score never borrows the active hero's spending")
-assert(not env.resourceCardsEffectiveValueSnapshot(3).open,"Minimised draft unavailable")
-assert(not env.resourceCardsEffectiveValueSnapshot(4).open,"No scan means no draft display")
-assert(not env.resourceCardsEffectiveValueSnapshot(5).open,"Dummy cannot have planning UI")
+assert(not effectiveSnapshot(3).open,"Minimised draft unavailable")
+assert(not effectiveSnapshot(4).open,"No scan means no draft display")
+assert(not effectiveSnapshot(5).open,"Dummy cannot have planning UI")
 env.resourceCardsPanelOpen=function() return false end
-assert(not env.resourceCardsEffectiveValueSnapshot().open)
-assert(env.resourceCardsEffectiveValueSnapshot(2).open,"Planning projection independent of active panel")
+assert(not effectiveSnapshot().open)
+assert(effectiveSnapshot(2).open,"Planning projection independent of active panel")
 -- A stale/off-turn publication must return before even reading the remaining
 -- context fields, let alone writing game state or invoking game callbacks.
 local publication=assert(loadfile(root.."ResourceTracker/Scanning/ScanPublication.lua","t",env))()
