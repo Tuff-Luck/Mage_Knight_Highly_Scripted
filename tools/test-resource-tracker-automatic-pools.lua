@@ -107,4 +107,28 @@ eq(payer.move,3,"Odd and insufficient-for-level Move remains")
 summary,payer,permission=bossPlan("attack",0,3,false)
 eq(permission.convertedAmount,3,"Cumbersome reservation still limits the pool")
 eq(payer.move,5,"Reserved Move and surplus remain unconverted")
+-- Once Ranged and Block settle, release unused primary Cumbersome
+-- capacity but retain the already paid two-Move-per-Ranged cost.
+local pool=ordinary("march","move",6)
+local ranged=conversion("range","ranged")
+local melee=conversion("melee","attack")
+local rows={}
+local result=M.plan({sources={pool,ranged,melee},allocated=rows,
+    rowByGUID={a=1,b=2},targets={{sourceKey="range",targetGUID="a"},{sourceKey="melee",targetGUID="b"}},
+    moveReserved={march=2},
+    range=function(i)
+        local total=0
+        for _,s in ipairs(rows[i].sources) do total=total+s.ranged end
+        return total>=1,true
+    end,
+    beforeBlock=function(used) eq(used.march,2,"Ranged cost is visible before Block") end,
+    beforeAttack=function() return {march=0} end,
+    attack=function(i)
+        local total=0
+        for _,s in ipairs(rows[i].sources) do total=total+s.attack end
+        return total>=4,true
+    end})
+eq(result.moveSpent,6,"Refunded reservation can fund Attack without refunding Ranged cost")
+eq(melee.convertedAmount,4,"Entire remaining unreserved pool is usable")
+eq(pool.move,0,"Physical pool conserved")
 print("Automatic combat pools: target order, deficit, refunds, phase order, boss levels and conservation passed")
