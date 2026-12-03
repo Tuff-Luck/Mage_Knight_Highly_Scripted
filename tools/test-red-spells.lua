@@ -86,7 +86,7 @@ contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/ResourceChoic
     'rule.woundConfirmation==true and not sideways',"No auto-confirmation")
 contains(data,'woundPending',"Firestorm unpaid default")
 contains(reader,'not combatIsSummonedToken(guid)',"Flame Wave excludes summons")
-contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/FlameWave.lua"),'local _,_,rangeDefeated=combatRangeResult',"Flame Wave phase count")
+contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/FlameWave.lua"),'local total,_,rangeDefeated=combatRangeResult',"Flame Wave phase count")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/PlayedCardScan.lua"),'sacrificeCastPairs[card.guid]=snapshot',"Crystal snapshot")
 contains(source("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/PlayedCardScan.lua"),'snapshot.pairs or 0',"Attack survives physical crystal conversion")
 contains(reader,'ignoreSiteFortifications=ignoreSiteFortifications',"Site bypass passes into calculator")

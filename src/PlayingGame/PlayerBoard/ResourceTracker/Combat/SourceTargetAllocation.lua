@@ -5,7 +5,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     attackAssignmentsIsTargeting,attackAssignmentsEnsureTarget,combatSourceArrowKind,
     combatEnemyAttacks,divisibleResources,scanOfActiveSeat,combatSourceKeepsLock)
     local function clearUnavailableMoveTarget(source,state)
-        if not source.phaseLocked and (source.move or 0)>0 and (source.ranged or 0)+(source.siege or 0)
+        if not source.phaseLocked and not source.autoPsychic and (source.move or 0)>0 and (source.ranged or 0)+(source.siege or 0)
             +(source.block or 0)+(source.attack or 0)+(source.psychicInfluence or 0)==0 then
             state.explicit[source.key]=nil
             state.targets[source.key]=nil
@@ -75,7 +75,8 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             attackAssignmentsClearForObject(source.key)
             targetGUID,targetIndex=nil,nil
         end
-        if (source.forkedLightning or source.flexibleDefense) and targetIndex~=nil
+        if (source.forkedLightning or source.flexibleDefense or source.autoInfluencePool~=nil)
+            and not source.phaseLocked and targetIndex~=nil
             and not resourceCardsCombatTargetAcceptsSource(source.key,targetGUID,source) then
             combatAssignmentState.targets[source.key]=nil
             combatAssignmentState.explicit[source.key]=nil
@@ -96,25 +97,38 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
             attackAssignmentsClearForObject(source.key)
             targetGUID,targetIndex=nil,nil
         end
-        -- Combat Move is a deliberate phase choice, unlike ordinary movement.
-        -- Its nearest eligible Cumbersome enemy gets the same initial arrow
-        -- and lock as other combat sources. A manually assigned target wins.
-        -- Mark this automatic Move lock allocated so its points actually
-        -- reduce Cumbersome and are reserved from Agility conversion.
+        -- Combat-role pools are deliberate phase choices, unlike ordinary
+        -- movement/interaction. Use the nearest legal defender target only
+        -- until the player has chosen an explicit target or begins retargeting.
+        local roleOnly=source.ranged+source.siege+source.block+source.attack==0
         local autoCombatMove=moveOnly and source.move>0 and combatCumbersomeActive
+        local autoCombatInfluence=roleOnly and source.autoPsychic
+            and (source.autoInfluencePool or 0)>0
+        local autoRole=(autoCombatMove or autoCombatInfluence) and not source.phaseLocked
             and not attackAssignmentsIsTargeting(source.key)
-        if targetIndex==nil and (autoCombatMove or (not moveOnly and not influenceOnly)) then
-            local eligible=autoCombatMove and cumbersome or nil
-            if source.flexibleDefense then
+        if targetIndex==nil and (autoRole
+            or (not moveOnly and not influenceOnly and not (roleOnly and source.autoPsychic))) then
+            local eligible
+            if autoRole then
                 eligible=function(guid)
-                    return (not autoCombatMove or cumbersome(guid))
-                        and resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
+                    local entry=entries[rowByGUID[guid]]
+                    if entry==nil or entry.destroyed then return false end
+                    if autoCombatInfluence then
+                        return resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
+                    end
+                    return cumbersome(guid)
+                        and (not source.flexibleDefense
+                            or resourceCardsCombatTargetAcceptsSource(source.key,guid,source))
+                end
+            elseif source.flexibleDefense then
+                eligible=function(guid)
+                    return resourceCardsCombatTargetAcceptsSource(source.key,guid,source)
                 end
             end
             targetGUID=combatNearestEnemyGUID(source,entries,
                 eligible,observation~=nil and observation.positions or nil)
             combatAssignmentState.targets[source.key]=targetGUID
-            combatAssignmentState.explicit[source.key]=autoCombatMove and targetGUID~=nil or nil
+            combatAssignmentState.explicit[source.key]=autoRole and targetGUID~=nil or nil
             targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
         end
         if targetIndex==nil and targetGUID~=nil then
@@ -246,6 +260,22 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
         return allocatePass(...)
     end
 
+    -- Psychic permissions must have their first arrow before the automatic
+    -- planner reads the ordered requests, not just during final row rendering.
+    local function ensureAutomaticRoleTargets(entries,sources,rowByGUID,state,cumbersomeActive)
+        local observation={positions={}}
+        for _,source in ipairs(sources) do
+            if source.autoPsychic and (source.autoInfluencePool or 0)>0
+                and not source.phaseLocked and not attackAssignmentsIsTargeting(source.key) then
+                local guid,index=resolveTarget(source,entries,rowByGUID,state,cumbersomeActive,observation)
+                if index~=nil then
+                    attackAssignmentsEnsureTarget(source.key,guid,combatSourceArrowKind(source))
+                end
+            end
+        end
+    end
+
     return {recoverTarget=recoverTarget,resolveTarget=resolveTarget,allocate=allocate,
+        ensureAutomaticRoleTargets=ensureAutomaticRoleTargets,
         clearUnavailableMoveTarget=clearUnavailableMoveTarget}
 end

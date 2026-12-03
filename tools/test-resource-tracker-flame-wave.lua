@@ -23,7 +23,8 @@ local apply=dofile(root.."ResourceTracker/Combat/FlameWave.lua")(
     function(entries,groups,allocated)
         previews=previews+1
         return defend(entries,groups,allocated,env.gStates.forkedLightningPhase)
-    end,groupsModule.collect,defences.rangeGroupEntry,range)
+    end,groupsModule.collect,defences.rangeGroupEntry,range,
+    dofile(root.."ResourceTracker/Combat/BossAllocation.lua")(defences.hasTrait).phasePlan)
 local function eq(actual,expected,label)
     assert(actual==expected,label..": expected "..tostring(expected)..", got "..tostring(actual))
 end
@@ -77,6 +78,13 @@ run(entries,{second=true},{[1]=shot(5)},{attack})
 eq(attack.attack,7,"Joined ranged defeat excludes both members")
 run(entries,{second=true},{[1]=shot(4)},{attack})
 eq(attack.attack,11,"Surviving joined group counts each enemy")
+-- A joined boss group can spend Ranged/Siege on one level and kill the
+-- ordinary enemy without defeating the whole group.
+entries={enemy("boss",3,{}, {bossLevel=3,bossType="leader",x=1}),
+    enemy("escort",2,{}, {x=2})}
+attack=wave("attack",5)
+run(entries,{escort=true},{[1]=shot(5)},{attack})
+eq(attack.attack,7,"Only the living boss counts after a partial joined Ranged defeat")
 entries={enemy("wall",3,{fortified=true})}
 block=wave("block",7)
 run(entries,{}, {[1]=shot(3)}, {block})

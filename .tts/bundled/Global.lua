@@ -61,8 +61,6 @@ require("PlayingGame.PlayerBoard.Events")
 require("PlayingGame.Interface.UIAssets")
 require("PlayingGame.PlayerBoard.CombatEffects")
 require("PlayingGame.PlayerBoard.CardRecognition")
--- Experimental branch only: opt-in UI probe, no automatic game behaviour.
-require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Probe")
 require("PlayingGame.PlayerBoard.Units.UnitReplacement")
 require("SetupGame.Components")
 require("SetupGame.Players")
@@ -3424,9 +3422,6 @@ function __onObjectSearchEnd_raw(object, player_color)
 end
 
 function __onObjectRandomize_raw(randomize_object, player_color)
-    if resourceTrackerExperimentEvents~=nil and randomize_object.type=="Dice" then
-        resourceTrackerExperimentEvents.randomized(randomize_object)
-    end
 	if randomize_object.type=="Bag" or randomize_object.type=="Deck" then safeWaitFrames("Events",function() refreshTokenContainerPresentation(randomize_object, "dud", "shuffle") end, 5) end
 	if randomize_object.type=="Deck" and gStates~=nil and gStates.firstStarted==true then standardDeckCycleClearIfDeckShuffled(randomize_object) end
 	--If Coral's Deed Deck is manually shuffled, restore Quick Witted to the bottom after the shuffle settles.
@@ -6314,7 +6309,11 @@ function refreshResourceTrackerText()
     local exploreSpent=tonumber(moveState.exploreSpent) or 0
     local travelSpent=tonumber(moveState.travelSpent) or 0
     local exploreCount=tonumber(moveState.exploreCount) or 0
-    local combatMove=resourceCardsEffectiveCombatMove~=nil and resourceCardsEffectiveCombatMove() or 0
+    local combatMove,agilityAttack,agilityRanged=0,0,0
+    if resourceCardsEffectiveCombatMove~=nil then
+        combatMove,agilityAttack,agilityRanged=resourceCardsEffectiveCombatMove()
+    end
+    agilityAttack,agilityRanged=agilityAttack or 0,agilityRanged or 0
 
     -- Terrain Costs is the final row. Do not add bottom breathing room: the
     -- tracker ends immediately after the last visible control.
@@ -6334,7 +6333,11 @@ function refreshResourceTrackerText()
     setResourceTrackerText("MovemExploreText",{"{en}Explore : {it}Esplorazione : {ru}Исследование: {zh-tw}探索：{zh-cn}探索：{ko}탐험 : {es}Explorar : {fr}Exploration : {pt-br}Exploração : {de}Erkunden : ",
             exploreSpent>0 and ("-"..tostring(exploreSpent)) or "0"})
     setResourceTrackerText("CombatMoveText",{"{en}Combat Move : {it}Movimento in combattimento : {ru}Движение в бою: {zh-tw}戰鬥移動：{zh-cn}战斗移动：{ko}전투 이동 : {es}Movimiento en combate : {fr}Déplacement en combat : {pt-br}Movimento em combate : {de}Bewegung im Kampf : ",combatMove})
-    showRow("CombatMove",combatMove>0)
+    showRow("CombatMove",combatMove>0 or agilityAttack+agilityRanged>0)
+    showRow("CombatMoveAgilityAttack",agilityAttack>0)
+    setResourceTrackerText("CombatMoveAgilityAttackText",{"{en}Agility Attack : {it}Attacco Agilità : {ru}Атака Ловкость: {zh-tw}敏捷攻擊：{zh-cn}敏捷攻击：{ko}민첩 공격 : {es}Ataque Agilidad : {fr}Attaque Agilité : {pt-br}Ataque Agilidade : {de}Agilität Angriff : ","-"..tostring(agilityAttack)})
+    showRow("CombatMoveAgilityRanged",agilityRanged>0)
+    setResourceTrackerText("CombatMoveAgilityRangedText",{"{en}Agility Ranged : {it}Agilità a distanza : {ru}Дальняя атака Ловкость: {zh-tw}敏捷遠程攻擊：{zh-cn}敏捷远程攻击：{ko}민첩 원거리 공격 : {es}Agilidad a distancia : {fr}Agilité à distance : {pt-br}Agilidade à distância : {de}Agilität Fernangriff : ","-"..tostring(agilityRanged)})
 
     local elements={{"Physi","physical"},{"Firex","fire"},{"Icexx","ice"},
         {"ColdF","iceFire"},{"Psych","psychic"}}
@@ -6373,6 +6376,14 @@ function refreshResourceTrackerText()
     setResourceTrackerText("InfluAmountPlainText",{RESOURCE_TRACKER_FIELDS.InfluAmountPlain[3],influenceBase})
     showRow("InfluAmountPhysi",influenceGenerated~=influenceBase)
     setResourceTrackerText("InfluAmountPhysiText",{RESOURCE_TRACKER_FIELDS.InfluAmountPhysi[3],influenceGenerated})
+    local diplomacyBlock,psychicPool
+    if resourceCardsCombatInfluenceDisplay~=nil then
+        diplomacyBlock,psychicPool=resourceCardsCombatInfluenceDisplay()
+    end
+    showRow("InfluDiplomacyBlock",diplomacyBlock~=nil)
+    setResourceTrackerText("InfluDiplomacyBlockText",{"{en}Diplomacy Block : {it}Blocco Diplomazia : {ru}Блок дипломатии: {zh-tw}外交格檔：{zh-cn}外交格挡：{ko}외교 방어 : {es}Bloqueo Diplomacia : {fr}Bloc Diplomatie : {pt-br}Bloqueio Diplomacia : {de}Diplomatie-Block : ",diplomacyBlock or 0})
+    showRow("InfluPsychicPool",psychicPool~=nil and (psychicPool>0 or diplomacyBlock~=nil))
+    setResourceTrackerText("InfluPsychicPoolText",{"{en}Psychic Block pool : {it}Riserva blocco psichico : {ru}Запас психич. блока: {zh-tw}心靈格檔池：{zh-cn}心灵格挡池：{ko}정신 방어 자원 : {es}Reserva bloqueo psíquico : {fr}Réserve bloc psychique : {pt-br}Reserva bloqueio psíquico : {de}Psychischer Blockvorrat : ",psychicPool or 0})
     showRow("InfluAmountReput",canModifyInfluence and reputation~=0)
     local repText=reputation==-99 and "No Interaction"
         or (reputation>0 and "+" or "")..tostring(reputation)
@@ -21491,7 +21502,6 @@ function startOfTurn()
     gStates.resourceCardWoundSnapshots={}
     -- New turns start fresh; a save/reload within the turn preserves the ledger.
     gStates.combatWoundApplication=nil
-    gStates.combatWoundApplicationsBySeat=nil
     gStates.zigguratPyramidEncounter=nil
 	if currentPlayer~=nil then
         currentPlayer.puppetMasterUsed=false
@@ -23453,8 +23463,7 @@ local assignmentRegistry={}
 -- Once Damage has been committed, older targets and their lines are historical.
 -- Rewind Time (not moving a card) is the way to undo these assignments.
 local function combatCommittedLock()
-    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
-    local ledger=storage.peek(gStates,storage.activeSeat(gStates,turnOrder))
+    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
     local lock=ledger~=nil and ledger.phaseLock or nil
     return lock~=nil and lock.turn==gStates.turnNumber and lock or nil
 end
@@ -23473,72 +23482,6 @@ local refreshScheduled=false
 local scheduleRefresh
 local renderedSignature=nil
 local renderedAssignmentLineKeys={}
-
--- Seat-owned logical assignment state. The physical vector/overlay renderer
--- and the authoritative save/commit operations still belong to the live turn.
--- Bind only to the actual active hero, never to a caller-supplied seat.
-local assignmentSeatRuntime={bySeat={}}
-assignmentSeatRuntime.newDraft=function()
-    return {
-        assignmentRegistry={},
-        assignmentCounter=0,
-        targetingByPlayer={},
-        blockLinkPending={},
-        readyUnitPending={},
-        damageTargets={},
-        damagePending=nil,
-        damageSpec={attacks={},units={},byOwner={},byKey={},reserved={}},
-        damageSignature="",
-        visualLines=nil,
-    }
-end
-assignmentSeatRuntime.capture=function()
-    local draft=assignmentSeatRuntime.active
-    if draft==nil then return end
-    draft.assignmentRegistry=assignmentRegistry
-    draft.assignmentCounter=assignmentCounter
-    draft.targetingByPlayer=targetingByPlayer
-    draft.blockLinkPending=blockLinkPending
-    draft.readyUnitPending=readyUnitPending
-    draft.damageTargets=damageTargets
-    draft.damagePending=damagePending
-    draft.damageSpec=damageSpec
-    draft.damageSignature=damageSignature
-end
-function attackAssignmentsBindActiveSeat()
-    local current=gStates~=nil and turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
-    local seat=current~=nil and current.seatPos or nil
-    if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4 then seat=nil end
-    local previous=assignmentSeatRuntime.active
-    if previous~=nil and assignmentSeatRuntime.seat==seat then return end
-    if previous~=nil then
-        assignmentSeatRuntime.capture()
-        -- Normal turn cleanup has already removed the outgoing physical
-        -- overlays. Completed turns must not be resurrected next round.
-        if assignmentSeatRuntime.seat~=nil then
-            assignmentSeatRuntime.bySeat[assignmentSeatRuntime.seat]=nil
-        end
-    end
-    local draft=seat~=nil and assignmentSeatRuntime.bySeat[seat] or nil
-    if draft==nil then draft=assignmentSeatRuntime.newDraft() end
-    if seat~=nil then assignmentSeatRuntime.bySeat[seat]=draft end
-    assignmentSeatRuntime.active=draft
-    assignmentSeatRuntime.seat=seat
-    if previous==nil then
-        -- Adopt initial aliases (including any restoration before binding).
-        assignmentSeatRuntime.capture()
-        return
-    end
-    assignmentRegistry=draft.assignmentRegistry
-    assignmentCounter=draft.assignmentCounter
-    targetingByPlayer=draft.targetingByPlayer
-    blockLinkPending=draft.blockLinkPending
-    readyUnitPending=draft.readyUnitPending
-    damageTargets=draft.damageTargets
-    damagePending=draft.damagePending
-    damageSpec=draft.damageSpec
-    damageSignature=draft.damageSignature
-end
 
 -- A split source (one card feeding two targets) is keyed "<card guid>#<part>"; the physical object is the card.
 local function assignmentBaseGUID(key)
@@ -23679,13 +23622,12 @@ local function activeVisualLines()
         positions[guid]=position
         return position or nil
     end
-    local function appendStatic(sourceGUID,targetGUID,color,noHead,frozen,dedupe)
+    local function appendStatic(sourceGUID,targetGUID,color,noHead,frozen)
         local from=frozen or positionOf(sourceGUID)
         local to=positionOf(targetGUID)
         if from==nil or to==nil then return end
         local key=sourceGUID.."\0"..targetGUID.."\0"..tostring(color)
             .."\0"..tostring(noHead==true).."\0"..tostring(frozen~=nil)
-        if dedupe and nextGeometry[key]~=nil then return end
         local cached=nextGeometry[key] or previousArrowGeometry[key]
         -- Exact X/Z comparisons preserve the original geometry for even tiny
         -- changes. Y is deliberately irrelevant at the fixed arrow height.
@@ -23788,50 +23730,13 @@ local function activeVisualLines()
 			lines[#lines+1]={points={from,to},color=assignmentColorFor(pending.kind),thickness=previewThickness,rotation={0,0,0}}
 		end
 	end
-    -- Disposable planning probe only. These are visual specifications, not
-    -- authoritative targets: do not add them to assignmentRegistry or persist.
-    -- The normal renderer, geometry cache and vector ownership remain shared.
-    if resourceTrackerExperimentVisualSpecs~=nil then
-        for seat=1,4 do
-            for _,spec in ipairs(resourceTrackerExperimentVisualSpecs[seat] or {}) do
-                local damage=spec.resource=="damage"
-                appendStatic(spec.sourceGUID,spec.targetGUID,
-                    damage and assignmentColors.damage or assignmentColorFor(attackAssignmentsKindFor(spec.resource)),damage,nil,true)
-            end
-        end
-    end
     -- Removed assignments and missing objects are pruned automatically.
     previousArrowGeometry=nextGeometry
 	return lines
 end
 
--- Only one owner publishes its newly calculated geometry. A Global redraw
--- must contain every published seat, plus any non-combat vector lines.
--- The solo path returns the original list without copying or concatenating.
-local function composeSeatVisualLines(runtime,activeLines)
-    if runtime==nil or runtime.active==nil then return activeLines end
-    runtime.active.visualLines=activeLines
-    local combined
-    for seat=1,4 do
-        local draft=runtime.bySeat[seat]
-        if draft~=nil and draft~=runtime.active and draft.visualLines~=nil
-            and #draft.visualLines>0 then
-            if combined==nil then
-                combined={}
-                for _,line in ipairs(activeLines) do combined[#combined+1]=line end
-            end
-            for _,line in ipairs(draft.visualLines) do combined[#combined+1]=line end
-        end
-    end
-    return combined or activeLines
-end
-
-local function composedVisualLines()
-    return composeSeatVisualLines(assignmentSeatRuntime,activeVisualLines())
-end
-
 function attackAssignmentsAppendVectorLines(lines,prepared)
-	local assignmentLinesNow=prepared or composedVisualLines()
+	local assignmentLinesNow=prepared or activeVisualLines()
 	local result=attackAssignmentsWithoutVectorLines(lines)
 	for _,line in ipairs(assignmentLinesNow) do result[#result+1]=line end
 	renderedAssignmentLineKeys=assignmentLineKeys(assignmentLinesNow)
@@ -24026,7 +23931,7 @@ local function assignmentLinesIntact(desired,current)
 end
 
 local function refreshRenderedLines(force,verify)
-	local lines=(composedVisualLines or activeVisualLines)()
+	local lines=activeVisualLines()
 	local signature=vectorLineSignature(lines)
     local current
     if not force and signature==renderedSignature then
@@ -24037,11 +23942,6 @@ local function refreshRenderedLines(force,verify)
 	Global.setVectorLines(attackAssignmentsAppendVectorLines(current or Global.getVectorLines() or {},lines))
     if resourceCardsTraceMutation~=nil then resourceCardsTraceMutation("arrow.redraw",#lines.." lines") end
 	renderedSignature=signature
-end
-
--- Explicit probe publish/clear, including when the live tracker is closed.
-function attackAssignmentsRefreshExperimentVisuals()
-    refreshRenderedLines(false,true)
 end
 
 function attackAssignmentsRefreshReadyUI()
@@ -24328,7 +24228,6 @@ function attackAssignmentsDamageSync(spec)
             damageSignature="#COMMITTED"
             refreshRenderedLines(true)
         end
-        if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
         return
     end
 	damageSpec={attacks=spec.attacks,units=spec.units or {},byOwner={},byKey={},reserved={}}
@@ -24348,7 +24247,6 @@ function attackAssignmentsDamageSync(spec)
         and next(damageButtonObjects)==nil and next(damageOwnerSignatures)==nil
         and next(damageTargetUnits)==nil then
         if hasRuntimeWork() then scheduleRefresh() end
-        if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
         return
     end
 	for key,guids in pairs(damageTargets) do
@@ -24418,7 +24316,6 @@ function attackAssignmentsDamageSync(spec)
         damageSignature="#NO_UNITS"
     end
 	if hasRuntimeWork() then scheduleRefresh() end
-    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 end
 
 -- Plain data only: the lock is JSON-persisted across TTS saves.
@@ -24460,7 +24357,6 @@ function attackAssignmentsDamageRestore()
     damageTargets={}
     damagePending=nil -- Pointer-targeting is transient, not a saved player decision.
     damageSignature=""
-    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
     local draft=gStates~=nil and gStates.combatDamageDraft or nil
     if type(draft)~="table" or draft.turn~=gStates.turnNumber
         or type(draft.targets)~="table" or combatCommittedLock()~=nil then return end
@@ -24627,30 +24523,20 @@ local function previewSweepOrphans()
     -- The production API always supplies getObjects; pure Lua targeting tests may not.
     if previewOrphansScanned or getObjects==nil then return end
     previewOrphansScanned=true
-    -- A startup/rewind sweep is global, but never remove a tracked live ghost
-    -- or marker if another seat has already established its preview.
-    local liveTokens={}
-    for _,entry in pairs(previewWoundsByUnit) do
-        for _,guid in pairs(entry.guids or {}) do liveTokens[guid]=true end
-    end
     for _,obj in ipairs(getObjects()) do
         if obj.hasTag(PREVIEW_WOUND_TAG) or obj.getGMNotes()=="Combat Preview Wound" then
-            if not liveTokens[obj.guid] then obj.destruct() end
-        elseif obj.type=="Card" and unitLayoutIsUnit~=nil and unitLayoutIsUnit(obj)
-            and previewWoundsByUnit[obj.guid]==nil then
+            obj.destruct()
+        elseif obj.type=="Card" and unitLayoutIsUnit~=nil and unitLayoutIsUnit(obj) then
             -- A saved Paralysis X can outlive the unsaved runtime registry.
             previewUnitMarker(obj,false)
         end
     end
 end
 
-function attackAssignmentsUnitPreviewClear(seat)
-    -- nil is reserved for whole-table cleanup, not an individual turn.
+function attackAssignmentsUnitPreviewClear()
     for guid,entry in pairs(previewWoundsByUnit) do
-        if seat==nil or entry.seat==seat then
-            if not entry.committed then previewDiscardWounds(entry) end
-            previewWoundsByUnit[guid]=nil
-        end
+        if not entry.committed then previewDiscardWounds(entry) end
+        previewWoundsByUnit[guid]=nil
     end
     previewSweepOrphans()
 end
@@ -24728,7 +24614,7 @@ function attackAssignmentsUnitPreviewSync(seat,results,selfWounds)
     end
     for guid,entry in pairs(previewWoundsByUnit) do
         local desired=wanted[guid]
-        if entry.seat==seat and (desired==nil or desired.kind~=entry.kind) then
+        if desired==nil or desired.kind~=entry.kind or desired.seat~=entry.seat then
             previewDiscardWounds(entry)
             previewWoundsByUnit[guid]=nil
         end
@@ -24737,14 +24623,12 @@ function attackAssignmentsUnitPreviewSync(seat,results,selfWounds)
         local unit=getObjectFromGUID(guid)
         if unit~=nil then
             local entry=previewWoundsByUnit[guid]
-            -- Another seat may own an existing preview for this GUID during
-            -- a relocation. Never overwrite it or move its physical tokens.
             if entry==nil then
                 entry={unitGUID=guid,seat=seat,kind=desired.kind,guids={},pending={}}
                 previewWoundsByUnit[guid]=entry
                 if desired.kind=="destroyed" then previewUnitMarker(unit,true) end
             end
-            if entry.seat==seat and desired.kind~="destroyed" then
+            if desired.kind~="destroyed" then
                 local slots=desired.kind=="poison" and {1,3} or {2}
                 for _,slot in ipairs(slots) do
                     local position=previewWoundPosition(unit,seat,slot)
@@ -24822,10 +24706,9 @@ function attackAssignmentsUnitPreviewCommit(seat)
 end
 
 function attackAssignmentsDamageClear()
-    local seat=assignmentSeatRuntime~=nil and assignmentSeatRuntime.seat or nil
-	attackAssignmentsUnitPreviewClear(seat)
-    attackAssignmentsPreviewSnapInvalidate(seat)
-    if resourceCardsCombatClearOneUnit~=nil then resourceCardsCombatClearOneUnit(seat) end
+	attackAssignmentsUnitPreviewClear()
+    attackAssignmentsPreviewSnapInvalidate(nil)
+    if resourceCardsCombatClearOneUnit~=nil then resourceCardsCombatClearOneUnit() end
 	damageTargets={}
 	damagePending=nil
 	damageSpec={attacks={},units={},byOwner={},byKey={},reserved={}}
@@ -24839,13 +24722,11 @@ function attackAssignmentsDamageClear()
     damageTargetUnits={}
 	damageButtonX={}
 	damageBaseX={}
-    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 	refreshRenderedLines()
 end
 
 local function damageChanged()
 	damageSignature=""
-    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 	if resourceCardsRefreshCombatEnemies~=nil then resourceCardsRefreshCombatEnemies() end
 end
 
@@ -24916,7 +24797,6 @@ function attackAssignmentDamageUnitClicked(unit,playerColor)
 end
 
 local function persistAssignments()
-    if assignmentSeatRuntime~=nil then assignmentSeatRuntime.capture() end
 	if gStates==nil then return end
 	local saved={}
 	for id,entry in pairs(assignmentRegistry) do
@@ -24976,6 +24856,26 @@ local function reconcileRemainingSourceTarget(sourceGUID)
     end
     if primary~=nil and primarySurvives then return end
     resourceCardsCombatForgetSource(sourceGUID,firstGUID)
+end
+
+-- Agility's two conversion modes share Move, but only one uncommitted
+-- mode may target a given enemy. Keep other enemies and historical Ranged
+-- assignments intact. Reconcile the opposite calculator lock before refresh.
+local function replaceAgilityTarget(sourceGUID,targetGUID)
+    local opposite=sourceGUID=="878d92#convertAttack" and "878d92#convertRanged"
+        or sourceGUID=="878d92#convertRanged" and "878d92#convertAttack" or nil
+    if opposite==nil or (combatCommittedSource~=nil and combatCommittedSource(opposite)) then
+        return false
+    end
+    local removed=false
+    for id,entry in pairs(assignmentRegistry) do
+        if entry.sourceGUID==opposite and entry.targetGUID==targetGUID then
+            assignmentRegistry[id]=nil
+            removed=true
+        end
+    end
+    if removed then reconcileRemainingSourceTarget(opposite) end
+    return removed
 end
 
 local function removeAssignment(id)
@@ -25052,13 +24952,10 @@ function attackAssignmentSourceClicked(player,value,id)
             if part=="rep"..repeatIndex and category~="effect" then return end
         end
 		local resource=rowIndex>0 and ("set"..rowIndex..":"..category) or category
-        -- Two independently controlled Diplomacy counters still feed one
-        -- composite Block target. Their unique UI IDs must not create
-        -- separately spendable combat resources.
+        -- Each copied Diplomacy counter owns its own converted point pool.
         if category=="move" and part=="block"
             and (resourceCardsSplitMoveActive==nil or not resourceCardsSplitMoveActive(guid)) then return end
-        local sourcePart=part~=nil and part:match("^convertBlock%d+$")
-            and "convertBlock" or part
+        local sourcePart=part
 		local sourceKey=sourcePart~=nil and (guid.."#"..sourcePart) or guid
         -- A stale TTS button must not erase a committed arrow before
         -- attackAssignmentsBegin gets its own phase-lock check.
@@ -25160,6 +25057,8 @@ function attackAssignmentTargetClicked(target,playerColor)
             target=eligible[summoned[4]]
             if target==nil then return end
         end
+        -- Damage may have been committed while a targeting line was pending.
+        if combatCommittedSource~=nil and combatCommittedSource(pending.sourceGUID) then return end
         local currentSource=getObjectFromGUID(assignmentBaseGUID(pending.sourceGUID))
         if target.isDestroyed() or currentSource==nil or currentSource.isDestroyed() then return end
         if resourceCardsCombatTargetAcceptsSource~=nil
@@ -25191,6 +25090,24 @@ function attackAssignmentTargetClicked(target,playerColor)
                 maximum,mode=resourceCardsCombatAdditionalTargetLimit(pending.sourceGUID)
             end
             extraMode=mode
+            if mode=="auto" then
+                local removed=false
+                for id,existing in pairs(assignmentRegistry) do
+                    if existing.sourceGUID==pending.sourceGUID and existing.targetGUID==target.guid then
+                        assignmentRegistry[id]=nil
+                        removed=true
+                    end
+                end
+                if removed then
+                    targetingByPlayer[playerColor]=nil
+                    reconcileRemainingSourceTarget(pending.sourceGUID)
+                    persistAssignments()
+                    syncTargetButtons()
+                    refreshRenderedLines()
+                    if resourceCardsSourceChanged~=nil then resourceCardsSourceChanged() end
+                    return
+                end
+            end
             if maximum<=1 then
                 targetingByPlayer[playerColor]=nil
                 syncTargetButtons()
@@ -25212,7 +25129,7 @@ function attackAssignmentTargetClicked(target,playerColor)
                 -- Right-click before any assignment is a first target, not
                 -- a duplicate allocation or a split into two invisible pools.
                 pending.additional=false
-            elseif (mode=="influence" or mode=="movePoints")
+            elseif (mode=="influence" or mode=="movePoints" or mode=="points")
                 and target.guid==primary then
                 targetingByPlayer[playerColor]=nil
                 syncTargetButtons()
@@ -25241,6 +25158,12 @@ function attackAssignmentTargetClicked(target,playerColor)
                 end
             end
         end
+        -- Only after validation and right-click toggle handling: switch the
+        -- opposing Agility permission on this enemy, not the whole card.
+        local replaced=false
+        if pending.sourceGUID=="878d92#convertAttack" or pending.sourceGUID=="878d92#convertRanged" then
+            replaced=replaceAgilityTarget(pending.sourceGUID,target.guid)
+        end
 		local duplicate=false
 		if not pending.additional then
 			for entryId,entry in pairs(assignmentRegistry) do
@@ -25251,10 +25174,9 @@ function attackAssignmentTargetClicked(target,playerColor)
 			if entry.sourceGUID==pending.sourceGUID and entry.targetGUID==target.guid
 				and entry.resource==pending.resource then duplicate=true break end
 		end
-        -- Psychic Influence is a point pool: repeated arrows to the same
-        -- enemy each spend one additional point. Converted point pools instead
-        -- keep one arrow per distinct enemy.
-        if pending.additional and (extraMode=="influence" or extraMode=="movePoints") then
+        -- Divisible Influence, Move and converted combat points use repeated
+        -- secondary arrows, each transferring one point from the primary.
+        if pending.additional and (extraMode=="influence" or extraMode=="movePoints" or extraMode=="points") then
             duplicate=false
         end
 		if not duplicate then
@@ -25263,8 +25185,8 @@ function attackAssignmentTargetClicked(target,playerColor)
 			assignmentRegistry[id]={id=id,source=currentSource,target=target,
 				sourceGUID=pending.sourceGUID,targetGUID=target.guid,
 				resource=pending.resource,playerColor=playerColor,kind=pending.kind}
-			persistAssignments()
 		end
+        if not duplicate or replaced then persistAssignments() end
 		targetingByPlayer[playerColor]=nil
 		syncTargetButtons()
 		refreshRenderedLines()
@@ -25314,7 +25236,7 @@ function attackAssignmentsForgetBlockLink(skillGUID)
 end
 
 -- Called by the Attack Assignment panel so both interfaces show the same single target.
-function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind)
+function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind,manual)
     if combatCommittedSource~=nil and combatCommittedSource(sourceGUID) then return end
     if resourceCardsPanelOpen~=nil and not resourceCardsPanelOpen() then return end
 	local source,target=getObjectFromGUID(assignmentBaseGUID(sourceGUID)),getObjectFromGUID(targetGUID)
@@ -25324,6 +25246,10 @@ function attackAssignmentsSetSourceTarget(sourceGUID,targetGUID,kind)
             or resourceCardsCombatTargetObjects()[targetGUID]==nil) then return end
     if resourceCardsCombatTargetAcceptsSource~=nil
         and not resourceCardsCombatTargetAcceptsSource(sourceGUID,targetGUID) then return end
+    -- Recovery/automatic arrows are not a fresh player decision.
+    if manual and (sourceGUID=="878d92#convertAttack" or sourceGUID=="878d92#convertRanged") then
+        replaceAgilityTarget(sourceGUID,targetGUID)
+    end
 	for entryId,entry in pairs(assignmentRegistry) do
 		if entry.sourceGUID==sourceGUID then assignmentRegistry[entryId]=nil end
 	end
@@ -25520,6 +25446,21 @@ end
 -- Counts preserve repeated Influence arrows. A normal source uses the set
 -- version above; a Psychic Influence source can spend more than one point
 -- on a secondary enemy without duplicating any points in the calculator.
+-- Stable user targeting order. Repeated legacy arrows are deduplicated by
+-- the automatic pool planner, not by changing Cumbersome's point counts.
+function attackAssignmentsOrderedTargets()
+    local result={}
+    for id,entry in pairs(assignmentRegistry) do
+        result[#result+1]={sourceKey=entry.sourceGUID,targetGUID=entry.targetGUID,
+            order=tonumber(id) or math.huge,id=tostring(id)}
+    end
+    table.sort(result,function(a,b)
+        if a.order~=b.order then return a.order<b.order end
+        return a.id<b.id
+    end)
+    return result
+end
+
 function attackAssignmentsTargetCounts(sourceGUID)
     local targets={}
     for _,entry in pairs(assignmentRegistry) do
@@ -25537,15 +25478,20 @@ function attackAssignmentsRemove(id)
 	return removeAssignment(tostring(id))
 end
 
-function attackAssignmentsClearForObject(objectOrGUID)
+-- An exact source cleanup must not cancel another permission on the same card.
+function attackAssignmentsClearForObject(objectOrGUID,exactSource)
 	local guid=type(objectOrGUID)=="string" and objectOrGUID
 		or (objectOrGUID~=nil and objectOrGUID.guid or nil)
 	if guid==nil then return 0 end
+    local function matches(sourceKey)
+        if exactSource then return sourceKey==guid end
+        return assignmentKeyMatches(sourceKey,guid)
+    end
 	local remove={}
 	for id,entry in pairs(assignmentRegistry) do
         if not (combatCommittedSource~=nil and combatCommittedSource(entry.sourceGUID))
-            and (assignmentKeyMatches(entry.sourceGUID,guid)
-                or entry.targetGUID==guid) then remove[#remove+1]=id end
+            and (matches(entry.sourceGUID)
+                or (not exactSource and entry.targetGUID==guid)) then remove[#remove+1]=id end
 	end
     local affected={}
 	for _,id in ipairs(remove) do
@@ -25555,7 +25501,7 @@ function attackAssignmentsClearForObject(objectOrGUID)
     for sourceGUID in pairs(affected) do reconcileRemainingSourceTarget(sourceGUID) end
 	local pendingRemoved=false
 	for color,pending in pairs(targetingByPlayer) do
-		if assignmentKeyMatches(pending.sourceGUID,guid) then
+		if matches(pending.sourceGUID) then
 			targetingByPlayer[color]=nil
 			pendingRemoved=true
 		end
@@ -25671,150 +25617,6 @@ function attackAssignmentsRestore()
 	refreshRenderedLines()
 	scheduleRefresh()
 end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Storage only: does not authorize a participant or begin a transaction.
--- The active turn keeps its original save field; other seats are independent.
-local M={}
-local function valid(seat)
-    return type(seat)=="number" and seat%1==0 and seat>=1 and seat<=4
-end
-function M.activeSeat(state,order)
-    local player=state and order and order[state.turnNumber]
-    return player and player.seatPos or nil
-end
-function M.peek(state,seat)
-    if not state or not valid(seat) then return nil end
-    local ledger=state.combatWoundApplication
-    if type(ledger)=="table" and ledger.seat==seat then return ledger end
-    local others=state.combatWoundApplicationsBySeat
-    if type(others)~="table" then return nil end
-    ledger=others[tostring(seat)]
-    if type(ledger)=="table" and ledger.seat==seat then return ledger end
-    return nil
-end
--- The confirmed transaction owns an exact ledger, not just a seat number.
--- For now this deliberately authorizes only the active seat. A future co-op
--- authorization policy can replace that gate without reselecting the ledger.
-function M.matchesActiveTransaction(state,order,transaction)
-    if type(transaction)~="table" or not state or not valid(transaction.seat)
-        or type(transaction.ledger)~="table" then return false end
-    return transaction.turn==state.turnNumber
-        and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CombatParticipants").activeIndex(
-            state,order,transaction.seat)~=nil
-        and M.peek(state,transaction.seat)==transaction.ledger
-end
-local function new(seat)
-    return {seat=seat,applied={},cards={},preview={},hasPreview=false,
-        playDiscardApplied={},handDiscardApplied=false}
-end
-function M.ensure(state,seat,activeSeat)
-    if not state or not valid(seat) or not valid(activeSeat) then return nil end
-    local ledger
-    if seat==activeSeat then
-        ledger=state.combatWoundApplication
-        if type(ledger)~="table" or ledger.seat~=seat then
-            -- Do not promote a planning preview to a live commitment.
-            ledger=new(seat)
-            state.combatWoundApplication=ledger
-        end
-        local others=state.combatWoundApplicationsBySeat
-        if type(others)=="table" then others[tostring(seat)]=nil end
-    else
-        if type(state.combatWoundApplication)=="table"
-            and state.combatWoundApplication.seat==seat then return nil end
-        local others=state.combatWoundApplicationsBySeat
-        if type(others)~="table" then others={} state.combatWoundApplicationsBySeat=others end
-        ledger=others[tostring(seat)]
-        if type(ledger)~="table" or ledger.seat~=seat then
-            ledger=new(seat)
-            others[tostring(seat)]=ledger
-        end
-    end
-    ledger.applied=ledger.applied or {}
-    ledger.cards=ledger.cards or {}
-    ledger.preview=ledger.preview or {}
-    ledger.playDiscardApplied=ledger.playDiscardApplied or {}
-    if ledger.handDiscardApplied==nil then ledger.handDiscardApplied=false end
-    return ledger
-end
-function M.clearSeat(state,seat)
-    if not state or not valid(seat) then return end
-    if type(state.combatWoundApplication)=="table" and state.combatWoundApplication.seat==seat then
-        state.combatWoundApplication=nil
-    end
-    local others=state.combatWoundApplicationsBySeat
-    if type(others)=="table" then
-        others[tostring(seat)]=nil
-        if next(others)==nil then state.combatWoundApplicationsBySeat=nil end
-    end
-end
-function M.clearTurn(state)
-    if not state then return end
-    state.combatWoundApplication=nil
-    state.combatWoundApplicationsBySeat=nil
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.CombatParticipants", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Eligibility is not permission to run the calculator or transfer cards.
--- The existing turn engine owns combat completion and rewards.
-local M={}
-local function validSeat(seat)
-    return type(seat)=="number" and seat%1==0 and seat>=1 and seat<=4
-end
-local function heroAt(state,order,index,seat)
-    local hero=type(order)=="table" and order[index] or nil
-    local dummy=state and state.positionMageKnight and state.positionMageKnight[5]
-    return type(hero)=="table" and validSeat(seat)
-        and hero.seatPos==seat and hero.mage~="Dummy"
-        and (dummy==nil or hero.mage~=dummy)
-end
-function M.activeIndex(state,order,seat)
-    local index=state and state.turnNumber
-    if type(index)=="number" and heroAt(state,order,index,seat) then return index end
-    return nil
-end
--- Initially support only ordinary distributed city combat. Shared leaders,
--- Dragon heads, Horsemen and Volkare need their own consequence policies.
--- The roster is keyed by turn-order index, NOT physical hero seat.
-function M.pendingCoopIndex(state,order,seat,observe)
-    if not validSeat(seat) or type(state)~="table" or type(order)~="table"
-        or state.coopAssaultPhase~="combat" or state.coopAssaultType~="city"
-        or state.coopAssaultCityGUID==nil or state.preEndTurn==true
-        or state.coopCombatHandoffReady==true
-        or type(state.coopAssaultParticipants)~="table"
-        or type(state.skipTurn)~="table" or type(observe)~="function" then return nil end
-    for index,participant in pairs(state.coopAssaultParticipants) do
-        if type(index)=="number" and index~=state.turnNumber
-            and type(participant)=="table" and heroAt(state,order,index,seat)
-            and state.skipTurn[index]==nil then
-            local observed=observe(index,order[index])
-            -- Match the existing coopAssaultPendingCombat predicate:
-            -- reserved face-down turn token, no skip marker, active hero.
-            if type(observed)=="table" and observed.inactive==false
-                and observed.tokenFaceDown==true then return index end
-        end
-    end
-    return nil
-end
--- Black/multihand retains its active-turn-only editing behavior. The
--- caller supplies the actual seated-colour and legalPlayerCheck results.
-function M.editorIndex(state,order,seat,color,allowCoop,activeEditor,observe,offTurnEditor)
-    if type(color)~="string" or color=="Grey" or color=="" then return nil end
-    local active=M.activeIndex(state,order,seat)
-    if active~=nil then
-        if type(activeEditor)=="function" and activeEditor(color)==true then return active end
-        return nil
-    end
-    if allowCoop~=true or color=="Black" or type(offTurnEditor)~="function" then return nil end
-    local pending=M.pendingCoopIndex(state,order,seat,observe)
-    if pending~=nil and offTurnEditor(color,seat)==true then return pending end
-    return nil
-end
-return M
 
 end)
 __bundle_register("PlayingGame.Combat.Combat", function(require, _LOADED, __bundle_register, __bundle_modules)
@@ -51818,5817 +51620,6 @@ publishPublicUICallbacks({
 })
 
 end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Probe", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Manual opt-in feasibility probe. NEVER run while playing a real game:
--- Global UI.setXmlTable rebuilds the entire UI. Reload a disposable save after.
-local panels=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SeatPanels")
-local reading=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.BasicRead")
-local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
-local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
-local shared=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SharedEffects")
-local links=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningLinks")
-local skills=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills")
-local skillLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkillLinks")
-local units=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningUnits")
-local combatRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
-local visual=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningVisuals")
-local damageRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDamage")
-local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
-local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
-local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
-local originalXml,contexts=nil,nil
-
-local function publishVisuals(context)
-    if resourceTrackerExperimentVisualSpecs==nil or not context.combatRead then return end
-    local preview=context.combatPreview
-    resourceTrackerExperimentVisualSpecs[context.seat]=context.expanded and not (preview and preview.lockInvalid) and visual.specs(preview) or nil
-    attackAssignmentsRefreshExperimentVisuals()
-end
-
-local function readBasic(context)
-    if context.basicRead~=true or not context.expanded then return false end
-    context.readCount=(context.readCount or 0)+1
-    local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.currentRound)..":"..tostring(gStates.dayRound)
-    if context.phaseEpoch~=epoch then
-        context.phaseEpoch=epoch
-        context.phaseLock=nil
-        context.phaseCandidate=nil
-    end
-    local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
-    local zone=guid~=nil and getObjectFromGUID(guid) or nil
-    if zone==nil then
-        context.readingText="No play area for this seat"
-        context.move=0
-        context.phaseCandidate=nil
-        context.combatPreview=context.phaseLock and {locked=true,lockInvalid=true,text="Draft locked: play area missing",damagePreview=context.phaseLock.damage,damageMode=context.damageDraft.mode==true} or nil
-        choices.setRows(context,{})
-        context.choiceLabel=choices.label(context)
-        context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
-    else
-        local objects=zone.getObjects()
-        local unitState=nil
-        local unitManaDeferred=false
-        local unitCounts,unitOwners=nil,nil
-        local observedMembers={}
-        for _,obj in ipairs(objects) do if obj.guid~=nil then observedMembers[obj.guid]=true end end
-        if context.unitRead then
-            unitState=unitLayoutResourceState(context.seat)
-            -- No activation survives an observed turn/round change. This
-            -- probe is not yet a replacement for the saved Unit history.
-            local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.roundNumber)..":"..tostring(gStates.dayRound)
-            units.observe(context,unitState,epoch)
-            local filtered={}
-            local unitGUIDs,areas={},{}
-            if context.unitManaRead then
-                local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
-                local unitZone=unitGUID and getObjectFromGUID(unitGUID)
-                local unitObjects=unitZone and unitZone.getObjects() or {}
-                for _,obj in ipairs(unitObjects) do if obj.guid~=nil then observedMembers[obj.guid]=true end end
-                unitCounts,unitOwners=units.payments(unitState,objects,unitObjects,physical)
-            end
-            for _,entry in ipairs(unitState and unitState.units or {}) do
-                unitGUIDs[entry.guid]=true
-                areas[#areas+1]=physical.footprint(entry.unit)
-            end
-            -- A Unit-area card is never an ordinary Action. Mana directly
-            -- over a Unit is reserved out of this unpaid-ability slice.
-            for _,obj in ipairs(objects) do
-                local onUnit=false
-                if physical.manaColor(obj)~=nil then
-                    local pos=obj.getPosition()
-                    for _,area in ipairs(areas) do
-                        if math.abs((pos.x or pos[1])-area.x)<=area.halfX
-                            and math.abs((pos.z or pos[3])-area.z)<=area.halfZ then onUnit=true break end
-                    end
-                end
-                if context.unitManaRead then onUnit=unitOwners[obj.guid]~=nil end
-                if onUnit then
-                    if not context.unitManaRead then unitManaDeferred=true end
-                elseif not unitGUIDs[obj.guid] then filtered[#filtered+1]=obj end
-            end
-            objects=filtered
-        end
-        context.members=observedMembers
-        local playMembers={}
-        for _,obj in ipairs(objects) do if obj.guid~=nil then playMembers[obj.guid]=true end end
-        context.inventoryRead=false
-        local planning=nil
-        if context.poweredRead then
-            local day=gStates~=nil and gStates.dayRound==true
-            for _,entry in ipairs(turnOrder or {}) do
-                if entry.seatPos==context.seat and (entry.avatarLocation=="dungeon" or entry.avatarLocation=="tomb") then day=false end
-            end
-            planning={day=day,choices=policy.newChoices(context.selections,physical.cardPosture),powered=policy.powered,
-                choiceControls=context.choiceControls}
-            if context.sharedRead then
-                planning.ruleAllowed=shared.ruleAllowed
-                if context.linkedRead then
-                    planning.ruleAllowed=shared.linkedRuleAllowed
-                    planning.resolveLinks=links.resolve
-                end
-                planning.sharedEffects=shared.new(planning.choices,physical,day,context.linkedRead)
-                if context.skillRead then
-                    local rules=skillResourceDefinitions or {}
-                    planning.skillRules=rules
-                    if context.skillLinkRead then
-                        planning.linkedSkill,planning.resolveSkillLinks=skillLinks.new(planning.choices,day,physical,rules)
-                    end
-                    planning.passiveSkill=function(obj)
-                        return physical.resourceObjectKind(obj)=="skill" and skills.allowed(rules[obj.guid],unitState~=nil)
-                    end
-                    for _,obj in ipairs(objects) do
-                        if planning.passiveSkill(obj) and rules[obj.guid].inventoryDistinctColors~=nil then
-                            context.inventoryRead=true break
-                        end
-                    end
-                    local inventory={}
-                    if context.inventoryRead then
-                        local crystalGUID=playerCrystalAreas and playerCrystalAreas[context.seat]
-                        local crystalZone=crystalGUID and getObjectFromGUID(crystalGUID)
-                        if crystalZone~=nil then
-                            inventory=skills.inventory(crystalZone.getObjects(),playMembers,isManaTokenFigurine,manaTokenColor)
-                        end
-                    end
-                    planning.skillEffect=skills.new(planning.choices,day,inventory,unitState)
-                end
-            end
-        end
-        local result=reading.scan(objects,gameCards or {},cardResourceDefinitions or {},{
-            readyForXZ=physical.readyForXZ,cardPosture=physical.cardPosture,
-            footprint=physical.footprint,manaColor=physical.manaColor,overlapArea=physical.overlapArea,
-            resourceObjectKind=physical.resourceObjectKind,
-            isMana=function(obj) return physical.manaColor(obj)~=nil end,
-            isOtherEffect=function(obj)
-                local kind=physical.resourceObjectKind(obj)
-                return kind=="skill" or kind=="factionReward" or kind=="unit" or kind=="puppet"
-            end
-        },planning)
-        if context.unitRead and unitState~=nil then
-            local records,rows=units.evaluate(context,unitState,unitResourceDefinitions or {},planning.day,unitCounts)
-            units.append(result,records,rows,context.choiceControls)
-        end
-        if context.combatRead then
-            local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ)
-            for _,record in ipairs(result.observed or {}) do
-                local obj=getObjectFromGUID(record.guid)
-                if obj~=nil then record.label=obj.getName() end
-            end
-            local combatDraft=context.phaseLock and phase.copy(context.combatDraft) or context.combatDraft
-            local damageDraft=context.phaseLock and phase.copy(context.damageDraft) or context.damageDraft
-            context.combatPreview=combatRead.calculate(enemies,result,combatDraft)
-            local level=1
-            for _,entry in ipairs(turnOrder or {}) do if entry.seatPos==context.seat then level=entry.level break end end
-            local eligible=damageRead.units(unitState,gameCards or {})
-            -- Site-restricted fights and unsupported enemy modifiers already defer in combatRead.
-            local heroArmour=damageRead.heroArmour(level,unitState and unitState.nativeCommandCount)
-            local damage=damageRead.calculate(context.combatPreview,damageDraft,eligible,heroArmour,gameCards or {})
-            if context.combatPreview then
-                context.combatPreview.damagePreview=damage
-                context.combatPreview.damageMode=damageDraft.mode==true
-            end
-            result.unitManaDeferred=unitManaDeferred
-            local candidate,reason=phase.candidate(context.combatPreview,result,combatDraft,damageDraft,eligible,heroArmour,epoch)
-            context.phaseCandidate=candidate
-            if context.phaseLock then
-                if phase.check(context.phaseLock,candidate) then
-                    context.combatDraft=combatDraft
-                    context.combatPreview.locked=true
-                    context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)
-                    context.combatPreview.damageMode=context.damageDraft.mode==true
-                    context.combatPreview.attackRows=phase.attackRows(context.combatPreview)
-                    context.combatPreview.targetLabel=phase.targetLabel(context.combatPreview.attackRows,context.combatDraft)
-                else
-                    -- Keep the frozen damage even when a physical change makes
-                    -- the new calculation invalid. No new verdict or arrows.
-                    context.combatPreview={locked=true,lockInvalid=true,
-                        text="Draft locked: defense changed\nRestore early resources or reset draft",
-                        damagePreview=phase.copy(context.phaseLock.damage),damageMode=context.damageDraft.mode==true}
-                end
-            elseif context.combatPreview then
-                context.combatPreview.canLock=candidate~=nil
-                context.combatPreview.lockReason=reason
-            end
-        end
-        context.move=reading.familyTotal(result,"move")
-        context.readingText=reading.summary(result)..(unitManaDeferred and " / unit mana deferred" or "")
-        choices.setRows(context,result.choiceRows)
-        context.choiceLabel=choices.label(context)
-        -- The TTS console abbreviates deeply nested report tables. Flatten
-        -- each observed card so its posture and exact resources remain visible.
-        local details={}
-        for _,entry in ipairs(result.observed) do
-            local fields={}
-            for key,value in pairs(entry.resources or {}) do fields[#fields+1]=key.."="..tostring(value) end
-            table.sort(fields)
-            details[#details+1]=entry.guid.." "..entry.rule.." "..tostring(entry.posture or "unsupported")
-                ..(entry.powered and " powered" or "").." "..table.concat(fields," ")..(entry.skipped and " skipped" or "")
-                ..(entry.uncast and " uncast" or "")..(entry.partial and " partial" or "")
-                ..(entry.linkedBy and " boosted by "..entry.linkedBy or "")
-                ..(entry.linkedTarget and " linked to "..entry.linkedTarget or "")
-                ..(entry.consumedBy and " discarded by "..entry.consumedBy or "")
-        end
-        context.lastRead={seat=context.seat,hero=context.hero,zone=guid,refresh=context.readCount,
-            recognized=result.recognized,skipped=result.unsupported,totals=result.totals,
-            cards=table.concat(details,"; "),unsettled=result.unsettled,
-            manaDeferred=result.manaDeferred,manaAssigned=result.manaAssigned,unitManaDeferred=unitManaDeferred,unitManaOwners=unitOwners,combat=context.combatPreview}
-        local cards={}
-        for _,obj in ipairs(objects) do
-            if obj.type=="Card" then cards[#cards+1]=tostring(obj.guid)..":"..tostring(obj.getName()) end
-        end
-        print("Multiplayer read: seat "..context.seat.." / "..tostring(context.hero or "UNUSED")
-            .." zone="..tostring(guid).." cards=["..table.concat(cards,", ").."] "
-            .."read="..result.recognized.." skipped="..result.unsupported)
-    end
-    publishVisuals(context)
-    panels.render(UI,context)
-    return true
-end
-
-local function refreshBasic(context)
-    if context.basicRead~=true or not context.expanded then return false end
-    local ok,result=pcall(readBasic,context)
-    if ok then return result end
-    context.move=0
-    context.readingText="Read failed; see console"
-    context.phaseCandidate=nil
-    context.combatPreview=context.phaseLock and {locked=true,lockInvalid=true,text="Draft locked: read failed",damagePreview=phase.copy(context.phaseLock.damage),damageMode=context.damageDraft.mode==true} or nil
-    choices.setRows(context,{})
-    context.choiceLabel=choices.label(context)
-    context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error=tostring(result)}
-    publishVisuals(context)
-    panels.render(UI,context)
-    print("Multiplayer read failed: seat "..context.seat.." / "..tostring(context.hero)..": "..tostring(result))
-    return false
-end
-
-local eventDeps={
-    valid=function(context)
-        return contexts~=nil and contexts[context.seat]==context and context.autoRead==true
-            and context.ready==true and context.expanded==true and not UI.loading
-    end,
-    getObject=function(guid) return getObjectFromGUID(guid) end,
-    ready=physical.readyForXZ,
-    wait=function(callback,frames) safeWaitFrames("MultiplayerCalculatorProbe",callback,frames) end,
-    refresh=refreshBasic,
-    unitRelevant=function(context,obj)
-        return context.unitRead==true and (unitLayoutIsUnit(obj) or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj)
-            or physical.manaColor(obj)~=nil)
-    end,
-    inventoryRelevant=function(context,obj)
-        return context.inventoryRead==true and isManaTokenFigurine(obj)
-    end,
-    relevant=function(obj)
-        return obj.type=="Card" or obj.type=="Dice" or physical.resourceObjectKind(obj)~=nil
-            or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj) or combatRead.isEnemy(obj,monsterPugs or {})
-    end,
-    inside=function(context,obj)
-        local guid=playerPlayAreas~=nil and playerPlayAreas[context.seat] or nil
-        local zone=guid~=nil and getObjectFromGUID(guid) or nil
-        if zone~=nil and physical.zoneFootprintContainsXZ(obj,zone) then return true end
-        if context.unitRead and (unitLayoutIsUnit(obj) or unitLayoutIsCommand(obj) or unitLayoutIsWound(obj)
-            or physical.manaColor(obj)~=nil) then
-            local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
-            local unitZone=unitGUID and getObjectFromGUID(unitGUID)
-            if unitZone~=nil and physical.zoneFootprintContainsXZ(obj,unitZone) then return true end
-        end
-        if context.inventoryRead and isManaTokenFigurine(obj) then
-            local crystalGUID=playerCrystalAreas and playerCrystalAreas[context.seat]
-            local crystalZone=crystalGUID and getObjectFromGUID(crystalGUID)
-            return crystalZone~=nil and physical.zoneFootprintContainsXZ(obj,crystalZone)
-        end
-        return false
-    end
-}
-
-function resourceTrackerExperimentNoop() end
-
-function resourceTrackerExperimentStart(options)
-    if originalXml~=nil then return false,"Probe already running" end
-    options=type(options)=="table" and options or {}
-    local seats=options.seatColors
-    local dummyMage=gStates~=nil and gStates.positionMageKnight~=nil and gStates.positionMageKnight[5] or nil
-    local heroes,dummySeats=reading.heroSeats(turnOrder,dummyMage,positionToColor)
-    if seats~=nil and (options.basicRead==true or options.poweredRead==true) then
-        local filtered={}
-        for seat,color in pairs(seats) do
-            if heroes[seat]~=nil and not dummySeats[seat] then filtered[seat]=color
-            else print("Multiplayer probe: ignoring non-hero seat "..tostring(seat)) end
-        end
-        seats=filtered
-    end
-    if seats==nil then
-        seats={}
-        for seat,hero in pairs(heroes) do
-            local color=hero.color
-            if color~="Black" and color~="Grey" then seats[seat]=color
-            elseif options.showAllOnBlack==true then
-                -- Black-only fallback for an occupied mat without a resolved
-                -- player colour. Unique synthetic labels are not TTS colours,
-                -- so use Black visibility only (handled by SeatPanels).
-                seats[seat]="Black"
-            end
-        end
-    end
-    local xml=UI.getXmlTable()
-    local ok,combined,newContexts,stats=pcall(panels.build,xml,seats,options.maxEnemyRows,options.showAllOnBlack,options.poweredRead==true and options.choiceControls==true,options.poweredRead==true and options.combatRead==true)
-    if not ok then print("Multiplayer probe: "..tostring(combined)) return false end
-    originalXml,contexts=xml,newContexts
-    if options.poweredRead==true and options.combatRead==true then resourceTrackerExperimentVisualSpecs={} end
-    for seat,context in pairs(newContexts) do
-        context.basicRead=options.basicRead==true or options.poweredRead==true
-        context.poweredRead=options.poweredRead==true
-        context.sharedRead=context.poweredRead and options.sharedRead==true
-        context.linkedRead=context.sharedRead and options.linkedRead==true
-        context.skillRead=context.sharedRead and options.skillRead==true
-        context.skillLinkRead=context.skillRead and options.skillLinkRead==true
-        context.unitRead=context.sharedRead and options.unitRead==true
-        context.unitManaRead=context.unitRead and options.unitManaRead==true
-        context.combatRead=context.poweredRead and options.combatRead==true
-        context.combatDraft={assignments={}}
-        context.damageDraft={targets={}}
-        context.phaseLock=nil
-        units.reset(context)
-        context.autoRead=options.autoRead==true and context.basicRead
-        context.choiceControls=context.poweredRead and options.choiceControls==true
-        context.selections={}
-        context.members={}
-        context.ready=false
-        context.hero=heroes[seat]~=nil and heroes[seat].mage or nil
-        print("Multiplayer probe: seat "..seat.." / "..tostring(context.hero or "UNUSED")
-            .." / "..context.color.." / zone "..tostring(playerPlayAreas~=nil and playerPlayAreas[seat] or nil))
-        if heroes[seat]==nil then print("Multiplayer probe: WARNING requested seat "..seat.." is not in turnOrder") end
-    end
-    local applied,err=pcall(UI.setXmlTable,combined)
-    if not applied or err==false then
-        print("Multiplayer probe UI failed: "..tostring(err))
-        resourceTrackerExperimentStop()
-        return false
-    end
-    print("Multiplayer probe: "..stats.seats.." seats, "..stats.baseNodes.." original nodes + "..stats.nodes.." probe nodes = "..stats.totalNodes)
-    -- TTS explicitly warns that attributes are stale while UI.loading is true.
-    -- Wait for the rebuild, not a fixed number of frames.
-    safeWaitCondition("MultiplayerCalculatorProbe",function()
-        if contexts~=newContexts then return end
-        for seat,context in pairs(newContexts) do
-            local root=UI.getAttribute(panels.id(seat,"ResourceTracker"),"visibility")
-            local combat=UI.getAttribute(panels.id(seat,"CombatEnemyPanel"),"visibility")
-            if root~=context.visibility or combat~=context.visibility then
-                print("Multiplayer probe: seat "..seat.." UI missing or visibility mismatch; reload the test save")
-            else
-                panels.initialize(UI,context)
-                context.ready=true
-                if context.basicRead then refreshBasic(context) end
-                print("Multiplayer probe: seat "..seat.." ("..context.visibility..") roots found")
-                local diagnosticIDs={"ResourceTrackerDetail","resourceTrackerText","MovemAmountPlainText","Canary"}
-                if not context.combatRead then diagnosticIDs[#diagnosticIDs+1]="CombatEnemyRow1Name" end
-                for _,id in ipairs(diagnosticIDs) do
-                    local qualified=panels.id(seat,id)
-                    print("  "..id.." active="..tostring(UI.getAttribute(qualified,"active"))
-                        .." text="..tostring(UI.getAttribute(qualified,"text")))
-                end
-            end
-        end
-    end,function() return contexts~=newContexts or UI.loading~=true end,15,function()
-        if contexts==newContexts then print("Multiplayer probe: UI rebuild still loading; reload the disposable save") end
-    end)
-    if options.autoRead==true then
-        -- Install the hook only for an explicitly started probe. Ordinary
-        -- games pay only a nil check at the existing object event boundaries.
-        resourceTrackerExperimentEvents={
-            zone=function(ctx) if contexts~=nil then scheduler.zone(contexts,ctx,eventDeps) end end,
-            moved=function(obj) if contexts~=nil then scheduler.object(contexts,obj,false,eventDeps) end end,
-            randomized=function(obj) if contexts~=nil then scheduler.object(contexts,obj,true,eventDeps) end end
-        }
-    end
-    return stats
-end
-
--- Compact opt-in entry point. Default is the single-machine Black test.
--- Separate-client tests can pass {showAllOnBlack=false}; neither mode
--- grants game-action authority or makes an experimental draft authoritative.
-function resourceTrackerExperimentStartAll(options)
-    local showAllOnBlack=type(options)~="table" or options.showAllOnBlack~=false
-    return resourceTrackerExperimentStart({maxEnemyRows=1,showAllOnBlack=showAllOnBlack,
-        poweredRead=true,autoRead=true,choiceControls=true,sharedRead=true,
-        linkedRead=true,skillRead=true,unitRead=true,unitManaRead=true,skillLinkRead=true,combatRead=true})
-end
-
-function resourceTrackerExperimentClick(player,button,id)
-    if contexts==nil or player==nil then return end
-    local context,action=panels.click(contexts,player.color,button,id)
-    if context~=nil then
-        if action=="phaseLock" then
-            if context.phaseLock then
-                if button=="-2" then context.phaseLock=nil else return end
-            else
-                if button~="-1" or context.pendingRead~=nil then return end
-                local displayed=context.phaseCandidate
-                if not displayed then return end
-                -- Refresh the current physical snapshot before locking.
-                if not refreshBasic(context) or not phase.check(displayed,context.phaseCandidate) then return end
-                context.phaseLock=phase.begin(context.phaseCandidate)
-                context.damageDraft.mode=false
-            end
-        elseif context.phaseLock and action=="damageMode" then
-            if button~="-1" then return end
-            context.damageDraft.mode=not context.damageDraft.mode
-        elseif context.phaseLock and (action=="damageAttack" or action=="damageUnit" or action=="group") then
-            return
-        elseif context.phaseLock and action=="target" then
-            local preview=context.combatPreview
-            if not preview or preview.lockInvalid or context.pendingRead~=nil then return end
-            phase.clickTarget(preview.attackRows,context.combatDraft,button)
-        elseif action=="damageMode" or action=="damageAttack" or action=="damageUnit" then
-            if context.pendingRead~=nil then scheduler.cancel(context) refreshBasic(context) return end
-            damageRead.click(context.combatPreview and context.combatPreview.damagePreview,context.damageDraft,action,button)
-        elseif action=="target" or action=="enemy" or action=="group" then
-            if context.pendingRead~=nil then
-                scheduler.cancel(context)
-                refreshBasic(context)
-                return -- stale display: require a click on the refreshed rows
-            end
-            combatRead.click(context.combatPreview,context.combatDraft,action,button)
-        elseif action=="choice" then
-            local function valid(row)
-                if row.kind=="unit" then
-                    if not context.unitRead or not context.unitActive[row.guid] then return false end
-                    local state=unitLayoutResourceState(context.seat)
-                    for _,entry in ipairs(state and state.units or {}) do
-                        if entry.guid==row.guid then return not entry.ready and entry.unwounded end
-                    end
-                    return false
-                end
-                local guid=playerPlayAreas[context.seat]
-                local zone=guid~=nil and getObjectFromGUID(guid) or nil
-                if zone==nil then return false end
-                for _,obj in ipairs(zone.getObjects()) do
-                    if obj.guid==row.guid and physical.readyForXZ(obj) then
-                        if row.kind=="skill" then
-                            return context.skillRead and physical.resourceObjectKind(obj)=="skill"
-                                and skills.allowed(skillResourceDefinitions[obj.guid],context.unitRead)
-                                and (obj.is_face_down==true)==row.faceDown
-                        end
-                        if obj.type=="Card" and obj.is_face_down~=true then
-                            return physical.cardPosture(obj)==(row.sideways and "sideways" or "upright")
-                        end
-                    end
-                end
-                return false
-            end
-            local changed=choices.click(context,button,valid)
-            if changed=="navigate" then
-                context.choiceLabel=choices.label(context)
-                panels.render(UI,context)
-                return
-            end
-            -- Invalid/stale choice: refresh without mutating a different card.
-        end
-        scheduler.cancel(context)
-        if context.basicRead and context.expanded then refreshBasic(context)
-        else
-            if context.unitRead and not context.expanded and not context.phaseLock then units.reset(context) end
-            publishVisuals(context)
-            panels.render(UI,context)
-        end
-    end
-end
-
--- Console/test-script convenience only; no automatic scanning or polling.
-function resourceTrackerExperimentRefresh()
-    if contexts==nil or UI.loading then return false end
-    local report={}
-    for seat=1,4 do
-        local context=contexts[seat]
-        if context~=nil and context.basicRead then
-            if context.expanded then
-                scheduler.cancel(context)
-                refreshBasic(context)
-                report[#report+1]=context.lastRead
-            else
-                report[#report+1]={seat=seat,hero=context.hero,minimized=true}
-            end
-        end
-    end
-    -- Return plain Lua data: TTS's Lua console displays Global.call results
-    -- even when ordinary script print messages are not visible in game chat.
-    return report
-end
-
--- Manual test command only: set a seat-owned choice without invoking an
--- object callback or saving a card choice into the actual game.
-function resourceTrackerExperimentSelect(options)
-    if contexts==nil or type(options)~="table" or UI.loading then return false end
-    local context=contexts[options.seat]
-    if context==nil or not context.poweredRead or type(options.guid)~="string"
-        or type(options.effect)~="string" then return false end
-    local zoneGUID=playerPlayAreas[context.seat]
-    local zone=zoneGUID~=nil and getObjectFromGUID(zoneGUID) or nil
-    if zone==nil then return false end
-    local found=false
-    for _,obj in ipairs(zone.getObjects()) do
-        if obj.guid==options.guid and obj.type=="Card" then found=true break end
-    end
-    if not found then return false end
-    local selected=context.selections[options.guid] or {}
-    if options.sideways==true then selected.sideways=options.effect else selected.effect=options.effect end
-    context.selections[options.guid]=selected
-    refreshBasic(context)
-    return context.lastRead
-end
-
-function resourceTrackerExperimentStop()
-    if originalXml==nil then return false end
-    local xml=originalXml
-    resourceTrackerExperimentEvents=nil
-    if resourceTrackerExperimentVisualSpecs~=nil then
-        resourceTrackerExperimentVisualSpecs=nil
-        attackAssignmentsRefreshExperimentVisuals()
-    end
-    for _,context in pairs(contexts or {}) do scheduler.cancel(context) end
-    originalXml,contexts=nil,nil
-    local ok,err=pcall(UI.setXmlTable,xml)
-    if not ok then print("Multiplayer probe restore failed: "..tostring(err)) end
-    return ok
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Pure view state for the temporary independent option selector.
--- No gameplay callback, global selection or saved state is used.
-local M={}
-function M.current(context)
-    local rows=context.choiceRows or {}
-    for i,row in ipairs(rows) do
-        if row.guid==context.choiceGUID then return row,i end
-    end
-    return rows[1],1
-end
-function M.setRows(context,rows)
-    context.choiceRows=rows or {}
-    local row=M.current(context)
-    context.choiceGUID=row and row.guid or false
-end
-function M.label(context)
-    local row,index=M.current(context)
-    if not row then return "No resource choices" end
-    local label="Choose"
-    for _,option in ipairs(row.options) do
-        if option.key==row.selected then label=option.label break end
-    end
-    return tostring(index).."/"..#context.choiceRows.." "..row.name..": "..label
-end
-function M.click(context,button,valid)
-    if not context.expanded or not context.choiceControls then return false end
-    local row,index=M.current(context)
-    if not row then return false end
-    if button=="-2" then
-        local nextRow=context.choiceRows[index%#context.choiceRows+1]
-        context.choiceGUID=nextRow.guid
-        return "navigate"
-    end
-    if button~="-1" or not valid(row) then return false end
-    local current=0
-    for i,option in ipairs(row.options) do
-        if option.key==row.selected then current=i break end
-    end
-    local option=row.options[current%#row.options+1]
-    local selected=context.selections[row.guid] or {}
-    if row.sideways then selected.sideways=option.key else selected.effect=option.key end
-    context.selections[row.guid]=selected
-    return "changed"
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Event-driven, seat-local coalescing. No global polling or UI rebuild.
--- Only dirty objects are sampled while a request is pending.
-local M={}
-function M.cancel(context)
-    context.pendingRead=nil
-end
-function M.queue(context,guid,waitForDie,deps)
-    if not deps.valid(context) then return end
-    local pending=context.pendingRead
-    if pending~=nil then
-        if guid~=nil then pending.guids[guid]=pending.guids[guid] or waitForDie==true end
-        pending.quiet=0
-        return
-    end
-    pending={guids={},quiet=0,attempts=0}
-    if guid~=nil then pending.guids[guid]=waitForDie==true end
-    context.pendingRead=pending
-    local function sample()
-        if context.pendingRead~=pending or not deps.valid(context) then return end
-        pending.attempts=pending.attempts+1
-        local ready=true
-        for id,die in pairs(pending.guids) do
-            local obj=deps.getObject(id)
-            if obj~=nil and (not deps.ready(obj) or (die and obj.resting==false)) then ready=false end
-        end
-        if ready then pending.quiet=pending.quiet+1 else pending.quiet=0 end
-        -- Two quiet samples allow delayed zone/rotation events to coalesce.
-        -- Bound the wait for a perpetually wobbling die or held object.
-        if pending.quiet<2 and pending.attempts<120 then
-            deps.wait(sample,6)
-            return
-        end
-        context.pendingRead=nil
-        if deps.valid(context) then deps.refresh(context) end
-    end
-    deps.wait(sample,6)
-end
-function M.zone(contexts,ctx,deps)
-    if ctx==nil or ctx.zoneInfo==nil or ctx.obj==nil then return end
-    local context=contexts[ctx.zoneInfo.seatPos]
-    if context==nil or not deps.valid(context) then return end
-    if ctx.zoneInfo.kind=="unit" then
-        if deps.unitRelevant and deps.unitRelevant(context,ctx.obj) then
-            M.queue(context,ctx.objGUID,ctx.obj.type=="Dice",deps)
-        end
-        return
-    end
-    if ctx.zoneInfo.kind=="crystal" then
-        if deps.inventoryRelevant and deps.inventoryRelevant(context,ctx.obj) then
-            M.queue(context,ctx.objGUID,false,deps)
-        end
-        return
-    end
-    if ctx.zoneInfo.kind~="play" or not deps.relevant(ctx.obj) then return end
-    context.members=context.members or {}
-    context.members[ctx.objGUID]=true
-    M.queue(context,ctx.objGUID,ctx.obj.type=="Dice",deps)
-end
-function M.object(contexts,obj,waitForDie,deps)
-    if obj==nil or obj.guid==nil or not deps.relevant(obj) then return end
-    for _,context in pairs(contexts) do
-        if deps.valid(context) and ((context.members~=nil and context.members[obj.guid])
-            or deps.inside(context,obj)) then
-            M.queue(context,obj.guid,waitForDie==true or obj.type=="Dice",deps)
-        end
-    end
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Conservative, reversible test lock. Never invokes the authoritative wound
--- ledger or commits physical wounds. Only plain Lua snapshots are retained.
-local damage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.DamageCalculation").preparation(function() return nil end)
-local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
-local M={}
-function M.copy(value)
-    if type(value)~="table" then return value end
-    local out={}
-    for key,item in pairs(value) do out[key]=M.copy(item) end
-    return out
-end
-local function equal(a,b)
-    if type(a)~=type(b) then return false end
-    if type(a)~="table" then return a==b end
-    for key,value in pairs(a) do if not equal(value,b[key]) then return false end end
-    for key in pairs(b) do if a[key]==nil then return false end end
-    return true
-end
-local function earlyFields(resources)
-    local out={}
-    for key,value in pairs(resources or {}) do
-        if type(key)=="string" and type(value)=="number" and value~=0
-            and (key:match("^block") or key:match("^ranged") or key:match("^siege")) then
-            out[key]=value
-        end
-    end
-    return out
-end
-function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epoch)
-    if not preview or preview.deferred or not preview.damagePreview then return nil,"No supported fight" end
-    if (result.unsupported or 0)>0 or result.partial~=nil or result.manaDeferred or result.unsettled
-        or result.unitManaDeferred or preview.damagePreview.partial then return nil,"Partial or moving inputs" end
-    if preview.group and (preview.group.rangeConflict or preview.group.attackConflict) then return nil,"Group conflict" end
-    local early,targets,enemies={},{},{}
-    for _,record in ipairs(result.observed or {}) do
-        local fields=earlyFields(record.resources)
-        if next(fields)~=nil then early[record.guid]=fields end
-    end
-    for _,row in ipairs(preview.rows or {}) do
-        if row.target and (row.target.phase=="range" or row.target.phase=="block") then
-            targets[row.key]=row.target.key
-        end
-    end
-    for i,enemy in ipairs(preview.enemies or {preview}) do
-        if enemy.incomplete then return nil,"Partial enemy result" end
-        enemies[i]={guid=enemy.guid,armour=enemy.armour,range=enemy.range,
-            rangeDefeat=enemy.rangeDefeat==true,blocked=enemy.blocked==true,damage=enemy.damage}
-    end
-    local group={}
-    for guid,chosen in pairs(combatDraft.group or {}) do if chosen then group[guid]=true end end
-    return {epoch=epoch,early=early,earlyTargets=targets,enemies=enemies,group=group,
-        units=M.copy(units),heroArmour=heroArmour,damageTargets=M.copy(damageDraft.targets or {}),
-        outcome=damage.defenseOutcome(preview.damagePreview.items),
-        damage=M.copy(preview.damagePreview)}
-end
-function M.check(lock,candidate)
-    if not lock or not candidate then return false end
-    for _,key in ipairs({"epoch","early","earlyTargets","enemies","group","units","heroArmour","damageTargets"}) do
-        if not equal(lock[key],candidate[key]) then return false end
-    end
-    return damage.defenseOutcomeMatches(lock.outcome,candidate.damage.items)
-end
-function M.begin(candidate)
-    if not candidate then return nil end
-    return M.copy(candidate)
-end
--- The regular Attack selector must never offer early-phase destinations.
--- Keep the original full rows available to the arrow projection.
-function M.attackRows(preview)
-    local rows={}
-    for _,row in ipairs(preview and preview.rows or {}) do
-        if row.family~="block" and (not row.target or row.target.phase~="range") then
-            local copy=M.copy(row)
-            copy.options={}
-            for _,option in ipairs(row.options) do
-                if not option.enemy or option.phase=="attack" then copy.options[#copy.options+1]=option end
-            end
-            if #copy.options>1 then rows[#rows+1]=copy end
-        end
-    end
-    return rows
-end
-function M.targetLabel(rows,draft) return targeting.label(rows,draft) end
-function M.clickTarget(rows,draft,button) return targeting.click(rows,draft,button) end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets", function(require, _LOADED, __bundle_register, __bundle_modules)
--- One indivisible resource family of one physical source can have at most
--- one destination. All state belongs to the calling planning seat.
-local M={}
-local families={"ranged","siege","block","attack"}
-local function amountFor(resources,family)
-    local out,sum={},0
-    for _,suffix in ipairs({"","Fire","Ice","ColdFire","Psychic"}) do
-        local field=family..suffix
-        local value=resources[field]
-        if type(value)=="number" and value>0 then out[field]=value sum=sum+value end
-    end
-    return out,sum
-end
-function M.group(entries,draft)
-    local members,ids,live={},{},{}
-    for _,entry in ipairs(entries) do
-        live[entry.guid]=true
-        if draft.group and draft.group[entry.guid] then
-            members[#members+1]=entry
-            ids[#ids+1]=entry.guid
-        end
-    end
-    for guid in pairs(draft.group or {}) do if not live[guid] then draft.group[guid]=nil end end
-    table.sort(ids)
-    return members,#ids>=2 and ("group:"..table.concat(ids,",")) or nil
-end
-function M.rows(entries,records,draft,groupKey)
-    local rows,seen={},{}
-    for _,record in ipairs(records or {}) do
-        if type(record.resources)=="table" and not record.skipped then
-            for _,family in ipairs(families) do
-                local resources,sum=amountFor(record.resources,family)
-                local key=record.guid.."#"..family
-                if sum>0 and not seen[key] then
-                    seen[key]=true
-                    local row={key=key,guid=record.guid,family=family,resources=resources,
-                        label=(record.label or record.rule or record.guid).." "..family.." "..sum,options={{key="none",label="Unassigned"}}}
-                    for index,e in ipairs(entries) do
-                        local name=index..". "..e.data.name
-                        if family=="ranged" or family=="siege" then
-                            row.options[#row.options+1]={key=e.guid.."#range",enemy=e.guid,phase="range",label=name.." R/S"}
-                            row.options[#row.options+1]={key=e.guid.."#attack",enemy=e.guid,phase="attack",label=name.." Attack"}
-                        else
-                            row.options[#row.options+1]={key=e.guid.."#"..family,enemy=e.guid,phase=family,label=name}
-                        end
-                    end
-                    if groupKey and family~="block" then
-                        if family=="ranged" or family=="siege" then
-                            row.options[#row.options+1]={key=groupKey.."#range",enemy=groupKey,phase="range",label="Group R/S"}
-                        end
-                        row.options[#row.options+1]={key=groupKey.."#attack",enemy=groupKey,phase="attack",label="Group Attack"}
-                    end
-                    local selected=draft.assignments[key]
-                    for _,option in ipairs(row.options) do
-                        if option.key==selected and option.enemy then row.target=option break end
-                    end
-                    if not row.target then draft.assignments[key]=nil end
-                    rows[#rows+1]=row
-                end
-            end
-        end
-    end
-    for key in pairs(draft.assignments) do if not seen[key] then draft.assignments[key]=nil end end
-    table.sort(rows,function(a,b) return a.key<b.key end)
-    return rows
-end
-function M.current(rows,draft)
-    for i,row in ipairs(rows or {}) do if row.key==draft.cursor then return row,i end end
-    return (rows or {})[1],1
-end
-function M.label(rows,draft)
-    local row,index=M.current(rows,draft)
-    if not row then return "No combat resources" end
-    return index.."/"..#rows.." "..row.label.." > "..(row.target and row.target.label or "Unassigned")
-end
-function M.click(rows,draft,button)
-    local row,index=M.current(rows,draft)
-    if not row then return false end
-    if button=="-2" then
-        draft.cursor=rows[index%#rows+1].key
-        return "navigate"
-    end
-    if button~="-1" then return false end
-    local current=1
-    for i,option in ipairs(row.options) do
-        if row.target and option.key==row.target.key then current=i break end
-    end
-    local option=row.options[current%#row.options+1]
-    draft.assignments[row.key]=option.enemy and option.key or nil
-    draft.cursor=row.key
-    return "changed"
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.DamageCalculation", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Cohesive DamageCalculation services; preserve original lexical and factory boundaries.
-
--- DamagePreparation
-local preparation=(function()
--- Build fresh Damage-phase inputs and selected Hero mitigation records.
--- Physical assignment synchronization and Damage commitment remain with CardRecognition.
-return function(skillRuleOf)
-    local function build(entries,groups,rowBlock,damageUnits,selfWoundsEarly)
-        -- Block 6 (Utem Swordsmen) causes a Wound during Block, before any enemy
-        -- damage assignment; do not allow that Unit to absorb an enemy attack.
-        for guid in pairs(selfWoundsEarly) do
-            if damageUnits[guid]~=nil then damageUnits[guid].wounded=true end
-        end
-        local damageSpec={attacks={},units={}}
-        local damageItems={}
-        for guid,unit in pairs(damageUnits) do
-            if not unit.wounded then damageSpec.units[guid]=true end
-        end
-        for _,group in ipairs(groups) do
-            if not group.rangeDefeated and not group.destroyed then
-                for _,index in ipairs(group.members) do
-                    local unblocked=rowBlock[index].unblocked
-                    local last=0
-                    for attackIndex in pairs(unblocked) do last=math.max(last,attackIndex) end
-                    for attackIndex=1,last do
-                        local info=unblocked[attackIndex]
-                        if info~=nil and info.attack.owner~=nil
-                            and not entries[index].rangeDead then
-                            local attack=info.attack
-                            local item={key=attack.owner..":"..tostring(attack.slot),owner=attack.owner,type=attack.key,
-                                damage=info.damage,poison=attack.poison,paralyse=attack.paralyse,
-                                assassination=attack.assassination,firstDamageUnit=attack.firstDamageUnit}
-                            damageItems[#damageItems+1]=item
-                            rowBlock[index].damageItems[attackIndex]=item
-                            damageSpec.attacks[#damageSpec.attacks+1]={key=item.key,owner=item.owner,damage=item.damage,
-                                assassination=item.assassination,firstDamageUnit=item.firstDamageUnit}
-                        end
-                    end
-                end
-            end
-        end
-        return damageSpec,damageItems
-    end
-
-    local function mitigationFor(seatScan,damageItems,state)
-        local hardeningRecord=seatScan~=nil and seatScan.cards["0688d8"] or nil
-        local hardenedTarget=hardeningRecord~=nil and hardeningRecord.enemyGUID or nil
-        local mitigation=nil
-        if hardenedTarget~=nil then
-            local selected=state~=nil and state.battleHardenedAttackKey or nil
-            local available={}
-            for _,item in ipairs(damageItems) do
-                if item.owner==hardenedTarget
-                    or (state~=nil and state.attackedMonsters~=nil
-                        and state.attackedMonsters[item.owner]~=nil
-                        and state.attackedMonsters[item.owner][3]=="summoned"
-                        and state.attackedMonsters[item.owner][4]==hardenedTarget) then
-                    available[item.key]=true
-                end
-            end
-            -- An attack that was fully Blocked cannot consume Battle Hardened.
-            if selected~=nil and not available[selected] then selected=nil end
-            local rule=skillRuleOf("0688d8")
-            local spec=rule~=nil and rule.damageMitigation or nil
-            if spec~=nil then
-                mitigation={owner=hardenedTarget,attackKey=selected,
-                    physical=spec.physical or 2,nonphysical=spec.nonphysical or 1}
-            end
-        end
-        local elementRecord=seatScan~=nil and seatScan.cards["ae8673"] or nil
-        local elementTarget=elementRecord~=nil and elementRecord.enemyGUID or nil
-        local elementMitigation=nil
-        if elementTarget~=nil then
-            local selected=state~=nil and state.elementalResistanceAttackKey or nil
-            local available={}
-            for _,item in ipairs(damageItems) do
-                if item.owner==elementTarget
-                    or (state~=nil and state.attackedMonsters~=nil
-                        and state.attackedMonsters[item.owner]~=nil
-                        and state.attackedMonsters[item.owner][3]=="summoned"
-                        and state.attackedMonsters[item.owner][4]==elementTarget) then
-                    available[item.key]=true
-                end
-            end
-            if selected~=nil and not available[selected] then selected=nil end
-            elementMitigation={owner=elementTarget,attackKey=selected}
-        end
-        return mitigation,elementMitigation
-    end
-
-    -- Damage resolution can use at most one attack per mitigation effect.
-    -- Reuse these recorded values rather than resolving mutable live Units again.
-    local function restoreMitigations(results,mitigation,elementMitigation)
-        for key,result in pairs(results or {}) do
-            if mitigation~=nil and (result.prevented or 0)>0 then
-                mitigation.used=true
-                mitigation.appliedKey=key
-            end
-            if elementMitigation~=nil and (result.elementPrevented or 0)>0 then
-                elementMitigation.used=true
-                elementMitigation.appliedKey=key
-            end
-        end
-    end
-
-    -- The incoming damage boundary is independent of the cards used to Block.
-    -- Capture only rule-relevant inputs, not source GUIDs or display strings.
-    -- Keep the order: Unit reservations and one-use Hero mitigation may depend on it.
-    local function defenseOutcome(items)
-        local outcome={}
-        for i,item in ipairs(items or {}) do
-            outcome[i]={key=item.key,owner=item.owner,type=item.type,damage=item.damage,
-                poison=item.poison==true,paralyse=item.paralyse==true,
-                assassination=item.assassination==true,firstDamageUnit=item.firstDamageUnit}
-        end
-        return outcome
-    end
-
-    -- Conservative boundary for the first Flexible Defense implementation:
-    -- even an equal wound total is insufficient if a different attack reaches
-    -- Damage or changes its effective damage/traits. Frozen Damage results and
-    -- assignments can only be reused when these inputs are identical.
-    -- A missing snapshot (older saves) never authorizes a relaxed lock.
-    local function defenseOutcomeMatches(committed,items)
-        if type(committed)~="table" then return false end
-        local live=defenseOutcome(items)
-        if #committed~=#live then return false end
-        for i,expected in ipairs(committed) do
-            local actual=live[i]
-            for _,field in ipairs({"key","owner","type","damage","poison","paralyse",
-                "assassination","firstDamageUnit"}) do
-                if expected[field]~=actual[field] then return false end
-            end
-        end
-        return true
-    end
-
-    return {build=build,mitigationFor=mitigationFor,restoreMitigations=restoreMitigations,
-        defenseOutcome=defenseOutcome,defenseOutcomeMatches=defenseOutcomeMatches}
-end
-end)()
-
--- DamageResolution
-local resolution=(function()
--- Resolve damage against caller-supplied Units and Hero Armour in printed Attack order.
--- The coordinator owns persistent state, physical wounds and assignment choices.
-return function(cardDataOf,summonedBy,fortitudeUses)
-    -- Cold Fire only counts as resisted by a Unit with both Fire and Ice resistance. Psychic has no Unit resistance rule.
-    local function combatUnitResists(unit,attackKey)
-        if attackKey=="IF" then return unit.resist.F==true and unit.resist.I==true end
-        return unit.resist[attackKey]==true
-    end
-
-    -- items: {key,type,damage,poison,paralyse,assassination} in resolution order; targetsOf(key) lists the Unit GUIDs the player chose.
-    local function combatDamageResolve(items,units,heroArmour,targetsOf,mitigation,elementMitigation,ignoreFirstHeroWound,appliedDamage)
-        local used,results={},{}
-        -- Read committed Banner uses, but reserve new uses only within this preview.
-        local reservedFortitude={}
-        -- A boolean is the existing Veil of Mist single-use effect.
-        -- Numeric counts add independent Wound prevention sources (e.g. Cloak).
-        local remainingWoundPrevention=ignoreFirstHeroWound==true and 1
-            or math.max(0,tonumber(ignoreFirstHeroWound) or 0)
-        -- Reserve a Unit required to receive its own protected enemy's damage first.
-        -- An earlier, unrelated enemy must not consume that Unit before its forced assignment.
-        local reserved={}
-        for _,item in ipairs(items) do
-            local guid=item.firstDamageUnit
-            if guid~=nil and units[guid]~=nil and not units[guid].wounded then
-                reserved[guid]=item.key
-            end
-        end
-        for _,item in ipairs(items) do
-            local remaining=item.damage
-            local result={units={},heroWounds=0,discard=0,heroDamage=0,committedDestroyed={}}
-            -- After Apply Wounds removes a Paralyzed Unit from the board, that
-            -- Unit must still absorb its already-resolved share of this attack.
-            -- Otherwise a new scan would incorrectly wound the Hero again.
-            local prior=appliedDamage~=nil and appliedDamage[item.key] or nil
-            for guid,absorbed in pairs(prior~=nil and prior.destroyed or {}) do
-                local value=math.max(0,tonumber(absorbed) or 0)
-                remaining=math.max(0,remaining-value)
-                result.committedDestroyed[guid]=value
-                -- Keep a resolved damage-phase entry for Vampiric Armor, Glory
-                -- and other effects that look at which Units were wounded. This
-                -- is not a live Unit and must never generate a new wound preview.
-                local data=cardDataOf(guid)
-                local name=data~=nil and data.name or nil
-                result.units[#result.units+1]={
-                    unit={guid=guid,name=type(name)=="table" and name[1]
-                        or tostring(name or guid)},
-                    wounded=true,destroyed=true,alreadyApplied=true,
-                    absorbed=value,wounds=1}
-            end
-            local function assign(guid,forced)
-                local unit=units[guid]
-                if unit==nil or unit.wounded or used[guid] or remaining<=0
-                    or (not forced and reserved[guid]~=nil and reserved[guid]~=item.key) then return end
-                used[guid]=true
-                local before=remaining
-                local entry={unit=unit,wounded=true,resisted=combatUnitResists(unit,item.type),forced=forced}
-                local armour=item.type=="M" and unit.level or unit.armour
-                if entry.resisted then
-                    remaining=remaining-armour
-                    if remaining<=0 then entry.wounded,remaining=false,0 end
-                end
-                if entry.wounded then
-                    remaining=math.max(0,remaining-armour)
-                    entry.wounds=item.poison and 2 or 1
-                    entry.destroyed=item.paralyse==true and unit.arcaneImmunity~=true
-                    if unit.fortitudeUsed and unit.fortitudeGUID~=nil then
-                        -- Only the damage commit consumes the once-per-Round use.
-                        -- The frozen damage results retain its protection after commit.
-                        local guid=unit.fortitudeGUID
-                        if fortitudeUses()[guid]==nil and not reservedFortitude[guid] then
-                            reservedFortitude[guid]=true
-                            entry.wounded=false
-                            entry.wounds=nil
-                            entry.destroyed=nil
-                            entry.fortitudePrevented=true
-                        end
-                    end
-                end
-                if entry.destroyed then entry.absorbed=math.max(0,before-remaining) end
-                result.units[#result.units+1]=entry
-            end
-            -- Shocktroops must take damage first, even against Assassination.
-            -- Ordinary voluntary Unit assignments still cannot bypass it.
-            if item.firstDamageUnit~=nil then assign(item.firstDamageUnit,true) end
-            for _,guid in ipairs(item.assassination and {} or targetsOf(item.key)) do
-                if guid~=item.firstDamageUnit then assign(guid,false) end
-            end
-            if remaining>0 then
-                -- Battle Hardened prevents damage to the Hero, not attack points
-                -- or Unit damage. Brutal has already doubled item.damage.
-                -- One use applies to one printed Attack, even on a multi-attack enemy.
-                local sameEnemy=mitigation~=nil and (item.owner==mitigation.owner
-                    or summonedBy(item.owner,mitigation.owner))
-                if sameEnemy and not mitigation.used
-                    and (mitigation.attackKey==nil or mitigation.attackKey==item.key) then
-                    local ignored=item.type=="P" and mitigation.physical or mitigation.nonphysical
-                    result.prevented=math.min(remaining,ignored)
-                    remaining=remaining-result.prevented
-                    mitigation.used=true
-                    mitigation.appliedKey=item.key
-                end
-            end
-            -- Elemental Resistance is a separate once-per-turn Hero safeguard.
-            -- Fire/Ice prevent 2; Cold Fire, Physical and Psychic prevent 1.
-            -- Apply after Brutal doubles damage and after Units absorb their share.
-            if remaining>0 and elementMitigation~=nil and not elementMitigation.used then
-                local sameEnemy=item.owner==elementMitigation.owner
-                    or summonedBy(item.owner,elementMitigation.owner)
-                if sameEnemy and (elementMitigation.attackKey==nil
-                    or elementMitigation.attackKey==item.key) then
-                    local ignored=(item.type=="F" or item.type=="I") and 2 or 1
-                    result.elementPrevented=math.min(remaining,ignored)
-                    remaining=remaining-result.elementPrevented
-                    elementMitigation.used=true
-                    elementMitigation.appliedKey=item.key
-                end
-            end
-            if remaining>0 then
-                result.heroDamage=remaining
-                result.heroWounds=math.ceil(remaining/math.max(1,heroArmour))
-                if remainingWoundPrevention>0 and result.heroWounds>0 then
-                    -- Spend each independent protection once across all attacks.
-                    -- Ignored Wounds never trigger Poison/Paralyse side effects.
-                    local ignored=math.min(remainingWoundPrevention,result.heroWounds)
-                    remainingWoundPrevention=remainingWoundPrevention-ignored
-                    result.heroWounds=result.heroWounds-ignored
-                    if ignoreFirstHeroWound==true then result.veilWoundIgnored=true
-                    else result.heroWoundsIgnored=ignored end
-                end
-                if item.poison then result.discard=result.heroWounds end
-            end
-            result.paralyse=item.paralyse==true and result.heroWounds>0
-            result.unitWounds=0
-            for _,entry in ipairs(result.units) do result.unitWounds=result.unitWounds+(entry.wounded and entry.wounds or 0) end
-            results[item.key]=result
-        end
-        return results
-    end
-
-    return {resolve=combatDamageResolve,unitResists=combatUnitResists}
-end
-end)()
-
-return {preparation=preparation,resolution=resolution}
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDamage", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Damage drafts contain GUIDs and ordered choices only. The shared production
--- resolver performs the arithmetic; this adapter never applies wounds.
-local damage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.DamageCalculation")
-local consequences=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConsequences")
-local M={}
-local resistKeys={Physical="P",Fire="F",Ice="I"}
-function M.heroArmour(level,nativeCommands)
-    level=math.max(1,math.floor(tonumber(level) or 1))
-    return math.max(2+math.floor((level+1)/4),2+math.floor(math.max(0,tonumber(nativeCommands) or 0)/2))
-end
-function M.units(state,catalog)
-    local units={}
-    for _,entry in ipairs(state and state.units or {}) do
-        local data=catalog[entry.guid]
-        local banners=state.bannersByUnit and state.bannersByUnit[entry.guid]
-        -- Banner effects and site-specific Unit limits are not modeled in
-        -- this slice; do not offer a Unit whose defence would be incomplete.
-        if data and tonumber(data.armour) and entry.unwounded and (not banners or next(banners)==nil) then
-            local resist={}
-            for _,name in ipairs(data.resistance or {}) do resist[resistKeys[name] or name]=true end
-            units[entry.guid]={guid=entry.guid,name=type(data.name)=="table" and tostring(data.name[1]) or tostring(data.name),
-                armour=tonumber(data.armour),level=math.max(1,tonumber(data.level) or 1),
-                resist=resist,wounded=false,arcaneImmunity=data.arcaneImmunity==true}
-        end
-    end
-    return units
-end
-function M.calculate(preview,draft,units,heroArmour,catalog)
-    if not preview or preview.deferred then
-        draft.targets={} draft.attack=nil draft.unit=nil draft.mode=false
-        return nil
-    end
-    local items,valid={},{}
-    for _,enemy in ipairs(preview.enemies or {preview}) do
-        for _,item in ipairs(enemy.damageItems or {}) do
-            items[#items+1]=item
-            valid[item.key]=item
-        end
-    end
-    draft.targets=draft.targets or {}
-    local used={}
-    -- Prune in resolution order: one Unit cannot be reserved by two attacks.
-    for _,item in ipairs(items) do
-        local keep={}
-        if not item.assassination then
-            for _,guid in ipairs(draft.targets[item.key] or {}) do
-                if units[guid] and not used[guid] then keep[#keep+1]=guid used[guid]=true end
-            end
-        end
-        draft.targets[item.key]=keep
-    end
-    for key in pairs(draft.targets) do if not valid[key] then draft.targets[key]=nil end end
-    local resolver=damage.resolution(function(guid) return catalog[guid] end,function() return false end,function() return {} end)
-    local results=resolver.resolve(items,units,heroArmour,function(key) return draft.targets[key] or {} end,nil,nil,false,nil)
-    local hero,unitWounds,discard,paralyse=0,0,0,false
-    for _,item in ipairs(items) do
-        local r=results[item.key]
-        hero=hero+r.heroWounds unitWounds=unitWounds+r.unitWounds discard=discard+r.discard
-        paralyse=paralyse or r.paralyse
-    end
-    if not valid[draft.attack] then draft.attack=items[1] and items[1].key or nil end
-    local focused=valid[draft.attack]
-    local candidates={}
-    if focused and not focused.assassination then
-        local owned={}
-        for _,guid in ipairs(draft.targets[focused.key] or {}) do owned[guid]=true end
-        for guid,unit in pairs(units) do
-            if not used[guid] or owned[guid] then candidates[#candidates+1]=unit end
-        end
-        table.sort(candidates,function(a,b) return a.guid<b.guid end)
-    end
-    local selected=nil
-    for _,unit in ipairs(candidates) do if unit.guid==draft.unit then selected=unit break end end
-    selected=selected or candidates[1]
-    draft.unit=selected and selected.guid or nil
-    local partial=preview.incomplete==true
-    for _,enemy in ipairs(preview.enemies or {}) do if enemy.incomplete then partial=true end end
-    local text="Hero Armour "..heroArmour.." | Wounds "..hero.." | Unit Wounds "..unitWounds
-        .."\nDiscard "..discard..(paralyse and " | Paralyse" or "")..(partial and " | Partial" or "")
-    local unitLabel="No eligible Unit"
-    if focused then
-        local r=results[focused.key]
-        local names={}
-        for _,entry in ipairs(r.units) do
-            names[#names+1]=entry.unit.name..(entry.destroyed and " destroyed" or entry.wounded and " W"..entry.wounds or " resisted")
-        end
-        text=text.."\n"..focused.name.." "..focused.type.." "..focused.damage..": Hero W"..r.heroWounds
-        if #names>0 then text=text.."\n"..table.concat(names,", ") end
-        if selected then
-            local assigned=false
-            for _,guid in ipairs(draft.targets[focused.key]) do if guid==selected.guid then assigned=true end end
-            unitLabel=(assigned and "- " or "+ ")..selected.name.." (Armour "..selected.armour..")"
-        elseif focused.assassination then unitLabel="Assassination: Hero only" end
-    else text=text.."\nNo unblocked attacks" end
-    -- Use the same consequence accounting as Give Wounds, but only on a
-    -- disposable ledger. Never import this draft into saved combat state.
-    -- Knockout, prior self-wounds and staged hand-card discards are not
-    -- modeled here: this is intentionally not a complete commit plan.
-    local shadow={}
-    consequences.record(shadow,items,results,false,0,{})
-    local _,pendingHand,pendingDiscard,_,effects=consequences.pending(shadow)
-    return {items=items,results=results,candidates=candidates,focused=focused and focused.key,
-        heroWounds=hero,unitWounds=unitWounds,discard=discard,paralyse=paralyse,partial=partial,text=text,unitLabel=unitLabel,
-        consequenceDraft={hand=pendingHand,discard=pendingDiscard,
-            unitAssignments=effects.unitAssignments,destroyCount=effects.destroyCount,
-            paralyseCount=effects.paralyseCount,handDiscard=effects.handDiscard,
-            complete=false}}
-end
-function M.click(preview,draft,action,button)
-    if not preview then return false end
-    if action=="damageMode" then
-        if button~="-1" then return false end
-        draft.mode=not draft.mode
-        return true
-    end
-    if not draft.mode then return false end
-    if action=="damageAttack" then
-        if #preview.items==0 then return false end
-        local index=1
-        for i,item in ipairs(preview.items) do if item.key==draft.attack then index=i break end end
-        draft.attack=preview.items[(index-1+(button=="-2" and -1 or 1))%#preview.items+1].key
-        return true
-    end
-    if action~="damageUnit" or #preview.candidates==0 or not preview.focused then return false end
-    local index=1
-    for i,unit in ipairs(preview.candidates) do if unit.guid==draft.unit then index=i break end end
-    if button=="-2" then
-        draft.unit=preview.candidates[index%#preview.candidates+1].guid
-        return true
-    end
-    if button~="-1" then return false end
-    local guid=preview.candidates[index].guid
-    local targets=draft.targets[preview.focused]
-    for i,target in ipairs(targets) do
-        if target==guid then table.remove(targets,i) return true end
-    end
-    targets[#targets+1]=guid
-    return true
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConsequences", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Pure damage-to-consequence projection for an explicitly supplied ledger.
--- No saved-state access, physical transfers, UI, or turn authorization.
-local M={}
-function M.record(ledger,items,results,knockout,otherWounds,stagedCards)
-    if ledger==nil then return end
-    local expected={}
-    local unitAssignments,fortitude=0,{}
-    for _,item in ipairs(items or {}) do
-        local result=results[item.key] or {}
-        -- Previously destroyed Units are no longer physically in the Unit zone.
-        -- Keep them in this attack's expected record and retain the damage
-        -- they absorbed before removal, so they cannot hurt the Hero twice.
-        local destroyed={}
-        for guid,absorbed in pairs(result.committedDestroyed or {}) do
-            destroyed[guid]=absorbed
-        end
-        for _,entry in ipairs(result.units or {}) do
-            if entry.unit~=nil and entry.unit.guid~=nil then
-                unitAssignments=unitAssignments+1
-                if entry.fortitudePrevented and entry.unit.fortitudeGUID~=nil then
-                    fortitude[entry.unit.fortitudeGUID]={attackKey=item.key}
-                end
-            end
-            if entry.destroyed==true and entry.wounded==true
-                and entry.unit~=nil and entry.unit.guid~=nil then
-                destroyed[entry.unit.guid]=entry.absorbed or 0
-            end
-        end
-        expected[item.key]={hand=result.heroWounds or 0,
-            discard=result.discard or 0,paralyse=result.paralyse==true,
-            destroyed=destroyed}
-    end
-    ledger.preview=expected
-    ledger.previewUnitAssignments=unitAssignments
-    ledger.previewFortitude=fortitude
-    ledger.previewKnockout=knockout==true
-    ledger.previewOtherWounds=math.max(0,tonumber(otherWounds) or 0)
-    -- The confirmed plan survives moving cards away and save/reload.
-    ledger.previewStagedDiscards=ledger.phaseLock~=nil
-        and (ledger.phaseLock.attackDiscards or {}) or (stagedCards or {})
-    ledger.hasPreview=true
-end
-
--- Retain the original first four return values for existing consumers.
--- The fifth describes uncommitted physical Paralysis consequences.
-function M.pending(ledger)
-    local allocations,hand,discard,changed={},0,0,false
-    local effects={paralyse={},destroyed={},paralyseCount=0,destroyCount=0,
-        stagedDiscards={},stagedDiscardCount=0,
-        knockout=false,handDiscard=false,unitAssignments=0,unitCommitPending=false}
-    if ledger==nil or not ledger.hasPreview then
-        return allocations,hand,discard,changed,effects
-    end
-    effects.unitAssignments=ledger.previewUnitAssignments or 0
-    effects.unitCommitPending=effects.unitAssignments>0 and ledger.damageAssignmentsCommitted~=true
-    for key,expected in pairs(ledger.preview) do
-        local applied=(ledger.applied or {})[key] or {}
-        local h=math.max(0,(expected.hand or 0)-(applied.hand or 0))
-        local d=math.max(0,(expected.discard or 0)-(applied.discard or 0))
-        if h>0 or d>0 then
-            allocations[#allocations+1]={key=key,hand=h,discard=d}
-            hand=hand+h discard=discard+d
-        end
-        if expected.paralyse==true and applied.paralyse~=true
-            and ledger.handDiscardApplied~=true then
-            effects.paralyse[#effects.paralyse+1]=key
-            effects.paralyseCount=effects.paralyseCount+1
-        elseif applied.paralyse==true and expected.paralyse~=true then
-            changed=true
-        end
-        for guid,absorbed in pairs(expected.destroyed or {}) do
-            if (applied.destroyed or {})[guid]==nil then
-                effects.destroyed[#effects.destroyed+1]={
-                    key=key,guid=guid,absorbed=absorbed}
-                effects.destroyCount=effects.destroyCount+1
-            end
-        end
-        for guid in pairs(applied.destroyed or {}) do
-            if (expected.destroyed or {})[guid]==nil then changed=true end
-        end
-        if (applied.hand or 0)>(expected.hand or 0)
-            or (applied.discard or 0)>(expected.discard or 0) then changed=true end
-    end
-    for key,applied in pairs(ledger.applied or {}) do
-        if ledger.preview[key]==nil and ((applied.hand or 0)>0
-            or (applied.discard or 0)>0 or applied.paralyse==true
-            or next(applied.destroyed or {})~=nil) then changed=true end
-    end
-    effects.knockout=ledger.previewKnockout==true
-        and ledger.handDiscardApplied~=true
-    effects.handDiscard=effects.knockout or effects.paralyseCount>0
-    for _,guid in ipairs(ledger.previewStagedDiscards or {}) do
-        if (ledger.playDiscardApplied or {})[guid]~=true then
-            effects.stagedDiscards[#effects.stagedDiscards+1]=guid
-            effects.stagedDiscardCount=effects.stagedDiscardCount+1
-        end
-    end
-    table.sort(effects.stagedDiscards)
-    table.sort(allocations,function(a,b) return a.key<b.key end)
-    table.sort(effects.paralyse)
-    table.sort(effects.destroyed,function(a,b)
-        if a.key~=b.key then return a.key<b.key end
-        return a.guid<b.guid
-    end)
-    return allocations,hand,discard,changed,effects
-end
-
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningVisuals", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Pure projection of private planning targets into renderer input. No
--- live assignment registration, callbacks, persistence or object mutation.
-local M={}
-function M.specs(preview)
-    local specs,seen={},{}
-    if not preview then return specs end
-    local function add(row,target)
-        local key=row.guid..":"..target..":"..row.family
-        if not seen[key] then
-            seen[key]=true
-            specs[#specs+1]={sourceGUID=row.guid,targetGUID=target,resource=row.family}
-        end
-    end
-    for _,row in ipairs(preview.rows or {}) do
-        if row.target then
-            if preview.group and row.target.enemy:sub(1,6)=="group:" then
-                -- Do not draw invalid group assignments as effective targets.
-                local conflict=row.target.phase=="range" and preview.group.rangeConflict
-                    or row.target.phase=="attack" and preview.group.attackConflict
-                if not conflict then
-                    for guid in pairs(preview.group.members) do add(row,guid) end
-                end
-            else add(row,row.target.enemy) end
-        end
-    end
-    local damage=preview.damagePreview
-    if damage then
-        for _,item in ipairs(damage.items) do
-            for _,entry in ipairs(damage.results[item.key].units) do
-                add({guid=item.owner,family="damage"},entry.unit.guid)
-            end
-        end
-    end
-    table.sort(specs,function(a,b)
-        if a.sourceGUID~=b.sourceGUID then return a.sourceGUID<b.sourceGUID end
-        if a.targetGUID~=b.targetGUID then return a.targetGUID<b.targetGUID end
-        return a.resource<b.resource
-    end)
-    return specs
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Read-only single-enemy planning checkpoint. Uses the production attack
--- resistance and block allocation algorithms, without targeting/commitment.
-local properties=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyProperties")
-local blocks=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation")
-local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
-local M={}
-local config={
-    attackTypes={
-        {key="P",label="Physical",attack="attack",ranged="ranged",siege="siege",block="block"},
-        {key="F",label="Fire",attack="attackFire",ranged="rangedFire",siege="siegeFire",block="blockFire"},
-        {key="I",label="Ice",attack="attackIce",ranged="rangedIce",siege="siegeIce",block="blockIce"},
-        {key="IF",label="Cold Fire",attack="attackColdFire",ranged="rangedColdFire",siege="siegeColdFire",block="blockColdFire"},
-        {key="M",label="Psychic",attack="attackPsychic",ranged="rangedPsychic",siege="siegePsychic",block="blockPsychic"}
-    },
-    COMBAT_EFFICIENT_BLOCKS={
-        P={block=true,blockFire=true,blockIce=true,blockColdFire=true},
-        F={blockIce=true,blockColdFire=true},I={blockFire=true,blockColdFire=true},
-        IF={blockColdFire=true},M={blockPsychic=true}
-    },
-    artifactCombat={bow=false,sword=false}
-}
-local defence=properties.defences(config)
-local attacks=properties.attacks(config.attackTypes,defence.hasTrait,defence.fortificationCount)
-local solver=blocks.solver(config)
-local ordinary={green=true,grey=true,gray=true,brown=true,tan=true,yellow=true,violet=true,purple=true,white=true,red=true}
-local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true,wallFortified=true,
-    unfortified=true,pResist=true,fResist=true,iResist=true,mResist=true,swiftness=true,brutal=true,
-    poison=true,paralyse=true,assassination=true,cumbersome=true}
-function M.isEnemy(obj,catalog)
-    local data=obj and catalog[obj.guid]
-    return data~=nil and data.name~="Ruin"
-end
-function M.observe(objects,catalog,perks,ready)
-    local list,seen={},{}
-    for _,obj in ipairs(objects or {}) do
-        if M.isEnemy(obj,catalog) and not seen[obj.guid] then
-            seen[obj.guid]=true
-            list[#list+1]={guid=obj.guid,data=catalog[obj.guid],perks=perks and perks[obj.guid],
-                hidden=obj.is_face_down==true,settled=ready(obj)}
-        end
-    end
-    table.sort(list,function(a,b) return a.guid<b.guid end)
-    return list
-end
-local function supported(entry)
-    local data,perks=entry.data,entry.perks
-    if entry.hidden or not entry.settled then return false,"Enemy hidden or moving" end
-    if not ordinary[data.pugType] or type(data.attack)~="table" or type(data.armour)~="number"
-        or data.monsters or data.elusive or data.vampiric or data.defend or data.arcaneImmunity
-        or data.cumbersome then return false,"Special enemy rules deferred" end
-    for key,value in pairs(perks or {}) do
-        if not perkKeys[key] and value~=false then return false,"Special enemy modifiers deferred" end
-    end
-    if perks and perks.cumbersome then return false,"Cumbersome Move deferred" end
-    return true
-end
-local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefeat)
-    local ok,reason=supported(e)
-    if not ok then return {text=reason,deferred=true} end
-    local data,perks=e.data,e.perks
-    local armour=data.armour+(tonumber(perks and perks.armour) or 0)
-    local enemyAttacks=attacks.printed(data,perks,false,e.guid)
-    local sources,items={},{}
-    local records=assigned or result.observed or {}
-    for _,record in ipairs(records) do
-        if record.resources~=nil then
-            local source={key=record.guid,resources=record.resources,phase=record.phase}
-            sources[#sources+1]=source
-            for _,kind in ipairs(config.attackTypes) do
-                local value=record.resources[kind.block]
-                if type(value)=="number" and value>0 then
-                    items[#items+1]={key=kind.block,value=value,source=source}
-                end
-            end
-        end
-    end
-    local function total(families,phase)
-        local groups={}
-        for _,category in ipairs(families) do
-            local eligible={}
-            for _,source in ipairs(sources) do
-                if source.phase==nil or source.phase==phase then eligible[#eligible+1]=source end
-            end
-            groups[#groups+1]={category=category,sources=eligible}
-        end
-        return defence.attackTotal(groups,data,perks,phase)
-    end
-    local forts=defence.fortificationCount(data,perks)
-    local range=forts==0 and total({"ranged","siege"},"range")
-        or forts==1 and total({"siege"},"range") or 0
-    local attack=total({"attack","ranged","siege"},"attack")
-    local killed=groupRangeDefeat==true or range>=armour
-    local damage,blocked,lines,damageItems=0,true,{},{}
-    if not killed then
-        local plan,solved=solver.solve(enemyAttacks,items,0)
-        for i,a in ipairs(enemyAttacks) do
-            local step=plan[i]
-            local need=a.value*(a.swift and 2 or 1)
-            local spent=solver.spent(a,solved,step.used)
-            if not step.blocked then
-                local value=a.value*(a.brutal and 2 or 1)
-                damage=damage+value
-                blocked=false
-                damageItems[#damageItems+1]={key=e.guid..":"..a.slot,owner=e.guid,name=data.name,type=a.key,
-                    damage=value,poison=a.poison,paralyse=a.paralyse,assassination=a.assassination}
-            end
-            lines[#lines+1]=a.key.." "..spent.."/"..need..(step.blocked and " blocked" or " unblocked")
-        end
-    end
-    local incomplete=result.unsupported>0 or result.partial~=nil or result.manaDeferred or result.unsettled
-    local text=data.name.." | Armour "..armour.."\nR/S "..range.." | Attack "..attack.."\n"
-    if killed then text=text.."R/S defeat"
-    else text=text..table.concat(lines,", ").."\nDamage "..damage..(attack>=armour and " | Attack sufficient" or " | Attack short") end
-    if incomplete then text=text.."\nPartial resources" end
-    return {guid=e.guid,name=data.name,armour=armour,range=range,attack=attack,damage=damage,damageItems=damageItems,
-        blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text}
-end
--- Keep the established single-enemy preview; multi-enemy planning requires
--- explicit phase assignments so a Ranged source cannot be spent twice.
-function M.calculate(entries,result,draft)
-    if #entries<=1 then
-        if draft then draft.assignments={} draft.cursor=nil draft.enemy=nil draft.group={} end
-        if #entries==0 then return nil end
-        return calculateEnemy(entries[1],result)
-    end
-    if not draft then return {text="Multiple enemies: targeting pending",deferred=true} end
-    for _,e in ipairs(entries) do
-        local ok,reason=supported(e)
-        if not ok then return {text=reason,deferred=true} end
-    end
-    draft.assignments=draft.assignments or {}
-    local members,groupKey=targeting.group(entries,draft)
-    local rows=targeting.rows(entries,result.observed,draft,groupKey)
-    local recordsByEnemy,unassigned={},0
-    for _,row in ipairs(rows) do
-        if row.target then
-            local records=recordsByEnemy[row.target.enemy] or {}
-            records[#records+1]={guid=row.key,resources=row.resources,phase=row.target.phase}
-            recordsByEnemy[row.target.enemy]=records
-        else unassigned=unassigned+1 end
-    end
-    local group=nil
-    if groupKey then
-        local memberSet,groupEntries={},{}
-        for _,e in ipairs(members) do
-            memberSet[e.guid]=true
-            local base=e.data.armour+(tonumber(e.perks and e.perks.armour) or 0)
-            groupEntries[#groupEntries+1]={guid=e.guid,data=e.data,perks=e.perks,
-                baseArmour=base,elusiveArmour=base*2}
-        end
-        local shared=defence.groupEntry(groupEntries,{},false)
-        local rangeEntry=defence.rangeGroupEntry(groupEntries)
-        local fort=defence.fortificationCount(rangeEntry.data,rangeEntry.perks)
-        local groupRecords=recordsByEnemy[groupKey] or {}
-        local function phaseGroups(phase)
-            local groups={}
-            local categories=phase=="range" and {"ranged","siege"} or {"attack","ranged","siege"}
-            for _,category in ipairs(categories) do
-                if phase~="range" or (fort<2 and (category~="ranged" or fort==0)) then
-                    local sources={}
-                    for _,record in ipairs(groupRecords) do
-                        if record.phase==phase then
-                            sources[#sources+1]={key=record.guid,resources=record.resources}
-                        end
-                    end
-                    groups[#groups+1]={category=category,sources=sources}
-                end
-            end
-            return groups
-        end
-        group={members=memberSet,count=#members,armour=shared.baseArmour,
-            rangeArmour=rangeEntry.fullLevelArmour,rangeAssigned=false,attackAssigned=false}
-        for _,record in ipairs(groupRecords) do
-            if record.phase=="range" then group.rangeAssigned=true
-            elseif record.phase=="attack" then group.attackAssigned=true end
-        end
-        for _,e in ipairs(members) do
-            for _,record in ipairs(recordsByEnemy[e.guid] or {}) do
-                if record.phase=="range" and group.rangeAssigned then group.rangeConflict=true end
-                if record.phase=="attack" and group.attackAssigned then group.attackConflict=true end
-            end
-        end
-        group.range=defence.attackTotal(phaseGroups("range"),rangeEntry.data,rangeEntry.perks,"range")
-        group.attack=defence.attackTotal(phaseGroups("attack"),shared.data,shared.perks,"attack")
-        group.rangeDefeat=group.rangeAssigned and not group.rangeConflict and group.range>=group.rangeArmour
-        -- If a member is defeated in range, a later group attack containing
-        -- that member is stale. Do not silently shrink the declared group.
-        if group.attackAssigned and group.rangeDefeat then group.attackConflict=true end
-        if group.attackAssigned and not group.rangeDefeat then
-            for _,e in ipairs(members) do
-                local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {})
-                if r.rangeDefeat then group.attackConflict=true end
-            end
-        end
-        group.attackDefeat=group.attackAssigned and not group.attackConflict and group.attack>=group.armour
-    end
-    local results,totalDamage={},0
-    for _,e in ipairs(entries) do
-        local member=group and group.members[e.guid]
-        local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},
-            member and group.rangeDefeat,member and group.attackDefeat)
-        r.groupRange=member and group.rangeDefeat or false
-        r.groupAttack=member and group.attackDefeat or false
-        results[#results+1]=r
-        totalDamage=totalDamage+r.damage
-    end
-    local focus=1
-    for i,r in ipairs(results) do if r.guid==draft.enemy then focus=i break end end
-    draft.enemy=results[focus].guid
-    local row=results[focus]
-    local status=row.rangeDefeat and (row.groupRange and "Group R/S defeat" or "R/S defeat")
-        or ("Damage "..row.damage..(row.groupAttack and " | Group Attack sufficient" or row.attackSufficient and " | Attack sufficient" or " | Attack short"))
-    local text=focus.."/"..#results.." "..row.name.." | Armour "..row.armour.."\nR/S "..row.range.." | Attack "..row.attack.." | "..status
-        .."\nTotal damage "..totalDamage.." | "..unassigned.." unassigned"..(row.incomplete and " | Partial" or "")
-    if group then
-        local rangeStatus=group.rangeConflict and "conflict" or (group.range.."/"..group.rangeArmour)
-        local attackStatus=group.attackConflict and "conflict" or (group.attack.."/"..group.armour)
-        text=text.."\nGroup R/S "..rangeStatus.." | A "..attackStatus
-    end
-    local selected=draft.group and draft.group[row.guid]==true
-    return {text=text,multi=true,rows=rows,enemies=results,damage=totalDamage,unassigned=unassigned,group=group,
-        targetLabel=targeting.label(rows,draft),enemyLabel="Enemy "..focus.."/"..#results,
-        groupLabel=(selected and "- Group" or "+ Group").." ("..#members..")"}
-end
-function M.click(preview,draft,action,button)
-    if not preview or not preview.multi then return false end
-    if action=="target" then return targeting.click(preview.rows,draft,button) end
-    if action=="group" then
-        draft.group=draft.group or {}
-        if button=="-2" then draft.group={}
-        elseif button=="-1" and draft.enemy~=nil then
-            draft.group[draft.enemy]=not draft.group[draft.enemy] or nil
-        else return false end
-        return "changed"
-    end
-    if action=="enemy" then
-        local index=1
-        for i,e in ipairs(preview.enemies) do if e.guid==draft.enemy then index=i break end end
-        local nextIndex=(index-1+(button=="-2" and -1 or 1))%#preview.enemies+1
-        draft.enemy=preview.enemies[nextIndex].guid
-        return "navigate"
-    end
-    return false
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Cohesive BlockCalculation services; preserve original lexical and factory boundaries.
-
--- BlockSolver
-local solver=(function()
--- Exact Block/Move allocation over caller-supplied attacks and resources.
--- The caller owns source collection, caching, result rendering and phase commitments.
-return function(combatConfig)
-    -- Chooses which Block resources and Move reductions stop which attacks of one enemy so the least damage
-    -- is taken. Every Block resource is used by at most one attack. Move only reduces Cumbersome attacks,
-    -- one point each, and the reduction stands even when the rest of the attack cannot be blocked.
-    -- Equal-damage plans prefer successful conditional Blocks, then fewer
-    -- committed Block resources and less Move. Ordinary allocation is unchanged.
-    -- Exact Block allocation without the old 12-item/bitmask limit.
-    -- States track each attack's useful contribution in half-points, so inefficient
-    -- Blocks round down only once per attack. Matching states keep the fewest spent
-    -- resources; a point above an attack's threshold has no additional value.
-    local function combatBlockLegal(attack,item)
-        return item.key~="blockPsychic" or attack.key=="M"
-    end
-
-    -- Share one efficiency rule between the optimiser, displayed Block totals,
-    -- and the colour assigned to an inefficient Block icon.
-    local function combatBlockEfficient(attack,item)
-        return (combatConfig.COMBAT_EFFICIENT_BLOCKS[attack.key] or {})[item.key]==true
-            or (attack.key=="M" and item.source.heroPsychicBlock==true
-                and item.key~="blockPsychic")
-    end
-
-    local function itemAmount(attack,item)
-        local bonus=item.wallType==attack.key and item.wallOwner==attack.owner
-            and (item.wallBonus or 0) or 0
-        return (item.value+bonus)*(attack.swift and item.swiftDouble and 2 or 1)
-    end
-
-    local function conditionalItem(item)
-        return (tonumber(item.source.conditionalFireAttack) or 0)>0
-            or item.conditionalDestroyOwners~=nil
-    end
-
-    local function conditionalOnAttack(item,attack)
-        return not attack.pending and attack.value>0
-            and ((tonumber(item.source.conditionalFireAttack) or 0)>0
-                or (item.conditionalDestroyOwners~=nil
-                    and item.conditionalDestroyOwners[attack.owner]==true))
-    end
-
-    local function sortItems(items)
-        table.sort(items,function(a,b)
-            -- Consider special Blocks before ordinary ones so they may take
-            -- part in a successful Block even when ordinary Block alone suffices.
-            local ap,bp=conditionalItem(a),conditionalItem(b)
-            if ap~=bp then return ap end
-            if a.value~=b.value then return a.value>b.value end
-            if a.source.key~=b.source.key then return a.source.key<b.source.key end
-            if a.key~=b.key then return a.key<b.key end
-            return (a.part or 0)<(b.part or 0)
-        end)
-    end
-
-    local function solveVariant(attacks,items,movePool,anchorIndex)
-        sortItems(items)
-        local targets={}
-        local initial={}
-        for index,attack in ipairs(attacks) do
-            targets[index]=2*attack.value*(attack.swift and 2 or 1)
-            initial[index]=0
-        end
-        local hasConditional=false
-        for _,item in ipairs(items) do
-            if conditionalItem(item) then hasConditional=true break end
-        end
-        -- Capped totals alone would merge paths that used different conditional
-        -- Blocks. Keep their per-attack contributions in the state key.
-        local states={["0"]={points=initial,conditional=hasConditional and initial or nil,spent=0,route=""}}
-        for _,item in ipairs(items) do
-            -- Type efficiency and Swiftness are constant for this item, not per DP state.
-            local options={}
-            for index,attack in ipairs(attacks) do
-                if targets[index]>0 and combatBlockLegal(attack,item)
-                    and (item.fixedAttack==nil or item.fixedAttack==index) then
-                    local amount=itemAmount(attack,item)
-                    local efficient=combatBlockEfficient(attack,item)
-                    local contribution=amount*(efficient and 2 or 1)
-                    if contribution>0 then
-                        options[#options+1]={index=index,points=contribution,
-                            conditional=hasConditional and conditionalOnAttack(item,attack)}
-                    end
-                end
-            end
-            local nextStates={}
-            local function retain(points,conditional,spent,route)
-                local key=table.concat(points,",")
-                if hasConditional then key=key..":"..table.concat(conditional,",") end
-                local prior=nextStates[key]
-                if prior==nil or spent<prior.spent
-                    or (spent==prior.spent and route<prior.route) then
-                    nextStates[key]={points=points,conditional=conditional,spent=spent,route=route}
-                end
-            end
-            for _,state in pairs(states) do
-                if item.fixedAttack==nil then
-                    retain(state.points,state.conditional,state.spent,state.route..string.char(64))
-                end
-                for _,option in ipairs(options) do
-                    local index=option.index
-                    if state.points[index]<targets[index] or item.fixedAttack==index then
-                        local points={}
-                        for j=1,#attacks do points[j]=state.points[j] end
-                        points[index]=math.min(targets[index],points[index]+option.points)
-                        local conditional=state.conditional
-                        if option.conditional then
-                            conditional={}
-                            for j=1,#attacks do conditional[j]=state.conditional[j] end
-                            conditional[index]=conditional[index]+1
-                        end
-                        retain(points,conditional,state.spent+1,state.route..string.char(64+index))
-                    end
-                end
-            end
-            states=nextStates
-        end
-        local bestScore,bestState,bestReductions=nil,nil,nil
-        -- Move allocation is independent of which individual Block cards supplied
-        -- the totals. Evaluate it with a small memoized knapsack for each state.
-        local usefulMove=0
-        for _,attack in ipairs(attacks) do
-            if attack.cumbersome then usefulMove=usefulMove+attack.value end
-        end
-        local cap=math.min(math.max(0,movePool),usefulMove)
-        -- Bounded weights enforce the same priority at every input size:
-        -- one point of damage outweighs all conditional rewards, and one
-        -- successful special Block outweighs all ordinary resource costs.
-        local conditionalWeight=#items*100+cap+1
-        local damageWeight=(#items+1)*conditionalWeight
-        local noReductions={}
-        for _,state in pairs(states) do
-            local function reward(index,remaining,blocked)
-                return hasConditional and blocked and remaining>0
-                    and state.conditional[index]*conditionalWeight or 0
-            end
-            local score,reductions
-            if cap==0 then
-                -- No Move allocated: score Block totals directly without a per-state knapsack.
-                local damage,earned=0,0
-                for index,attack in ipairs(attacks) do
-                    local blocked=state.points[index]>=targets[index]
-                    if not blocked then
-                        damage=damage+(attack.damageValue or attack.value)*(attack.brutal and 2 or 1)
-                    else
-                        earned=earned+reward(index,attack.value,true)
-                    end
-                end
-                score=anchorIndex~=nil and state.points[anchorIndex]<targets[anchorIndex]
-                    and math.huge or damage*damageWeight-earned
-                reductions=noReductions
-            else
-                local memo,chosen={},{}
-                local function scoreMoves(index,remaining)
-                    if index>#attacks then return 0 end
-                    local key=index..":"..remaining
-                    if memo[key]~=nil then return memo[key] end
-                    local attack=attacks[index]
-                    local maxReduction=attack.cumbersome and math.min(remaining,attack.value) or 0
-                    local best,bestReduction=math.huge,0
-                    for reduction=0,maxReduction do
-                        local leftover=attack.value-reduction
-                        local threshold=2*leftover*(attack.swift and 2 or 1)
-                        local blocked=leftover<=0 or state.points[index]>=threshold
-                        local damage=blocked and 0 or math.max(0,(attack.damageValue or attack.value)-reduction)*(attack.brutal and 2 or 1)
-                        local optionScore=(index==anchorIndex and not blocked) and math.huge
-                            or damage*damageWeight+reduction-reward(index,leftover,blocked)
-                                +scoreMoves(index+1,remaining-reduction)
-                        if optionScore<best then best,bestReduction=optionScore,reduction end
-                    end
-                    memo[key]=best
-                    chosen[key]=bestReduction
-                    return best
-                end
-                score=scoreMoves(1,cap)
-                reductions={}
-                local remaining=cap
-                for index=1,#attacks do
-                    local reduction=chosen[index..":"..remaining] or 0
-                    reductions[index]=reduction
-                    remaining=remaining-reduction
-                end
-            end
-            score=score+state.spent*100
-            -- Equal-cost routes must not depend on Lua hash iteration order.
-            if score<math.huge and (bestScore==nil or score<bestScore
-                or (score==bestScore and bestState~=nil and state.route<bestState.route)) then
-                bestScore,bestState,bestReductions=score,state,reductions
-            end
-        end
-        -- Every DP state keeps an unused-item transition, so a winner should always
-        -- exist. If none survives, conservatively report no Block/Move allocation.
-        if anchorIndex~=nil and bestState==nil then return nil end
-        local planState=bestState or {points=initial,route=string.rep("@",#items)}
-        local planReductions=bestReductions or {}
-        local plan,used={},{}
-        for index,attack in ipairs(attacks) do
-            local reduction=planReductions[index] or 0
-            local required=2*(attack.value-reduction)*(attack.swift and 2 or 1)
-            plan[index]={used={},reduction=reduction,
-                blocked=attack.value-reduction<=0 or planState.points[index]>=required}
-        end
-        for index=1,#items do
-            local attackIndex=string.byte(planState.route,index)-64
-            if attackIndex>0 then
-                plan[attackIndex].used[index]=true
-                used[index]=true
-            end
-        end
-        local leftover={}
-        for index=1,#items do if not used[index] then leftover[#leftover+1]=index end end
-        return plan,items,leftover,bestScore or math.huge
-    end
-
-    local function combatSolveBlocks(attacks,items,movePool)
-        local plan,solved,leftover,best=solveVariant(attacks,items,movePool)
-        local wall
-        for _,item in ipairs(items) do
-            if item.source.shieldWallBonus~=nil then wall=item break end
-        end
-        if wall==nil then return plan,solved,leftover end
-        -- Try each legal Shield Wall anchor. A bonus is only valid when
-        -- the Wall participates in a successful Block against the same
-        -- physical attack owner and element as the qualifying other Block.
-        for index,attack in ipairs(attacks) do
-            if not attack.pending and attack.value>0 and combatBlockLegal(attack,wall) then
-                local candidate={}
-                for i,item in ipairs(items) do
-                    local copy={}
-                    for key,value in pairs(item) do copy[key]=value end
-                    if item==wall then copy.fixedAttack=index
-                    elseif item.value>=2 and item.source~=wall.source
-                        and item.source.key~=wall.source.key then
-                        copy.wallType=attack.key
-                        copy.wallOwner=attack.owner
-                        copy.wallBonus=wall.source.shieldWallBonus
-                    end
-                    candidate[i]=copy
-                end
-                local p,s,l,score=solveVariant(attacks,candidate,movePool,index)
-                if p~=nil and score<best then plan,solved,leftover,best=p,s,l,score end
-            end
-        end
-        return plan,solved,leftover
-    end
-
-    local function combatBlockSpent(attack,items,used)
-        local full,wrong=0,0
-        for index,item in ipairs(items) do
-            if used[index] and combatBlockLegal(attack,item) then
-                local amount=itemAmount(attack,item)
-                if combatBlockEfficient(attack,item) then full=full+amount else wrong=wrong+amount end
-            end
-        end
-        return full+math.floor(wrong/2)
-    end
-
-    return {legal=combatBlockLegal,efficient=combatBlockEfficient,
-        sortItems=sortItems,solve=combatSolveBlocks,spent=combatBlockSpent}
-end
-end)()
-
--- BlockResults
-local results=(function()
--- Assemble the Block phase result and cache from fresh enemy attacks and source records.
--- Caller owns the cache lifetime, attack discovery, targeting and committed phase state.
-return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBlockBonus,combatRich)
-    local combatBlockLegal=solver.legal
-    local combatBlockEfficient=solver.efficient
-    local combatSolveBlocks=solver.solve
-    local combatBlockSpent=solver.spent
-
-    local function combatBlockResult(entry,sources,cache,profileCount)
-        local items={}
-        local movePool=0
-        for _,source in ipairs(sources) do
-            if source.moveCounts==true then movePool=movePool+source.move end
-            if source.psychicInfluenceCounts==true and source.psychicInfluence>0 then
-                -- Influence may be divided between attacks; individual points are
-                -- independent legal Psychic Block resources, never generic Block.
-                for point=1,source.psychicInfluence do
-                    items[#items+1]={source=source,key="blockPsychic",value=1,part=point}
-                end
-            end
-            if source.block>0 then
-                for _,field in ipairs(combatConfig.sourceFields) do
-                    local value=tonumber(source.resources[field.key]) or 0
-                    if field.family=="block" and value>0 then
-                        -- Repeated Block icons (Shield of the Fallen Kings) are separate, equal effects.
-                        local repeats=tonumber(source.repeatBlocks) or 1
-                        local firstBonus=tonumber(source.ambushFirstBlockBonus) or 0
-                        local unboosted=value-firstBonus
-                        if repeats<2 or unboosted%repeats~=0 then
-                            repeats,firstBonus,unboosted=1,0,value
-                        end
-                        for part=1,repeats do
-                            items[#items+1]={source=source,key=field.key,
-                                value=unboosted/repeats+(part==1 and firstBonus or 0),
-                                swiftDouble=source.swiftDouble,part=part}
-                        end
-                    end
-                end
-            end
-        end
-        local attacks=combatEnemyAttacks(entry)
-        local blockBonus=combatNatureVengeanceBlockBonus()
-        if blockBonus>0 then
-            for _,attack in ipairs(attacks) do
-                if not attack.pending then
-                    attack.damageValue=attack.value
-                    attack.value=attack.value+blockBonus
-                end
-            end
-        end
-        -- Exploding Shield only earns its effect on a successful Block of an
-        -- actual non-immune attack owner. Match the applied effect to its source;
-        -- never promote ordinary Block or a cancelled/pending attack.
-        local destroySources={}
-        for _,applied in ipairs(entry.effect~=nil and entry.effect.applied or {}) do
-            if applied.source~=nil and applied.effective~=nil
-                and applied.effective.destroyIfBlocked==true then
-                destroySources[applied.source]=true
-            end
-        end
-        if next(destroySources)~=nil then
-            local eligible={}
-            local function consider(guid,data,perks)
-                if guid~=nil and data~=nil and not data.arcaneImmunity and not data.fResist
-                    and not (perks~=nil and (perks.arcaneImmunity or perks.fResist)) then
-                    eligible[guid]=true
-                end
-            end
-            consider(entry.guid,entry.data,entry.perks)
-            for _,summoned in ipairs(entry.summoned or {}) do
-                consider(summoned.guid,summoned.data,summoned.perks)
-            end
-            if next(eligible)~=nil then
-                for _,item in ipairs(items) do
-                    if destroySources[item.source.guid] then item.conditionalDestroyOwners=eligible end
-                end
-            end
-        end
-        -- Canonicalize the same resource set before keying the exact solver.
-        solver.sortItems(items)
-        local parts={tostring(movePool),tostring(#attacks),tostring(#items)}
-        for _,attack in ipairs(attacks) do
-            parts[#parts+1]=table.concat({
-                tostring(attack.key),tostring(attack.value),tostring(attack.damageValue),tostring(attack.owner),
-                tostring(attack.slot),tostring(attack.pending),tostring(attack.swift),
-                tostring(attack.brutal),tostring(attack.cumbersome),tostring(attack.poison),
-                tostring(attack.paralyse),tostring(attack.assassination),
-                tostring(attack.firstDamageUnit),tostring(attack.label),
-                tostring(attack.block),tostring(attack.abilitiesStripped)},":")
-        end
-        for _,item in ipairs(items) do
-            local conditionalOwners={}
-            for owner in pairs(item.conditionalDestroyOwners or {}) do
-                conditionalOwners[#conditionalOwners+1]=owner
-            end
-            table.sort(conditionalOwners)
-            parts[#parts+1]=table.concat({
-                tostring(item.source.key),tostring(item.source.guid),tostring(item.key),tostring(item.value),
-                tostring(item.swiftDouble),tostring(item.part),
-                tostring(item.source.heroPsychicBlock),
-                tostring(item.source.excessBlockArmour),tostring(item.source.shieldWallBonus),
-                tostring(item.source.conditionalFireAttack),table.concat(conditionalOwners,",")},":")
-        end
-        -- Move-source identity matters to the committed phase even when its
-        -- total reduction is unchanged (e.g. swapping Move 2 cards).
-        local moveSignature={}
-        for _,source in ipairs(sources) do
-            if source.moveCounts==true and (source.move or 0)>0 then
-                moveSignature[#moveSignature+1]=source.key..":"..tostring(source.move)
-            end
-        end
-        table.sort(moveSignature)
-        for _,piece in ipairs(moveSignature) do parts[#parts+1]="move:"..piece end
-        local key=table.concat(parts,";")
-        -- Conditional effects can alternate between a few valid attack/source
-        -- variants in a single refresh. Retain the four most recent exact
-        -- solutions per enemy rather than evicting one on every phase pass.
-        local variants=entry.guid~=nil and cache[entry.guid] or nil
-        if variants~=nil then
-            for index,cached in ipairs(variants) do
-                if cached.key==key then
-                    if index>1 then
-                        table.remove(variants,index)
-                        table.insert(variants,1,cached)
-                    end
-                    if profileCount~=nil then profileCount("block.cache.hit") end
-                    return table.unpack(cached.result,1,12)
-                end
-            end
-        end
-        if profileCount~=nil then profileCount("block.cache.miss") end
-        local plan,solved,leftover=combatSolveBlocks(attacks,items,movePool)
-        -- Capture only the resources assigned to a successful Block. The later
-        -- display of spare/failed Block icons must never commit their sources.
-        local successfulSources,successfulOwners,successfulSourceKeys={},{},{}
-        for index,attack in ipairs(attacks) do
-            if plan[index]~=nil and plan[index].blocked and not attack.pending then
-                for j,item in ipairs(solved) do
-                    if plan[index].used[j] and item.key:sub(1,5)=="block" then
-                        successfulSources[item.source.guid]=true
-                        successfulSourceKeys[item.source.key]=true
-                        local owners=successfulOwners[item.source.guid] or {}
-                        owners[attack.owner or entry.guid]=true
-                        successfulOwners[item.source.guid]=owners
-                    end
-                end
-            end
-        end
-        -- Resources that could not complete any block are shown against the heaviest unblocked attack, once each.
-        -- When every attack is blocked, spare Block is shown as over-blocking the heaviest attack.
-        local attempted=nil
-        for index,attack in ipairs(attacks) do
-            if not plan[index].blocked then
-                local damage=math.max(0,(attack.damageValue or attack.value)-plan[index].reduction)*(attack.brutal and 2 or 1)
-                if attempted==nil or damage>attempted.damage then attempted={index=index,damage=damage} end
-            end
-        end
-        if attempted==nil then
-            for index,attack in ipairs(attacks) do
-                if not attack.pending and attack.value>0 and (attempted==nil or attack.value>attempted.damage) then
-                    attempted={index=index,damage=attack.value}
-                end
-            end
-        end
-        if attempted~=nil then
-            for _,itemIndex in ipairs(leftover) do
-                if combatBlockLegal(attacks[attempted.index],solved[itemIndex]) then
-                    plan[attempted.index].used[itemIndex]=true
-                end
-            end
-        end
-        -- Shield Bash is one Block effect against one attack. Its powered Armour
-        -- reduction uses excess Block on THAT attack (including other cards),
-        -- not surplus Block from the enemy's other attacks. Calculate this after
-        -- spare resources have been assigned, without affecting Ranged/Siege.
-        local shieldBashExcess={}
-        for index,attack in ipairs(attacks) do
-            local step=plan[index]
-            if step~=nil and step.blocked and not attack.pending and attack.value>0 then
-                local bashCount=0
-                for itemIndex,item in ipairs(solved) do
-                    if step.used[itemIndex] and item.source.excessBlockArmour then
-                        bashCount=bashCount+1
-                    end
-                end
-                if bashCount>0 then
-                    local needed=math.max(0,attack.value-step.reduction)
-                        *(attack.swift and 2 or 1)
-                    local excess=math.max(0,combatBlockSpent(attack,solved,step.used)-needed)
-                    local owner=attack.owner or entry.guid
-                    if excess>0 then
-                        shieldBashExcess[owner]=(shieldBashExcess[owner] or 0)+excess*bashCount
-                            -- Every point used to generate the frozen Armour reduction
-                            -- was spent, including surplus Block assigned after solving.
-                            for itemIndex,item in ipairs(solved) do
-                                if step.used[itemIndex] then
-                                    successfulSourceKeys[item.source.key]=true
-                                end
-                            end
-                    end
-                end
-            end
-        end
-        -- Cumbersome Move is effective even when damage is not fully blocked.
-        -- Commit only enough physical Move sources to cover the actual reductions;
-        -- unused sources remain free to supply Attack-phase alternatives.
-        local spentMoveKeys={}
-        local remainingMove=0
-        for _,step in ipairs(plan) do remainingMove=remainingMove+(step.reduction or 0) end
-        if remainingMove>0 then
-            local moveSources={}
-            for _,source in ipairs(sources) do
-                if source.moveCounts==true and (source.move or 0)>0 then
-                    moveSources[#moveSources+1]=source
-                end
-            end
-            table.sort(moveSources,function(a,b) return a.key<b.key end)
-            for _,source in ipairs(moveSources) do
-                if remainingMove<=0 then break end
-                spentMoveKeys[source.key]=true
-                remainingMove=remainingMove-source.move
-            end
-        end
-        local lines,reductions,totalDamage,damageCount,allBlocked={},{},0,0,#attacks>0
-        local unblocked={}
-        -- Block items applied at the wrong element (halved) against their attack, keyed source.key..field.key.
-        local wrongBlock={}
-        for index,attack in ipairs(attacks) do
-            for j,item in ipairs(solved) do
-                if plan[index].used[j] and not combatBlockEfficient(attack,item) then
-                    wrongBlock[item.source.key..item.key]=true
-                end
-            end
-        end
-        for index,attack in ipairs(attacks) do
-            local step=plan[index]
-            local remaining=attack.value-step.reduction
-            local required=remaining*(attack.swift and 2 or 1)
-            local spent=combatBlockSpent(attack,solved,step.used)
-            reductions[index]=step.reduction
-            if attack.pending then allBlocked=false end
-            if step.blocked then
-                lines[index]=attack.pending and "Summon pending" or (attack.value<=0 and "No attack"
-                    or (tostring(math.max(spent,required)).."/"..tostring(required).." Blocked"))
-            else
-                allBlocked=false
-                local damage=math.max(0,(attack.damageValue or attack.value)-step.reduction)*(attack.brutal and 2 or 1)
-                totalDamage=totalDamage+damage
-                if damage>0 then damageCount=damageCount+1 end
-                local prefix=spent>0 and (tostring(spent).."/"..tostring(required).." Block, ") or "Not blocked, "
-                unblocked[index]={prefix=prefix,damage=damage,attack=attack}
-                lines[index]=prefix..combatRich(tostring(damage).." Damage",combatConfig.COMBAT_RED)
-            end
-        end
-        if entry.guid~=nil then
-            if variants==nil then variants={} cache[entry.guid]=variants end
-            table.insert(variants,1,{key=key,result={
-                lines,totalDamage,damageCount,allBlocked,reductions,wrongBlock,unblocked,
-                successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys}})
-            if #variants>4 then table.remove(variants) end
-        end
-        return lines,totalDamage,damageCount,allBlocked,reductions,wrongBlock,unblocked,
-            successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys
-    end
-
-    return combatBlockResult
-end
-end)()
-
-return {solver=solver,results=results}
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyProperties", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Cohesive EnemyProperties services; preserve original lexical and factory boundaries.
-
--- EnemyAttacks
-local attacks=(function()
--- Build fresh attack records and apply printed/perk/effect changes.
--- The caller supplies summoned records and the current per-source attack choices.
-return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
-    -- owner/slot identify the physical token carrying each attack, so its damage button can find it again.
-    local function combatEnemyPrintedAttacks(data,perks,stripAbilities,ownerGUID)
-        local attacks={}
-        local base=type(data.attack)=="table" and data.attack or {}
-        local override=perks~=nil and type(perks.attack)=="table" and perks.attack or {}
-        local elemental=perks~=nil and perks.elemental==true
-        local boost=perks~=nil and tonumber(perks.boost) or 0
-        local boostUsed=false
-        local swift=not stripAbilities and combatEnemyHasTrait(data,perks,"swiftness")
-        local brutal=not stripAbilities and combatEnemyHasTrait(data,perks,"brutal")
-        local cumbersome=not stripAbilities and combatEnemyHasTrait(data,perks,"cumbersome")
-        local poison=not stripAbilities and combatEnemyHasTrait(data,perks,"poison")
-        local paralyse=not stripAbilities and combatEnemyHasTrait(data,perks,"paralyse")
-        local assassination=not stripAbilities and combatEnemyHasTrait(data,perks,"assassination")
-        for _,attackType in ipairs(attackTypes) do
-            local values=override[attackType.key] or base[attackType.key]
-            for _,printedValue in ipairs(type(values)=="table" and values or {}) do
-                local bonus=elemental and (attackType.key=="IF" and 1 or 2) or 0
-                if not boostUsed and boost~=0 then bonus=bonus+boost boostUsed=true end
-                -- Psychic Attacks never inherit offensive abilities (Apocalypse Dragon).
-                local psychic=attackType.key=="M"
-                attacks[#attacks+1]={key=attackType.key,label=attackType.label,
-                    value=math.max(0,printedValue+bonus),block=attackType.block,
-                    swift=not psychic and swift,brutal=not psychic and brutal,
-                    cumbersome=not psychic and cumbersome,poison=not psychic and poison,
-                    paralyse=not psychic and paralyse,assassination=not psychic and assassination,
-                    owner=ownerGUID,slot=#attacks+1}
-            end
-        end
-        return attacks
-    end
-
-    -- Know Your Prey changes exactly one printed attack's element. This does not
-    -- affect other attacks (including ones belonging to a separate summoned token).
-    local function convertPreyAttacks(attacks,effect)
-        for _,conversion in ipairs(effect~=nil and effect.attackConversions or {}) do
-            local attack=attacks[conversion.slot]
-            if attack~=nil and attack.key==conversion.from then
-                for _,kind in ipairs(attackTypes) do
-                    if kind.key==conversion.to then
-                        attack.key=kind.key
-                        attack.label=kind.label
-                        attack.block=kind.block
-                        break
-                    end
-                end
-            end
-        end
-    end
-
-    -- A summoner with no token out yet counts as one 0 attack with no abilities per token still to come.
-    -- Effects stored against a summoned token apply to that token's attacks while it replaces its summoner.
-    local function combatSummonedAttackPrevented(summoned)
-        local effect=summoned.effect
-        -- Destruction (e.g. Nature's Vengeance) is distinct from cancelling an
-        -- already revealed summon attack.
-        return effect~=nil and effect.destroy==true
-    end
-
-    -- An Attack reduction modifies one printed Attack, not every Attack on a multi-attack enemy.
-    -- When several Attacks exist, use the currently strongest one, with stable order on ties.
-    -- All reductions are rebuilt from the original printed values on every scan (never cumulative).
-    local function combatOrderedReductions(effect)
-        local ordered={}
-        for _,reduction in ipairs(effect~=nil and effect.attackReductions or {}) do
-            ordered[#ordered+1]=reduction
-        end
-        table.sort(ordered,function(a,b)
-            if a.amount~=b.amount then return a.amount>b.amount end
-            -- A card can reduce two attacks on the same enemy. Keep its
-            -- separate -2 effects in a predictable order so each one can be
-            -- selected independently with the calculator's attack-cycle control.
-            if a.source~=b.source then return tostring(a.source)<tostring(b.source) end
-            return tostring(a.id or a.source)<tostring(b.id or b.source)
-        end)
-        return ordered
-    end
-
-    local function stripEligible(attack,reduction)
-        if reduction.stripOwner~=nil and attack.owner~=reduction.stripOwner then return false end
-        if reduction.stripTrait~=nil then return attack[reduction.stripTrait]==true end
-        if reduction.stripColor~=nil then
-            return attack.key==reduction.stripColor or attack.key=="IF"
-        end
-        return true
-    end
-
-    local function combatApplyAttackReductions(attacks,effect,ownerGUID,chosenAttacks)
-        for _,reduction in ipairs(combatOrderedReductions(effect)) do
-            local sourceKey=reduction.id or tostring(reduction.source)
-            local choice=chosenAttacks~=nil and chosenAttacks[sourceKey] or nil
-            local target=choice~=nil and attacks[choice] or nil
-            if target~=nil and ((target.trap and reduction.cancelAttack)
-                or (target.pending and not reduction.cancelAttack)
-                or (target.summoned and reduction.cancelAttack) or target.cancelled
-                or (ownerGUID~=nil and target.owner~=ownerGUID)
-                or not stripEligible(target,reduction)) then
-                target=nil
-            end
-            -- Stale selections fall back to the strongest currently legal attack.
-            if target==nil then
-                for _,attack in ipairs(attacks) do
-                    if (not attack.pending or reduction.cancelAttack)
-                        and not (attack.trap and reduction.cancelAttack)
-                        and not (attack.summoned and reduction.cancelAttack) and not attack.cancelled
-                        and (ownerGUID==nil or attack.owner==ownerGUID)
-                        and stripEligible(attack,reduction)
-                        and (attack.value>0 or reduction.amount<0
-                            or reduction.stripAbilities or reduction.cancelAttack
-                            or reduction.stripTrait~=nil or reduction.stripColor~=nil)
-                        and (target==nil or attack.value>target.value) then
-                        target=attack
-                    end
-                end
-            end
-            if target~=nil then
-                if reduction.cancelAttack then
-                    target.cancelled=true
-                    target.cancelSource=sourceKey
-                end
-                target.value=math.max(0,target.value-reduction.amount)
-                if reduction.stripAbilities then
-                    for _,trait in ipairs({"swift","brutal","cumbersome","poison",
-                        "paralyse","assassination"}) do target[trait]=false end
-                    target.abilitiesStripped=true
-                end
-                if reduction.stripTrait~=nil then
-                    target[reduction.stripTrait]=false
-                    target.strippedTraits=target.strippedTraits or {}
-                    target.strippedTraits[reduction.stripTrait]=true
-                end
-                if reduction.stripColor~=nil then
-                    local to=target.key=="IF" and (reduction.stripColor=="F" and "I" or "F") or "P"
-                    for _,kind in ipairs(attackTypes) do
-                        if kind.key==to then
-                            target.key,target.label,target.block=kind.key,kind.label,kind.block
-                            break
-                        end
-                    end
-                end
-                if reduction.firstDamageUnit~=nil then target.firstDamageUnit=reduction.firstDamageUnit end
-            end
-        end
-    end
-
-    local function combatEnemyAttacks(entry,includeCancelled,chosenAttacks)
-        if entry.noAttack or entry.destroyed then return {} end
-        local attacks=combatEnemyPrintedAttacks(entry.data,entry.perks,entry.removeAbilities,entry.guid)
-        if entry.data.trap then for _,attack in ipairs(attacks) do attack.trap=true end end
-        if entry.data.monsters~=nil then
-            for _,summoned in ipairs(entry.summoned or {}) do
-                if not combatSummonedAttackPrevented(summoned)
-                    and not (entry.summonedDestroyed~=nil
-                        and entry.summonedDestroyed[summoned.guid]==true) then
-                    local strip=summoned.effect~=nil and summoned.effect.removeAbilities==true
-                    local summonedAttacks=combatEnemyPrintedAttacks(summoned.data,summoned.perks,strip,summoned.guid)
-                    for _,attack in ipairs(summonedAttacks) do attack.summoned=true end
-                    convertPreyAttacks(summonedAttacks,summoned.effect)
-                    combatApplyAttackReductions(summonedAttacks,summoned.effect,summoned.guid)
-                    if summoned.effect~=nil and summoned.effect.grantCumbersome==true then
-                        for _,attack in ipairs(summonedAttacks) do
-                            if attack.key~="M" and not attack.abilitiesStripped
-                                and not (attack.strippedTraits or {}).cumbersome then attack.cumbersome=true end
-                        end
-                    end
-                    for _,attack in ipairs(summonedAttacks) do attacks[#attacks+1]=attack end
-                end
-            end
-            if not entry.summonDone then
-                for slot=#(entry.summoned or {})+1,#entry.data.monsters do
-                    attacks[#attacks+1]={key="P",label="Summon",value=0,block="block",
-                        pending=true,owner=entry.guid,summonSlot=slot}
-                end
-            else
-                -- The physical draw is asynchronous. These placeholders cannot
-                -- be cancelled because the draw has already been committed.
-                for _=1,(entry.summonPending or 0) do
-                    attacks[#attacks+1]={key="P",label="Summon",value=0,block="block",
-                        pending=true,summoned=true,owner=entry.guid}
-                end
-            end
-        end
-        -- Apply the summoner's changes only to its own printed attacks. Changes
-        -- aimed at a summoned monster were already applied to that token above.
-        if entry.effect~=nil and #attacks>0 then
-            local ownAttacks={}
-            for _,attack in ipairs(attacks) do
-                if attack.owner==entry.guid then ownAttacks[#ownAttacks+1]=attack end
-            end
-            convertPreyAttacks(ownAttacks,entry.effect)
-        end
-        combatApplyAttackReductions(attacks,entry.effect,nil,chosenAttacks)
-        if entry.effect~=nil and entry.effect.grantCumbersome==true then
-            for _,attack in ipairs(attacks) do
-                if attack.owner==entry.guid and attack.key~="M"
-                    and not attack.abilitiesStripped
-                                and not (attack.strippedTraits or {}).cumbersome then attack.cumbersome=true end
-            end
-        end
-        -- Keep original attack positions for the attack-cycle selector; actual
-        -- combat omits precisely the cancelled attack and all its abilities.
-        if not includeCancelled then
-            for i=#attacks,1,-1 do
-                if attacks[i].cancelled then table.remove(attacks,i) end
-            end
-        end
-        return attacks
-    end
-
-    return {printed=combatEnemyPrintedAttacks,convertPreyAttacks=convertPreyAttacks,
-        orderedReductions=combatOrderedReductions,applyReductions=combatApplyAttackReductions,
-        enemyAttacks=combatEnemyAttacks}
-end
-end)()
-
--- EnemyDefences
-local defences=(function()
--- Enemy defensive traits, effective Attack and grouped Armour calculations.
--- The coordinator retains physical enemy records, effects, phase state and targeting.
--- Read the live configuration so Artifact mode changes apply on every calculation.
-return function(combatConfig)
-    local function combatEnemyHasTrait(data,perks,key)
-        return data[key]==true or (perks~=nil and perks[key]==true)
-    end
-
-    local function combatEnemyFortificationCount(data,perks)
-        if combatEnemyHasTrait(data,perks,"unfortified") then return 0 end
-        return (data.fortified==true and 1 or 0)
-            +(perks~=nil and perks.fortified==true and 1 or 0)
-            +(perks~=nil and perks.wallFortified==true and 1 or 0)
-    end
-
-    local function combatEnemyResists(data,perks,attackType)
-        if attackType=="P" then return combatEnemyHasTrait(data,perks,"pResist") end
-        if attackType=="F" then return combatEnemyHasTrait(data,perks,"fResist") end
-        if attackType=="I" then return combatEnemyHasTrait(data,perks,"iResist") end
-        -- Cold Fire is only resisted by an enemy with both Fire and Ice Resistance.
-        if attackType=="IF" then
-            -- A group resists Cold Fire only if one individual member has both traits.
-            -- The ordinary group resistance flags are merged independently.
-            if data~=nil and data.coldFireResist~=nil then return data.coldFireResist==true end
-            return combatEnemyHasTrait(data,perks,"fResist")
-                and combatEnemyHasTrait(data,perks,"iResist")
-        end
-        return combatEnemyHasTrait(data,perks,"mResist")
-    end
-
-    -- Groups are {sources=,category=}. The resisted part of one phase's attack is
-    -- totalled first and halved once, rounding down.
-    local function combatAttackTotal(groups,data,perks,phase)
-        local normal,resisted=0,0
-        local operations=combatConfig.resourceOperations
-        local function phaseValue(source,field,asFamily)
-            local value=tonumber(source.resources[field]) or 0
-            return value+(operations~=nil and
-                operations.phaseAttackBonus(source,field,phase,asFamily) or 0)
-        end
-        for _,group in ipairs(groups) do
-            for _,source in ipairs(group.sources) do
-                if not (source.dueling and source.duelingEligible==false
-                    and group.category~="block") then
-                    for _,attackType in ipairs(combatConfig.attackTypes) do
-                        local value=phaseValue(source,attackType[group.category],group.category)
-                        if phase=="range" and combatConfig.artifactCombat.bow then
-                            local modeR=combatConfig.bowSourceModes[source.key.."#ranged"] or "double"
-                            local modeS=combatConfig.bowSourceModes[source.key.."#siege"] or "none"
-                            if group.category=="ranged" then
-                                if modeR=="siege" then value=0
-                                else value=value*2 end
-                                if modeS=="ranged" then
-                                    value=value+2*phaseValue(source,attackType.siege,"ranged")
-                                end
-                            elseif group.category=="siege" then
-                                if modeS=="ranged" then value=0 end
-                                if modeR=="siege" then
-                                    value=value+phaseValue(source,attackType.ranged,"siege")
-                                end
-                            end
-                        end
-                        if value>0 then
-                            -- Sword doubles every physical contribution in the
-                            -- Attack phase, including physical Unit and Skill effects.
-                            -- An Arcane Immune enemy keeps its printed Resistance.
-                            if phase=="attack" and combatConfig.artifactCombat.sword
-                                and attackType.key=="P" then
-                                value=value*2
-                            end
-                            -- Bow's Ranged double only applies in the Ranged/Siege
-                            -- phase. The later Attack phase is ordinary Attack.
-                            local resistant=combatEnemyResists(data,perks,attackType.key)
-                            if resistant and attackType.key=="P"
-                                and combatConfig.artifactCombat.sword
-                                and not combatEnemyHasTrait(data,perks,"arcaneImmunity") then
-                                resistant=false
-                            end
-                            if resistant then resisted=resisted+value
-                            else normal=normal+value end
-                        end
-                    end
-                end
-            end
-        end
-        return normal+math.floor(resisted/2)
-    end
-
-    -- A group is attacked as one: fortification and resistance of any member apply to all of
-    -- them and the armours add together. Elusive members only use their higher armour in the
-    -- Attack phase while one of their attacks is unblocked.
-    local function combatGroupEntry(members,blockedAll,rangePhase)
-        local data={fortified=false,elusive=true,coldFireResist=false}
-        local perks={}
-        local fortification=0
-        local armour,elusiveArmour,attackArmour=0,0,0
-        for _,member in ipairs(members) do
-            if not member.stripFortify then
-                fortification=math.max(fortification,combatEnemyFortificationCount(member.data,member.perks))
-            end
-            for _,key in ipairs({"pResist","fResist","iResist","mResist"}) do
-                if not member.stripResist and not (key=="fResist" and member.stripFireResist)
-                    and combatEnemyHasTrait(member.data,member.perks,key) then data[key]=true end
-            end
-            if not member.stripResist
-                and not member.stripFireResist
-                and combatEnemyHasTrait(member.data,member.perks,"fResist")
-                and combatEnemyHasTrait(member.data,member.perks,"iResist") then
-                data.coldFireResist=true
-            end
-            local elusive=combatEnemyHasTrait(member.data,member.perks,"elusive")
-            local baseArmour=(rangePhase and member.rangeBaseArmour) or member.baseArmour
-            local elusiveValue=(rangePhase and member.rangeElusiveArmour) or member.elusiveArmour
-            local rangeArmour=elusive and elusiveValue or baseArmour
-            armour=armour+baseArmour
-            elusiveArmour=elusiveArmour+rangeArmour
-            attackArmour=attackArmour+((elusive and not blockedAll[member.guid]) and elusiveValue or baseArmour)
-        end
-        data.fortified=fortification>=1
-        perks.wallFortified=fortification>=2
-        return {data=data,perks=perks,baseArmour=armour,elusiveArmour=elusiveArmour},attackArmour
-    end
-
-    -- Bonuses first assigned in the regular Attack phase must not retrospectively
-    -- make an earlier Ranged/Siege attack fail.
-    local function combatRangeGroupEntry(members)
-        local result=combatGroupEntry(members,{},true)
-        local lateBonus=0
-        for _,member in ipairs(members) do lateBonus=lateBonus+(member.defendMeleeBonus or 0) end
-        if lateBonus>0 then
-            result.baseArmour=result.baseArmour-lateBonus
-            result.elusiveArmour=result.elusiveArmour-lateBonus
-        end
-        local extra=0
-        for _,member in ipairs(members) do
-            if (member.bossLevel or 0)>1 then
-                local armour=combatEnemyHasTrait(member.data,member.perks,"elusive")
-                    and (member.rangeElusiveArmour or member.elusiveArmour)
-                    or (member.rangeBaseArmour or member.baseArmour)
-                extra=extra+((member.bossLevel-1)*math.max(1,
-                    armour-(member.defendMeleeBonus or 0)))
-            end
-        end
-        result.fullLevelArmour=(combatEnemyHasTrait(result.data,result.perks,"elusive")
-            and result.elusiveArmour or result.baseArmour)+extra
-        return result
-    end
-
-    -- Mutates only fresh calculator entries; never changes printed or saved perk data.
-    local function prepareFortifications(entries,ignoreSiteFortifications)
-        -- Preserve the printed/site Fortification before Demolish/Expose strips it.
-        for _,entry in ipairs(entries) do
-            entry.originalFortification=combatEnemyFortificationCount(entry.data,entry.perks)
-        end
-        -- Ignore site/wall Fortified, but preserve the monster's printed Fortified.
-        if ignoreSiteFortifications==true then
-            for _,entry in ipairs(entries) do
-                local perks=entry.perks
-                if perks~=nil and (perks.fortified==true or perks.wallFortified==true) then
-                    local adjusted={}
-                    for key,value in pairs(perks) do adjusted[key]=value end
-                    adjusted.fortified=false
-                    adjusted.wallFortified=false
-                    entry.perks=adjusted
-                end
-            end
-        end
-    end
-
-    -- Attack discovery is supplied by the coordinator, preserving the existing
-    -- Taunt timing and ordering of effect application before phase flags.
-    local function applyEffects(entry,effect,combatEnemyAttacks)
-        if effect~=nil then
-            -- Remove only the trait PRINTED on the selected enemy token. A
-            -- separate fortification/resistance granted by its site remains.
-            if next(effect.removedPrinted or {})~=nil then
-                local copy={}
-                for key,value in pairs(entry.data) do copy[key]=value end
-                for trait in pairs(effect.removedPrinted) do
-                    if trait=="defend" then copy[trait]=0
-                    else copy[trait]=false end
-                end
-                entry.data=copy
-            end
-            local currentlyFortified=combatEnemyFortificationCount(entry.data,entry.perks)>0
-                and effect.removeFortify~=true
-            local reduction=currentlyFortified and effect.armourReduceFortified
-                or effect.armourReduce
-            if not currentlyFortified and entry.originalFortification>0 then
-                reduction=reduction+(effect.armourBeforeFortificationRemoval or 0)
-            end
-            if effect.armourReduceByResist>0 then
-                local resistances=0
-                for _,key in ipairs({"pResist","fResist","iResist"}) do
-                    if combatEnemyHasTrait(entry.data,entry.perks,key) then resistances=resistances+1 end
-                end
-                reduction=reduction+effect.armourReduceByResist*resistances
-            end
-            -- Taunt's provoke option grants its Armour discount only if the
-            -- enemy actually attacks; it can NEVER help in Ranged/Siege.
-            local lateReduction=effect.armourReduceAttackOnly or 0
-            if lateReduction>0 then
-                local attacks=combatEnemyAttacks(entry)
-                local attacksNow=false
-                for _,attack in ipairs(attacks) do
-                    if not attack.pending then attacksNow=true break end
-                end
-                local noAttack=effect.noAttack==true or effect.destroy==true
-                    or (effect.noAttackUnfortified==true
-                        and (combatEnemyFortificationCount(entry.data,entry.perks)==0
-                            or effect.removeFortify==true))
-                if noAttack or not attacksNow then
-                    reduction=math.max(0,reduction-lateReduction)
-                    lateReduction=0
-                end
-            end
-            entry.effectArmourReduction=reduction
-            if reduction>0 then
-                -- Curse applies to fortified enemies only in the later Attack
-                -- phase. Preserve independent Ranged/Siege Armour, including
-                -- reductions from other sources and the minimum of 1.
-                local fortified=combatEnemyFortificationCount(entry.data,entry.perks)>0
-                    and effect.removeFortify~=true
-                local rangedReduction=math.max(0,reduction-lateReduction)
-                if fortified then
-                    rangedReduction=math.max(0,reduction
-                        -(effect.armourReduceRangedUnfortifiedOnly or 0))
-                end
-                if rangedReduction~=reduction then
-                    entry.rangeBaseArmour=math.max(1,entry.baseArmour-rangedReduction)
-                    entry.rangeElusiveArmour=math.max(1,entry.elusiveArmour-rangedReduction)
-                end
-                entry.baseArmour=math.max(1,entry.baseArmour-reduction)
-                entry.elusiveArmour=math.max(1,entry.elusiveArmour-reduction)
-            end
-            entry.stripFortify=effect.removeFortify
-            entry.stripResist=effect.removeResist
-            entry.stripFireResist=effect.removeFireResist
-        end
-    end
-
-    return {hasTrait=combatEnemyHasTrait,fortificationCount=combatEnemyFortificationCount,
-        resists=combatEnemyResists,attackTotal=combatAttackTotal,
-        groupEntry=combatGroupEntry,rangeGroupEntry=combatRangeGroupEntry,
-        prepareFortifications=prepareFortifications,applyEffects=applyEffects}
-end
-end)()
-
-return {attacks=attacks,defences=defences}
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningUnits", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Read-only Unit planning. A spent command at startup is NOT evidence of a
--- new activation. Observe transitions in this seat's own physical snapshot.
-local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitEffects")
-local choiceFactory=require("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitChoices")
-local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
-local M={}
-local keys={move=true,attack=true,block=true,ranged=true,siege=true,influence=true,healing=true}
-for _,family in ipairs({"attack","block","ranged","siege"}) do
-    for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do keys[family..suffix]=true end
-end
-local display={row=true,key=true,tooltip=true,icon=true,iconOverlay=true,iconOverlayColor=true,buttonLabel=true}
-function M.options(abilities,allowPaid)
-    local options={}
-    if type(abilities)~="table" or abilities.multi then return options end
-    for index,ability in ipairs(abilities) do
-        local valid,labels=true,{}
-        for key,value in pairs(ability) do
-            if keys[key] and type(value)=="number" and value>=0 then
-                labels[#labels+1]=key:sub(1,1):upper()..key:sub(2).." "..value
-            elseif not display[key] and not (allowPaid and key=="manaCost" and type(value)=="string") then valid=false end
-        end
-        if valid and #labels>0 then
-            table.sort(labels)
-            options[#options+1]={key="unit:"..index,label=table.concat(labels,"+")
-                ..(ability.manaCost and " ("..ability.manaCost..")" or ""),index=index}
-        end
-    end
-    return options
-end
-function M.observe(context,state,epoch)
-    if context.unitEpoch~=epoch then
-        context.unitEpoch=epoch
-        context.unitPrevious={}
-        context.unitActive={}
-        context.unitDecisions={}
-    end
-    local previous=context.unitPrevious or {}
-    local active=context.unitActive or {}
-    local now={}
-    for _,entry in ipairs(state and state.units or {}) do
-        local guid=entry.guid
-        now[guid]={ready=entry.ready==true,unwounded=entry.unwounded==true}
-        local old=previous[guid]
-        if entry.ready or not entry.unwounded then active[guid]=nil
-        elseif old and old.ready and old.unwounded then active[guid]=true end
-    end
-    for guid in pairs(active) do if now[guid]==nil then active[guid]=nil end end
-    context.unitPrevious=now
-    context.unitActive=active
-    context.unitDecisions=context.unitDecisions or {}
-    for guid in pairs(context.unitDecisions) do if not active[guid] then context.unitDecisions[guid]=nil end end
-end
-function M.reset(context)
-    context.unitPrevious={}
-    context.unitActive={}
-    context.unitEpoch=nil
-    context.unitDecisions={}
-end
--- Resolve physical ownership once across both overlapping zones. No token
--- may power two Units, or a Unit and an Action in the same planning scan.
-function M.payments(state,playObjects,unitObjects,physical)
-    local cards,areas,seen,owners,counts={},{},{},{},{}
-    for _,entry in ipairs(state and state.units or {}) do
-        cards[#cards+1]=entry.unit
-        areas[entry.guid]=physical.footprint(entry.unit)
-    end
-    for _,objects in ipairs({playObjects or {},unitObjects or {}}) do
-        for _,obj in ipairs(objects) do
-            if not seen[obj.guid] then
-                seen[obj.guid]=true
-                if physical.readyForXZ(obj) then
-                    local color=physical.manaColor(obj)
-                    if color~=nil then
-                        local owner=payment.bestManaCard(obj,cards,areas,function() return true end)
-                        if owner~=nil then
-                            owners[obj.guid]=owner.guid
-                            local c=counts[owner.guid] or {}
-                            c[color]=(c[color] or 0)+1
-                            counts[owner.guid]=c
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return counts,owners
-end
-function M.evaluate(context,state,definitions,day,countsByUnit)
-    local rows,records={},{}
-    local gold=function() return day end
-    local black=function() return not day end
-    local function paid(ability,counts)
-        return payment.unitAbilityPaid(ability,counts,gold,black)
-    end
-    local evaluator=factory({totalsKeys=keys},paid,gold)
-    local decide=choiceFactory({
-        unitManaCounts=function() return {} end,
-        unitManaSignature=function(counts) return payment.unitManaSignature(counts,gold,black) end,
-        unitAbilityPaid=paid,resourceCardsGoldAllowed=gold
-    })
-    context.unitDecisions=context.unitDecisions or {}
-    for _,entry in ipairs(state and state.units or {}) do
-        if context.unitActive[entry.guid] and entry.ready==false and entry.unwounded then
-            local abilities=definitions[entry.guid]
-            local counts=countsByUnit and countsByUnit[entry.guid] or {}
-            local options=M.options(abilities,countsByUnit~=nil)
-            local selected=context.selections[entry.guid]
-            local selectedKey=selected and selected.effect or nil
-            local option=options[1]
-            for _,candidate in ipairs(options) do if candidate.key==selectedKey then option=candidate break end end
-            local banners=state.bannersByUnit and state.bannersByUnit[entry.guid]
-            local resources=nil
-            local shown=options
-            local ambiguous=false
-            if countsByUnit~=nil and abilities~=nil and not abilities.multi then
-                local state=context.unitDecisions[entry.guid] or {}
-                context.unitDecisions[entry.guid]=state
-                -- Only consume a new click once. A free choice supplies the
-                -- family hint when multiple paid options become available.
-                if state.selectionKey~=selectedKey then
-                    state.selectionKey=selectedKey
-                    for _,candidate in ipairs(options) do
-                        if candidate.key==selectedKey then
-                            if abilities[candidate.index].manaCost then state.manaChoice=candidate.index
-                            else state.choice=candidate.index end
-                            break
-                        end
-                    end
-                end
-                if state.choice==nil then
-                    for _,candidate in ipairs(options) do
-                        if abilities[candidate.index].manaCost==nil then state.choice=candidate.index break end
-                    end
-                end
-                local decision=decide(entry.unit,abilities,state,counts)
-                ambiguous=decision.ambiguous and decision.index==nil
-                shown={}
-                option=nil
-                for _,candidate in ipairs(options) do
-                    if candidate.index==decision.index then option=candidate end
-                    for _,index in ipairs(decision.display) do
-                        if candidate.index==index then shown[#shown+1]=candidate break end
-                    end
-                end
-                -- Unsupported paid abilities are not silently replaced with
-                -- free abilities. The decision remains visibly unresolved.
-            end
-            if banners==nil or next(banners)==nil then
-                if option then
-                    resources=evaluator.unitAbilityResources(abilities[option.index],counts,{},0,false)
-                end
-                if #shown>1 or (not option and #shown>0) then
-                    rows[#rows+1]={guid=entry.guid,kind="unit",name=entry.unit.getName(),
-                        selected=option and option.key or nil,options=shown}
-                end
-            end
-            records[#records+1]={guid=entry.guid,rule="unit",posture=ambiguous and "choose paid ability" or "activated",
-                resources=resources,skipped=resources==nil}
-        end
-    end
-    table.sort(rows,function(a,b) return a.guid<b.guid end)
-    return records,rows
-end
-function M.append(result,records,rows,withChoices)
-    for _,record in ipairs(records) do
-        result.observed[#result.observed+1]=record
-        if record.skipped then result.unsupported=result.unsupported+1
-        else
-            result.recognized=result.recognized+1
-            for key,value in pairs(record.resources) do
-                local previous=result.totals[key]
-                if type(previous)=="number" then result.totals[key]=previous+value
-                else result.totals[key]=value end
-            end
-        end
-    end
-    if withChoices then
-        for _,row in ipairs(rows) do result.choiceRows[#result.choiceRows+1]=row end
-    end
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Mana payment role assignment, physical candidate ranking and live payment scans.
--- Special-card scans read the current play zone; Unit scans read the play and
--- Unit zones or supplied live candidates. The coordinator retains color and posture policies.
-
--- Payment-only colours preserve the physical face while allowing Mana Storm
--- dice to fill basic roles. Never expose these as actual crystal colours.
-local function stormColor(color,isDice,active)
-    if active and isDice then
-        if color=="Gold" then return "StormGold" end
-        if color=="Black" then return "StormBlack" end
-    end
-    return color
-end
-local function wildcard(color,goldAllowed)
-    return color=="StormGold" or color=="StormBlack" or (color=="Gold" and goldAllowed)
-end
-local function blackPayment(color)
-    return color=="Black" or color=="StormBlack"
-end
-local function basicPayment(color,required,goldAllowed)
-    return color==required or (required~=nil and required~="Black" and wildcard(color,goldAllowed))
-end
-local function wildcardCount(counts,goldAllowed,reserveBlack)
-    local count=(goldAllowed and (counts.Gold or 0) or 0)+(counts.StormGold or 0)+(counts.StormBlack or 0)
-    if reserveBlack and (counts.Black or 0)==0 and (counts.StormBlack or 0)>0 then count=count-1 end
-    return count
-end
-local function ordinarySpellRoles(payments,blackAllowed)
-    local cast,power=false,false
-    for _,payment in ipairs(payments) do
-        if payment.color~="Black" then
-            cast=true
-            if blackAllowed then
-                for _,other in ipairs(payments) do
-                    if other.guid~=payment.guid and blackPayment(other.color) then power=true break end
-                end
-            end
-        end
-    end
-    -- Preserve the existing uncast Black-only strong-side indicator.
-    if not cast and blackAllowed then
-        for _,payment in ipairs(payments) do if blackPayment(payment.color) then power=true break end end
-    end
-    return cast,power
-end
-
--- All roles are assigned to distinct physical objects. Gold can fill a
--- basic casting or power role, but never substitutes for Black power.
-local function castingColorMatches(spec,color,goldAllowed)
-    return basicPayment(color,spec.castColor,goldAllowed)
-end
-
-local function powerColorMatches(spec,color,goldAllowed)
-    if spec.powerColor=="Black" then return blackPayment(color) end
-    return basicPayment(color,spec.powerColor,goldAllowed)
-end
-
--- Shared enumeration for the possible effect options and Mana Overload's
--- qualifying stronger-side payment. The chosen effect can have a wildcard;
--- callers decide how to present it. No payment is reserved by this query.
-local function hasDistinctRoles(spec,payments,effectGUID,needPower,goldAllowed)
-    local function hasPower(castGUID)
-        if not needPower then return true end
-        for _,power in ipairs(payments) do
-            if power.guid~=effectGUID and power.guid~=castGUID
-                and powerColorMatches(spec,power.color,goldAllowed) then return true end
-        end
-        return false
-    end
-    if spec.castColor==nil then return hasPower(nil) end
-    for _,casting in ipairs(payments) do
-        if casting.guid~=effectGUID and castingColorMatches(spec,casting.color,goldAllowed)
-            and hasPower(casting.guid) then return true end
-    end
-    return false
-end
-
-local function effectManaPossibilities(spec,payments,needPower,goldAllowed,blackAllowed)
-    -- Single-boolean call sites retain the ordinary Day/Night pairing.
-    -- Amulets may independently enable both colours.
-    if blackAllowed==nil then blackAllowed=not goldAllowed end
-    local possible,anyColor={},false
-    if not blackAllowed and needPower and spec.powerColor=="Black" then return possible,anyColor end
-    for _,effect in ipairs(payments) do
-        local category=spec.colors[effect.color]
-        local wild=wildcard(effect.color,goldAllowed)
-        if (category~=nil or wild)
-            and hasDistinctRoles(spec,payments,effect.guid,needPower,goldAllowed) then
-            if wild then anyColor=true
-            elseif category~=nil then possible[category]=true end
-        end
-    end
-    return possible,anyColor
-end
-
--- Repeated granted effects have one independent effect-selection payment
--- per use. Match the chosen categories to distinct physical mana objects,
--- preferring exact colours over legal Gold. The source's casting/power
--- entitlement is already resolved by the caller.
-local function effectManaSelectionsPaid(spec,payments,selections,goldAllowed,count)
-    local exact,wildcards,seen={},0,{}
-    for _,payment in ipairs(payments or {}) do
-        if payment.guid~=nil and not seen[payment.guid] then
-            seen[payment.guid]=true
-            local category=spec.colors[payment.color]
-            if wildcard(payment.color,goldAllowed) then
-                wildcards=wildcards+1
-            elseif category~=nil then
-                exact[category]=(exact[category] or 0)+1
-            end
-        end
-    end
-    for index=1,count do
-        local category=selections[index]
-        if category==nil then return false end
-        if (exact[category] or 0)>0 then
-            exact[category]=exact[category]-1
-        elseif wildcards>0 then
-            wildcards=wildcards-1
-        else return false end
-    end
-    return true
-end
-
--- Casting and effect-selection mana do not qualify for Mana Overload.
-local function effectManaPowerColors(spec,payments,goldAllowed,blackAllowed,selectedCategory)
-    if selectedCategory==nil and type(blackAllowed)=="string" then
-        selectedCategory=blackAllowed
-        blackAllowed=not goldAllowed
-    end
-    local eligible={}
-    if spec==nil or selectedCategory==nil
-        or (not blackAllowed and spec.powerColor=="Black") then return eligible end
-    for _,effect in ipairs(payments or {}) do
-        if (spec.colors[effect.color]==selectedCategory or wildcard(effect.color,goldAllowed))
-            and hasDistinctRoles(spec,payments,effect.guid,true,goldAllowed) then
-            eligible[spec.powerColor]=true
-            break
-        end
-    end
-    return eligible
-end
-
--- U/Place Under changes the vertical order of overlapping cards without
--- changing their X/Z centres. Mana belongs to the physically highest eligible
--- card, not the closest centre (nor the first GUID in a table).
--- Coloured mana considers only legally matching cards; Gold considers any
--- eligible card. For equal height, preserve the old X/Z nearest-card rule.
-local function bestManaCard(mana,cards,footprints,eligible)
-    local p=mana.getPosition()
-    local px,pz=p.x or p[1],p.z or p[3]
-    local py=p.y or p[2]
-    local best,bestY,bestDistance=nil,nil,nil
-    for _,card in ipairs(cards) do
-        local f=footprints[card.guid]
-        if f~=nil then
-            local dx,dz=px-f.x,pz-f.z
-            if math.abs(dx)<f.halfX and math.abs(dz)<f.halfZ
-                and eligible(card) then
-                local cp=card.getPosition()
-                local y=cp.y or cp[2] or 0
-                local distance=dx*dx+dz*dz
-                -- A payment tucked between cards cannot power a card above it.
-                if (py==nil or y<=py+0.15)
-                    and (best==nil or y>bestY+0.001
-                    or (math.abs(y-bestY)<=0.001
-                        and (distance<bestDistance
-                            or (distance==bestDistance and card.guid<best.guid)))) then
-                    best,bestY,bestDistance=card,y,distance
-                end
-            end
-        end
-    end
-    return best
-end
-
--- The special-card paths use live zone membership even while the tracker
--- is minimized. Do not reuse a prior scan or search outside the zone.
-local function playZone(seatPos)
-    return seatPos~=nil and getObjectFromGUID(playerPlayAreas[seatPos]) or nil
-end
-
--- All of these special-card checks deliberately use X/Z footprints. They
--- inspect payments for a specified physical source, not ordinary multi-card
--- mana allocation (which retains the highest eligible card rule above).
--- The callback can stop immediately after finding a matching payment.
-local function visitFootprintMana(zone,card,footprint,manaColor,readyForXZ,visit)
-    if zone==nil or card==nil then return end
-    local area=footprint(card)
-    local seen={}
-    for _,mana in ipairs(zone.getObjects()) do
-        if mana~=nil and mana.guid~=card.guid and not seen[mana.guid]
-            and readyForXZ(mana) then
-            seen[mana.guid]=true
-            local p=mana.getPosition()
-            local x,z=p.x or p[1],p.z or p[3]
-            if math.abs(x-area.x)<area.halfX and math.abs(z-area.z)<area.halfZ then
-                local color=manaColor(mana)
-                if color~=nil and visit(mana.guid,color,mana) then return end
-            end
-        end
-    end
-end
-
--- Magic Talent's strong side consumes two distinct physical mana objects.
-local function magicTalentManaPayments(seatPos,footprint,manaColor,readyForXZ,talentGUID,sourceGUIDs)
-    local card=getObjectFromGUID(talentGUID or "3d832c")
-    local payments={}
-    local sources,footprints={},{}
-    for _,guid in ipairs(sourceGUIDs or {}) do
-        local source=getObjectFromGUID(guid)
-        if source~=nil then
-            sources[#sources+1]=source
-            footprints[guid]=footprint(source)
-        end
-    end
-    visitFootprintMana(playZone(seatPos),card,footprint,manaColor,readyForXZ,function(guid,color,mana)
-        -- A single physical mana cannot pay two overlapping browser sources.
-        -- Only the specified live sources participate, with the same height
-        -- and distance priority as ordinary tracker allocation.
-        if #sources>1 and bestManaCard(mana,sources,footprints,function() return true end)~=card then return end
-        payments[#payments+1]={guid=guid,color=color}
-    end)
-    table.sort(payments,function(a,b) return a.guid<b.guid end)
-    return payments
-end
-
--- A borrowed Spell's casting payment must remain on its physical card.
--- The boolean query stops at the first valid payment; repeated uses count
--- all distinct physical payments through the same eligibility path.
-local function spellCastingCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana,firstOnly)
-    local card=guid~=nil and getObjectFromGUID(guid) or nil
-    local data=card~=nil and gameCards[guid] or nil
-    if card==nil or data==nil or data.cardType~="Spell"
-        or card.is_face_down==true or cardPosture(card)~="upright" then return 0 end
-    local count=0
-    visitFootprintMana(playZone(seatPos),card,footprint,manaColor,readyForXZ,function(_,color)
-        if color~="Black" and matchesCardMana(card,color) then
-            count=count+1
-            return firstOnly
-        end
-        return false
-    end)
-    return count
-end
-
-local function magicTalentSpellCastingPaid(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana)
-    return spellCastingCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana,true)>0
-end
-
-local function magicTalentSpellCastingPaymentCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana)
-    return spellCastingCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana,false)
-end
-
--- A Maximal Effect power mana object cannot also be one of Magic Talent's
--- additional casting/claim payments, even if overlapping cards share X/Z.
-local function resourceCardsMaximalEffectSourceManaGUIDs(seatPos,sourceGUID,footprint,manaColor,readyForXZ,matchesCardMana)
-    local source=sourceGUID~=nil and getObjectFromGUID(sourceGUID) or nil
-    local spent={}
-    visitFootprintMana(playZone(seatPos),source,footprint,manaColor,readyForXZ,function(guid,color)
-        if matchesCardMana(source,color) then spent[guid]=true end
-    end)
-    return spent
-end
-
--- Time Bending's extra turn must be usable without opening the Resource Tracker.
--- Read the physical Blue casting payment and a separate Black strong-side payment;
--- the mere presence of the Spell in the play area does not establish either.
-local function resourceCardsTimeBendingPaid(seatPos,card,footprint,cardPosture,manaColor,manaInsideFootprint)
-    if card~=nil and magicTalentOfferCastSide~=nil then
-        local side=magicTalentOfferCastSide(seatPos,card.guid)
-        if side~=nil then return card.guid==GUID.card.timeBending and side end
-    end
-    if card==nil or card.guid~=GUID.card.timeBending
-        or card.is_face_down==true or cardPosture(card)~="upright"
-        or not resourceCardsBlackAllowed() then return false end
-    local zone=playZone(seatPos)
-    if zone==nil then return false end
-    local area=footprint(card)
-    local payments={}
-    for _,mana in ipairs(zone.getObjects()) do
-        if mana.guid~=card.guid and manaInsideFootprint(mana,area)
-            and (manaClaimDieHeld==nil or not manaClaimDieHeld(mana.guid)) then
-            local color=manaColor(mana)
-            if basicPayment(color,"Blue",false) or blackPayment(color) then
-                payments[#payments+1]={guid=mana.guid,color=color}
-            end
-        end
-    end
-    local cast,power=ordinarySpellRoles(payments,true)
-    return cast and power
-end
-
--- Physical mana is authoritative for a paid Unit ability. It is read from
--- either overlapping board zone, even with the Resource Tracker collapsed.
-local function unitManaCounts(unit,seatPos,source,crystalsOnly,
-    footprint,manaColor,readyForXZ,isManaTokenFigurine,manaInsideFootprint)
-    local tokens=source
-    if tokens==nil then
-        tokens={}
-        local seen={}
-        for _,zoneGUID in ipairs({playerUnitAreas[seatPos],playerPlayAreas[seatPos]}) do
-            local zone=zoneGUID~=nil and getObjectFromGUID(zoneGUID) or nil
-            if zone~=nil then
-                for _,obj in ipairs(zone.getObjects()) do
-                    if not seen[obj.guid] and readyForXZ(obj)
-                        and manaColor(obj)~=nil then
-                        seen[obj.guid]=true
-                        tokens[#tokens+1]=obj
-                    end
-                end
-            end
-        end
-    end
-    local counts,area={},footprint(unit)
-    local seen={}
-    for _,mana in ipairs(tokens) do
-        if not seen[mana.guid] and readyForXZ(mana) then
-            seen[mana.guid]=true
-            local color=manaColor(mana)
-            if color~=nil and (not crystalsOnly or isManaTokenFigurine(mana))
-            and manaInsideFootprint(mana,area) then
-                counts[color]=(counts[color] or 0)+1
-            end
-        end
-    end
-    return counts
-end
-
-local function unitAbilityPaid(ability,counts,resourceCardsGoldAllowed,resourceCardsBlackAllowed)
-    local color=ability.manaCost
-    if color==nil then return true end
-    if color=="Black" then
-        return resourceCardsBlackAllowed() and ((counts.Black or 0)+(counts.StormBlack or 0)>0)
-    end
-    if (counts[color] or 0)>0 then return true end
-    return wildcardCount(counts,resourceCardsGoldAllowed())>0
-end
-
-local function unitManaSignature(counts,resourceCardsGoldAllowed,resourceCardsBlackAllowed)
-    local parts={tostring(resourceCardsGoldAllowed()),tostring(resourceCardsBlackAllowed())}
-    for _,color in ipairs({"Red","Blue","Green","White","Black","Gold","StormGold","StormBlack"}) do
-        parts[#parts+1]=tostring(counts[color] or 0)
-    end
-    return table.concat(parts,":")
-end
-
-return {
-    stormColor=stormColor,
-    wildcard=wildcard,
-    blackPayment=blackPayment,
-    basicPayment=basicPayment,
-    wildcardCount=wildcardCount,
-    ordinarySpellRoles=ordinarySpellRoles,
-    effectManaPossibilities=effectManaPossibilities,
-    effectManaPowerColors=effectManaPowerColors,
-    effectManaSelectionsPaid=effectManaSelectionsPaid,
-    bestManaCard=bestManaCard,
-    magicTalentManaPayments=magicTalentManaPayments,
-    magicTalentSpellCastingPaid=magicTalentSpellCastingPaid,
-    magicTalentSpellCastingPaymentCount=magicTalentSpellCastingPaymentCount,
-    resourceCardsMaximalEffectSourceManaGUIDs=resourceCardsMaximalEffectSourceManaGUIDs,
-    resourceCardsTimeBendingPaid=resourceCardsTimeBendingPaid,
-    unitManaCounts=unitManaCounts,
-    unitAbilityPaid=unitAbilityPaid,
-    unitManaSignature=unitManaSignature
-}
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitChoices", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Select payable Unit abilities and preserve an activation's existing choice.
--- The caller owns activation history and supplies the live mana policy/counts.
--- Only the existing lastPaidIndex and manaChoice bookkeeping is mutated here.
-local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
-return function(deps)
-    local unitManaCounts=deps.unitManaCounts
-    local unitManaSignature=deps.unitManaSignature
-    local unitAbilityPaid=deps.unitAbilityPaid
-    local resourceCardsGoldAllowed=deps.resourceCardsGoldAllowed
-
-    local function unitManaDecision(unit,abilities,activation,counts)
-        -- A Command exhausted on a previous turn can be readied now, but that
-        -- earlier use is not an ability in this turn's resource calculation.
-        if activation.priorTurnSpent==true
-            or (activation.bannerFearSelected==true
-                and abilities.bannerFearIndex==nil) then
-            -- Losing the Banner cannot retroactively turn its spent FEAR
-            -- activation into a printed Attack or Block.
-            return {index=nil,display={},ambiguous=false,selected={}}
-        end
-        counts=counts or unitManaCounts(unit,activation.seatPos)
-        local signature=unitManaSignature(counts)
-        local free,paid,direct,goldOnly={},{},{},{}
-        for index,ability in ipairs(abilities) do
-            if ability.manaCost==nil then
-                free[#free+1]=index
-            elseif unitAbilityPaid(ability,counts) then
-                paid[#paid+1]=index
-                if (counts[ability.manaCost] or 0)>0 or ability.manaCost=="Black" then
-                    direct[#direct+1]=index
-                else
-                    goldOnly[#goldOnly+1]=index
-                end
-            end
-        end
-        local result={index=nil,display={},ambiguous=false,
-            signature=signature}
-        local fearIndex=abilities.bannerFearIndex
-        if fearIndex~=nil and activation.choice==fearIndex
-            and activation.bannerFearSelected==true then
-            result.index=fearIndex
-            result.selected={[fearIndex]=true}
-            result.display={fearIndex}
-            for _,index in ipairs(paid) do result.display[#result.display+1]=index end
-            for _,index in ipairs(free) do
-                if index~=fearIndex then result.display[#result.display+1]=index end
-            end
-            return result
-        end
-        if abilities.multi==true then
-            local chosen={}
-            for _,index in ipairs(direct) do chosen[index]=true end
-            local reserveBlack=false
-            for _,index in ipairs(direct) do
-                if abilities[index].manaCost=="Black" then reserveBlack=true break end
-            end
-            local goldCount=payment.wildcardCount(counts,resourceCardsGoldAllowed(),reserveBlack)
-            result.wildcardCount=goldCount
-            if #goldOnly<=goldCount then
-                for _,index in ipairs(goldOnly) do chosen[index]=true end
-            elseif goldCount>0 then
-                result.ambiguous=true
-                result.display=goldOnly
-                local remaining=goldCount
-                if activation.manaSignature==signature then
-                    for _,index in ipairs(goldOnly) do
-                        if activation.selected~=nil and activation.selected[index]==true
-                            and remaining>0 then
-                            chosen[index]=true
-                            remaining=remaining-1
-                        end
-                    end
-                end
-            end
-            result.selected=chosen
-            if fearIndex~=nil then
-                for _,index in ipairs(direct) do result.display[#result.display+1]=index end
-                result.display[#result.display+1]=fearIndex
-            end
-            return result
-        end
-        if #paid==1 then
-            -- An unambiguous paid ability stays active if another mana token later
-            -- makes additional paid choices available.
-            result.index=paid[1]
-            activation.lastPaidIndex=result.index
-            -- A previously selected paid effect no longer takes priority after
-            -- another payment has made a different effect the only legal one.
-            if activation.manaChoice~=nil and activation.manaChoice~=result.index then
-                activation.manaChoice=nil
-            end
-        elseif #paid>1 then
-            -- Adding mana must not discard an already valid paid choice or the
-            -- corresponding Unit's existing enemy target. Prefer a manually chosen
-            -- paid ability, then a previously active automatic one.
-            result.ambiguous=true
-            result.display=paid
-            for _,index in ipairs(paid) do
-                if activation.manaChoice==index then result.index=index break end
-            end
-            if result.index==nil then
-                for _,index in ipairs(paid) do
-                    if activation.lastPaidIndex==index then result.index=index break end
-                end
-            end
-            if result.index==nil then
-                -- Red Cape/Northern Monks: Attack 3 -> elemental Attack 4,
-                -- Block 3 -> elemental Block 4. Only carry the choice forward
-                -- when exactly ONE payable ability matches that family.
-                local base=abilities[activation.choice]
-                local family=base~=nil and base.key or nil
-                if family~=nil and family~="other" and family~="gain"
-                    and family~="ready" then
-                    local matched,duplicates=nil,false
-                    for _,index in ipairs(paid) do
-                        if abilities[index].key==family then
-                            if matched~=nil then duplicates=true break end
-                            matched=index
-                        end
-                    end
-                    if not duplicates then result.index=matched end
-                end
-            end
-            if result.index~=nil then activation.lastPaidIndex=result.index end
-        else
-            -- Unpaid abilities stay hidden until matching mana is actually there.
-            result.display=free
-            for _,index in ipairs(free) do
-                if activation.choice==index then result.index=index break end
-            end
-            if result.index==nil then result.index=free[1] end
-        end
-        if fearIndex~=nil and #paid>0 then
-            if #paid==1 then result.display={paid[1]} end
-            result.display[#result.display+1]=fearIndex
-        end
-        return result
-    end
-
-    return unitManaDecision
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Calculate numeric resources for an already selected Unit ability.
--- Physical payment discovery, activation history, targeting, and record ownership
--- remain in the coordinator. Pass scan-specific modifiers explicitly.
-return function(trackerPrivate,unitAbilityPaid,resourceCardsUsesDayMana)
-    -- Printed Altem Mages' red/blue bonuses can each be bought once.
-    -- Daytime Gold substitutes for the missing basic colour, but never
-    -- buys more than the printed +4 total or counts twice as one token.
-    local function unitManaScaleBonus(counts)
-        local natural=(counts.Red or 0)>0 and 1 or 0
-        if (counts.Blue or 0)>0 then natural=natural+1 end
-        local gold=resourceCardsUsesDayMana() and (counts.Gold or 0) or 0
-        return math.min(2,natural+gold)*2
-    end
-    local function unitAbilityResources(ability,counts,crystalCounts,unitCombatBoost,howlPenalty)
-        if ability==nil or (not unitAbilityPaid(ability,counts)
-            and not ability.baseWithoutPayment) then return nil end
-        local resources={}
-        for category,value in pairs(ability) do
-            if trackerPrivate.totalsKeys[category] and type(value)=="number" then
-                local bonus=0
-                if ability.bonusColor~=nil and (crystalCounts[ability.bonusColor] or 0)>0 then
-                    bonus=ability.bonus or 0
-                end
-                if ability.manaScale then bonus=bonus+unitManaScaleBonus(counts) end
-                if unitCombatBoost>0 and (category:sub(1,6)=="attack"
-                    or category:sub(1,6)=="ranged"
-                    or category:sub(1,5)=="siege"
-                    or category:sub(1,5)=="block") then
-                    bonus=bonus+unitCombatBoost
-                end
-                local amount=value+bonus
-                if howlPenalty and (category:sub(1,6)=="attack"
-                    or category:sub(1,6)=="ranged"
-                    or category:sub(1,5)=="siege"
-                    or category:sub(1,5)=="block") then
-                    amount=math.max(0,amount-1)
-                end
-                resources[category]=amount
-            end
-        end
-        return resources
-    end
-
-    local function applyGlory(resources,hasGlory)
-        local gloryCombat=false
-        if resources~=nil and hasGlory then
-            local boosted={}
-            for key,value in pairs(resources) do
-                local combatResource=type(key)=="string" and type(value)=="number"
-                    and (key:sub(1,6)=="attack" or key:sub(1,6)=="ranged"
-                        or key:sub(1,5)=="siege" or key:sub(1,5)=="block")
-                boosted[key]=combatResource and value+1 or value
-                if combatResource and value>0 then gloryCombat=true end
-            end
-            resources=boosted
-        end
-        return resources,gloryCombat
-    end
-
-    return {unitAbilityResources=unitAbilityResources,applyGlory=applyGlory}
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkillLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Bounded read-only sideways Skill links. Reuses production overlap,
--- replacement values and Universal Power payment logic.
-local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.SkillLinks")
-local M={}
-function M.allowed(rule)
-    if type(rule)~="table" then return false end
-    for key in pairs(rule) do if key~="linkedCard" then return false end end
-    local spec=rule.linkedCard
-    if type(spec)~="table" or spec.requiresCirculation or spec.posture~="sideways"
-        or (spec.targetKind~="card" and spec.targetKind~="wound") then return false end
-    local side=spec.sideways
-    if type(side)~="table" or type(side.value)~="number" then return false end
-    for key in pairs(side) do
-        if key~="value" and key~="faceDownValue" and key~="cardTypeValues"
-            and key~="manaRequired" and key~="matchingManaValue" then return false end
-    end
-    return true
-end
-function M.new(choices,day,physical,rules)
-    local function kind(obj) return physical.resourceObjectKind(obj) end
-    local function allowedSkill(obj) return kind(obj)=="skill" and M.allowed(rules[obj.guid]) end
-    local function inside(obj,area)
-        local pos=obj.getPosition()
-        return math.abs(pos[1]-area.x)<area.halfX and math.abs(pos[3]-area.z)<area.halfZ
-    end
-    local engine=factory({
-        trackerPrivate={},resourceCardsGoldAllowed=function() return day end,
-        resourceCardsBlackAllowed=function() return not day end,
-        currentChoice=choices.choose,skillChoicesForCurrentTurn=function(rule) return rule.choices end,
-        manaColor=physical.manaColor,resourceObjectKind=kind,cardPosture=physical.cardPosture,
-        overlapArea=physical.overlapArea,manaInsideFootprint=inside,
-        matchesCardMana=function() return false end -- conversion path not invoked
-    })
-    return allowedSkill,function(objects,catalog,assigned)
-        local skills,targets,mana,footprints,placements,seen={},{},{},{},{},{}
-        for _,obj in ipairs(objects or {}) do
-            if not seen[obj.guid] and physical.readyForXZ(obj) then
-                seen[obj.guid]=true
-                local k=kind(obj)
-                if allowedSkill(obj) then
-                    skills[#skills+1]=obj
-                    footprints[obj.guid]=physical.footprint(obj)
-                elseif obj.type=="Card" and obj.is_face_down~=true and physical.cardPosture(obj)=="sideways" then
-                    local data=catalog[obj.guid]
-                    if k=="wound" or (k=="card" and data~=nil and data.resourceTracked~=false
-                        and (data.cardType=="Starting" or data.cardType=="Advanced Action" or data.cardType=="Spell")) then
-                        targets[#targets+1]=obj
-                        footprints[obj.guid]=physical.footprint(obj)
-                    end
-                elseif physical.manaColor(obj)~=nil then
-                    mana[#mana+1]=obj
-                    placements[obj.guid]="play"
-                end
-            end
-        end
-        table.sort(mana,function(a,b) return a.guid<b.guid end)
-        local byTarget,bySkill,byMana=engine.resolveSkillCardLinks(skills,targets,footprints,mana,placements,assigned or {})
-        return {byTarget=byTarget,bySkill=bySkill,byMana=byMana}
-    end
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.SkillLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Resolve physical Skill links from the coordinator's current scan candidates.
--- No zone discovery, payment consumption, UI or saved-state writes occur here.
-local physicalLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Core.PhysicalLinks")
-local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
-return function(deps)
-    local trackerPrivate=deps.trackerPrivate
-    local resourceCardsGoldAllowed=deps.resourceCardsGoldAllowed
-    local resourceCardsBlackAllowed=deps.resourceCardsBlackAllowed
-    local currentChoice=deps.currentChoice
-    local skillChoicesForCurrentTurn=deps.skillChoicesForCurrentTurn
-    local manaColor=deps.manaColor
-    local resourceObjectKind=deps.resourceObjectKind
-    local cardPosture=deps.cardPosture
-    local overlapArea=deps.overlapArea
-    local manaInsideFootprint=deps.manaInsideFootprint
-    local matchesCardMana=deps.matchesCardMana
-
-    local function sidewaysManaAvailable(color)
-        return color~=nil and (color~="Gold" or resourceCardsGoldAllowed())
-            and (color~="Black" or resourceCardsBlackAllowed())
-    end
-
-    local function matchingSidewaysMana(card,color)
-        if color=="Gold" or color=="Black" then return false end
-        local data=gameCards[card.guid]
-        if data==nil or (data.cardType~="Starting" and data.cardType~="Advanced Action"
-            and data.cardType~="Spell") then return false end
-        if type(data.color)=="string" then return data.color==color end
-        if type(data.color)=="table" then
-            for _,entry in ipairs(data.color) do if entry==color then return true end end
-        end
-        return false
-    end
-
-    -- Gold acts as a matching basic colour when paying for Universal Power in
-    -- Day conditions. Keep this separate from matchingSidewaysMana: that helper
-    -- also compares actual printed card colours for If It's Not Broken.
-    local function matchingSidewaysPaymentMana(card,color)
-        if payment.wildcard(color,resourceCardsGoldAllowed()) then
-            for _,basicColor in ipairs({"Red","Blue","Green","White"}) do
-                if matchingSidewaysMana(card,basicColor) then return true end
-            end
-            return false
-        end
-        return matchingSidewaysMana(card,color)
-    end
-
-    local function sidewaysModifierValue(skill,target,descriptor,mana,unitState,paymentColor)
-        local value=skill.is_face_down==true and descriptor.faceDownValue
-            or descriptor.value or 1
-        local cardData=gameCards[target.guid]
-        if descriptor.cardTypeValues~=nil and cardData~=nil then
-            value=descriptor.cardTypeValues[cardData.cardType] or value
-        end
-        if descriptor.choiceValues~=nil then
-            local rule=skillResourceDefinitions[skill.guid]
-            local _,choice=currentChoice(skill.guid,false,skillChoicesForCurrentTurn(rule))
-            value=descriptor.choiceValues[choice] or value
-        end
-        if mana~=nil and descriptor.matchingManaValue~=nil
-            and matchingSidewaysPaymentMana(target,paymentColor(mana)) then
-            value=descriptor.matchingManaValue
-        end
-        if descriptor.perEmptyCommandSlot~=nil and unitState~=nil then
-            value=value+descriptor.perEmptyCommandSlot*unitState.emptyCommandSlots
-        end
-        return value
-    end
-
-    local function resolveSkillCardLinks(skills,targets,footprints,manaObjects,placements,reservedMana,unitState,paymentColor)
-        paymentColor=paymentColor or manaColor
-        local byTarget,bySkill,byMana={}, {}, {}
-        local candidates={}
-        for _,skill in ipairs(skills) do
-            local rule=skillResourceDefinitions[skill.guid]
-            local spec=rule~=nil and rule.linkedCard or nil
-            if spec~=nil and spec.sideways~=nil
-                and (spec.requiresCirculation~=true
-                    or (gStates.doingTheRounds or {})[skill.guid]~=nil) then
-                for _,target in ipairs(targets) do
-                    if target.is_face_down~=true
-                        and resourceObjectKind(target)==spec.targetKind
-                        and (spec.posture==nil or cardPosture(target)==spec.posture) then
-                        local size=overlapArea(footprints[skill.guid],footprints[target.guid])
-                        if size>0 then
-                            candidates[#candidates+1]={skill=skill,target=target,overlap=size,
-                                tieKey=skill.guid,secondaryKey=target.guid,rule=spec.sideways}
-                        end
-                    end
-                end
-            end
-        end
-        -- The strongest physical overlap wins when two different Skills touch the
-        -- same sideways card; never combine multiple replacement values.
-        table.sort(candidates,physicalLinks.precedes)
-        for _,candidate in ipairs(candidates) do
-            local skill,target,descriptor=candidate.skill,candidate.target,candidate.rule
-            if bySkill[skill.guid]==nil and byTarget[target.guid]==nil then
-                local mana=nil
-                if descriptor.manaRequired then
-                    local closest=nil
-                    local skillArea,targetArea=footprints[skill.guid],footprints[target.guid]
-                    for _,available in ipairs(manaObjects) do
-                        if placements[available.guid]=="play" and reservedMana[available.guid]==nil
-                            and byMana[available.guid]==nil
-                            and sidewaysManaAvailable(paymentColor(available))
-                            and (manaInsideFootprint(available,skillArea)
-                                or manaInsideFootprint(available,targetArea)) then
-                            local p=available.getPosition()
-                            local dx,dz=p[1]-targetArea.x,p[3]-targetArea.z
-                            local distance=dx*dx+dz*dz
-                            if closest==nil or distance<closest then
-                                mana,closest=available,distance
-                            end
-                        end
-                    end
-                end
-                if not descriptor.manaRequired or mana~=nil then
-                    byTarget[target.guid]={skillGUID=skill.guid,
-                        sidewaysValue=sidewaysModifierValue(skill,target,descriptor,mana,unitState,paymentColor),
-                        manaGUID=mana~=nil and mana.guid or nil}
-                    bySkill[skill.guid]=target.guid
-                    if mana~=nil then
-                        byMana[mana.guid]={skillGUID=skill.guid,targetGUID=target.guid}
-                    end
-                end
-            end
-        end
-        return byTarget,bySkill,byMana
-    end
-
-    -- Physical mana transformations are distinct from Action-card boost links.
-    -- The Skill selects one mana resting on it, then an overlapping powerable card.
-    -- Neither the die nor the crystal is physically changed or double-counted.
-    trackerPrivate.oppositeMana={Red="Blue",Blue="Red",Green="White",White="Green",Gold="Black",Black="Gold"}
-
-    local function convertedManaMatchesCard(card,color)
-        local data=gameCards[card.guid]
-        if data==nil or card.is_face_down==true or cardPosture(card)~="upright" then return false end
-        if data.cardType~="Starting" and data.cardType~="Advanced Action"
-            and data.cardType~="Spell" and data.cardType~="Artifact" then return false end
-        -- Shared card-mana validation also checks Black-at-night and Gold-by-day.
-        if color=="Gold" and not resourceCardsGoldAllowed() then return false end
-        if color=="Black" and (data.cardType~="Spell" or not resourceCardsBlackAllowed()) then return false end
-        return matchesCardMana(card,color)
-    end
-
-    local function resolveManaSkillLinks(skills,manaObjects,cards,footprints,placements)
-        local byMana,bySkill,byCard={}, {}, {}
-        table.sort(manaObjects,function(a,b) return a.guid<b.guid end)
-        for _,skill in ipairs(skills) do
-            local rule=skillResourceDefinitions[skill.guid]
-            local spec=rule~=nil and rule.manaConversion or nil
-            if spec~=nil then
-                local area=footprints[skill.guid]
-                local nearest,distance=nil,nil
-                for _,mana in ipairs(manaObjects) do
-                    if placements[mana.guid]=="play" and byMana[mana.guid]==nil
-                        and manaColor(mana)~=nil and manaInsideFootprint(mana,area) then
-                        local p=mana.getPosition()
-                        local dx,dz=p[1]-area.x,p[3]-area.z
-                        local d=dx*dx+dz*dz
-                        if distance==nil or d<distance then nearest,distance=mana,d end
-                    end
-                end
-                if nearest~=nil then
-                    local original=manaColor(nearest)
-                    local converted=spec.mode=="opposite" and trackerPrivate.oppositeMana[original] or nil
-                    local link={skillGUID=skill.guid,manaGUID=nearest.guid,
-                        original=original,converted=converted}
-                    bySkill[skill.guid]=link
-                    byMana[nearest.guid]=link
-                    if converted~=nil then
-                        local candidates={}
-                        for _,card in ipairs(cards) do
-                            if byCard[card.guid]==nil and convertedManaMatchesCard(card,converted) then
-                                candidates[#candidates+1]={card=card,overlap=overlapArea(area,footprints[card.guid])}
-                            end
-                        end
-                        local best=physicalLinks.unique(candidates)
-                        if best~=nil then
-                            link.targetGUID=best.card.guid
-                            byCard[best.card.guid]=link
-                        end
-                    end
-                end
-            end
-        end
-        return byMana,bySkill,byCard
-    end
-
-    return {matchingSidewaysMana=matchingSidewaysMana,
-        resolveSkillCardLinks=resolveSkillCardLinks,resolveManaSkillLinks=resolveManaSkillLinks}
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.PhysicalLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Shared physical overlap ranking. Eligibility and payment ownership
--- stay with callers. Single-effect links reject equal best overlaps;
--- ordered cost allocation deliberately uses a stable GUID tie break.
-local M={}
-local function compare(a,b)
-    local ap,bp=a.priority or 0,b.priority or 0
-    if ap~=bp then return ap>bp and 1 or -1 end
-    if a.overlap~=b.overlap then return a.overlap>b.overlap and 1 or -1 end
-    return 0
-end
-function M.unique(candidates,allowSingleRemote)
-    if allowSingleRemote and #candidates==1 then return candidates[1] end
-    local best,tied=nil,false
-    for _,candidate in ipairs(candidates) do
-        if candidate.overlap>0 then
-            local rank=best==nil and 1 or compare(candidate,best)
-            if rank>0 then best,tied=candidate,false
-            elseif rank==0 then tied=true end
-        end
-    end
-    if tied then return nil end
-    return best
-end
--- Deterministic ordering is only for deliberately allocated claims.
-function M.precedes(a,b)
-    local rank=compare(a,b)
-    if rank~=0 then return rank>0 end
-    if a.tieKey~=b.tieKey then return a.tieKey<b.tieKey end
-    return (a.secondaryKey or "")<(b.secondaryKey or "")
-end
-function M.ordered(candidates)
-    local best=nil
-    for _,candidate in ipairs(candidates) do
-        if candidate.overlap>0 and (best==nil or M.precedes(candidate,best)) then best=candidate end
-    end
-    return best
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Read-only adapter for the production Skill evaluator. Admit only rules
--- whose result does not require a target, unit activation or paid action.
-local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.SkillEffects")
-local M={}
-local allowed={normal=true,day=true,night=true,flipped=true,choices=true,inventoryDistinctColors=true}
-local keys={move=true,attack=true,block=true,influence=true,healing=true,ranged=true,siege=true}
-for _,family in ipairs({"attack","block","ranged","siege"}) do
-    for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do keys[family..suffix]=true end
-end
-local presentation={key=true,icon=true,iconOverlay=true,iconOverlayColor=true}
-local function amounts(effect)
-    if type(effect)~="table" then return false,{} end
-    local out,found={},false
-    for key,value in pairs(effect) do
-        if keys[key] and type(value)=="number" and value>=0 then out[key]=value found=true
-        elseif not presentation[key] then return false,{} end
-    end
-    return found,out
-end
-function M.allowed(rule,allowUnits)
-    if type(rule)~="table" then return false end
-    for key in pairs(rule) do
-        if not allowed[key] and not (allowUnits and key=="unitCondition") then return false end
-    end
-    -- Exclude entire choices with unresolved non-resource effects.
-    for _,effect in ipairs(rule.choices or {}) do
-        if not amounts(effect) then return false end
-        -- Explicit non-resource choice IDs such as boost can declare
-        -- unobserved conditions (e.g. On Her Own's no-recruitment bonus).
-        -- Admit only ordinary resource and elemental selection keys.
-        local key=effect.key
-        if key~=nil and not keys[key] and key~="fire" and key~="ice"
-            and key~="coldFire" and key~="fireAttack" and key~="iceAttack"
-            and key~="fireBlock" and key~="iceBlock" and key~="fireSiege" and key~="iceSiege" then
-            return false
-        end
-    end
-    return true
-end
-function M.inventory(objects,playMembers,isCrystal,colorOf)
-    local counts,seen={},{}
-    for _,obj in ipairs(objects or {}) do
-        if not playMembers[obj.guid] and not seen[obj.guid] and isCrystal(obj) then
-            seen[obj.guid]=true
-            local color=colorOf(obj)
-            if color~=nil then counts[color]=(counts[color] or 0)+1 end
-        end
-    end
-    return counts
-end
-function M.new(choices,day,inventory,unitState)
-    local engine=factory({
-        skillChoicesForCurrentTurn=function(rule) return rule.choices end,
-        chosenEffect=choices.choose,
-        skillUsesDayStrength=function() return day end,
-        effectHasTrackedResource=function(effect) return amounts(effect) end
-    })
-    return function(obj,rule)
-        if not M.allowed(rule,unitState~=nil) then return false,{},nil end
-        local record=engine(obj,nil,unitState,inventory)
-        local accepted,resources=amounts(record.resources)
-        -- A known empty flipped side is a valid zero-resource result.
-        if type(record.resources)=="table" and next(record.resources)==nil then accepted=true end
-        local row=nil
-        if rule.choices and #rule.choices>1 then
-            local _,selected=choices.choose(obj.guid,false,rule.choices)
-            row={guid=obj.guid,name=obj.getName(),kind="skill",selected=selected,
-                faceDown=obj.is_face_down==true,options={}}
-            for _,effect in ipairs(rule.choices) do
-                local ok,values=amounts(effect)
-                local category=choices.category(effect)
-                if ok and type(category)=="string" then
-                    local labels={}
-                    for key,value in pairs(values) do
-                        labels[#labels+1]=key:sub(1,1):upper()..key:sub(2).." "..value
-                    end
-                    table.sort(labels)
-                    row.options[#row.options+1]={key=category,label=table.concat(labels,"+")}
-                end
-            end
-        end
-        return accepted,resources,row
-    end
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.SkillEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Evaluate played Skill resource records without owning physical discovery,
--- links, player choices, or UI. Read the game catalog and turn state live.
-local highlightPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
-return function(deps)
-    local skillChoicesForCurrentTurn=deps.skillChoicesForCurrentTurn
-    local chosenEffect=deps.chosenEffect
-    local skillUsesDayStrength=deps.skillUsesDayStrength
-    local effectHasTrackedResource=deps.effectHasTrackedResource
-
-    local function calculateSkill(skill,linkedTarget,unitState,inventoryCrystalCounts)
-        local rule=skillResourceDefinitions[skill.guid]
-        if rule==nil then
-            return {guid=skill.guid,kind="skill",known=true,complete=false,
-                status="yellow",powered=false,resources=nil}
-        end
-        local choices=skillChoicesForCurrentTurn(rule)
-        local chosen=choices~=nil and chosenEffect(skill.guid,false,choices) or nil
-        local effects=chosen
-            or (skill.is_face_down==true and rule.flipped or nil)
-            or (skillUsesDayStrength() and rule.day or rule.night)
-            or rule.normal
-        if rule.dynamic=="masterOfChaos" then
-            -- The Master of Chaos marker advances when the played token is
-            -- cleaned up: it earns the NEXT position's resource while in play.
-            local nextSegment=((tonumber(gStates.masterOfChaos) or 0)%6)+1
-            local segments={{move=1},{rangedColdFire=1},{influence=2},{attack=2},false,{block=3}}
-            if nextSegment==5 then
-                choices={{block=3},{move=1},
-                    {key="coldFire",rangedColdFire=1,icon="ranged",iconOverlay="C"},
-                    {attack=2},{influence=2}}
-                effects=chosenEffect(skill.guid,false,choices)
-            else effects=segments[nextSegment] end
-        end
-        if rule.locationInfluence~=nil then
-            local player=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
-            local place=player~=nil and player.avatarLocation or nil
-            local fortified=place=="keep" or place=="mage tower"
-                or (type(place)=="string" and place:sub(1,4)=="city")
-            local value=place=="glade" and rule.locationInfluence.glade
-                or (fortified and rule.locationInfluence.fortified
-                or rule.locationInfluence.default)
-            effects={influence=value}
-        end
-        -- Card/Unit linked bonuses must not be added until the linked target
-        -- actually supplies a compatible printed resource.
-        if rule.unitBoost~=nil or rule.shapeshift or rule.attackCardBoost
-            or rule.manaOverload then
-            effects=nil
-        end
-
-        -- Reusable board-state rule: effects can count qualifying Units instead
-        -- of encoding Skill-specific calculations or depending on translated text.
-        local unitSources={}
-        local condition=rule.unitCondition
-        local unitResolved=condition~=nil and unitState~=nil
-        if unitResolved then
-            local qualified=0
-            local cap=condition.max or math.huge
-            for _,entry in ipairs(unitState.units) do
-                if (not condition.ready or entry.ready)
-                    and (not condition.unwounded or entry.unwounded) then
-                    qualified=qualified+1
-                    if qualified<=cap then unitSources[#unitSources+1]=entry.guid end
-                end
-            end
-            effects={[condition.resource]=math.min(qualified,cap)}
-        end
-
-        -- Derive resource values directly from the physical crystal inventory;
-        -- multiple crystals of one colour count only once.
-        local inventoryResolved=false
-        if rule.inventoryDistinctColors~=nil then
-            local spec=rule.inventoryDistinctColors
-            local count=0
-            for _,color in ipairs(spec.colors) do
-                if (inventoryCrystalCounts[color] or 0)>0 then count=count+1 end
-            end
-            effects={[spec.resource]=count*(spec.valuePerColor or 1)}
-            inventoryResolved=true
-        end
-
-        local tracked=effectHasTrackedResource(effects)
-        -- A targeted Skill is recognized even when it supplies no numeric resource.
-        local targeted=rule.enemyEffect~=nil and chosen~=nil
-        local function hasCrystals(colors)
-            for _,color in ipairs(colors) do
-                if (inventoryCrystalCounts[color] or 0)<=0 then return false end
-            end
-            return true
-        end
-        -- Runic Shield: crystal-dependent element and Swiftness bonus.
-        local swiftDouble=rule.swiftDoubleCrystals~=nil and hasCrystals(rule.swiftDoubleCrystals) or nil
-        if rule.coldFireCrystals~=nil and effects~=nil and effects.block~=nil
-            and hasCrystals(rule.coldFireCrystals) then
-            effects={blockColdFire=effects.block}
-        end
-        local unitLinked=#unitSources>0
-        local status=rule.untracked and "blue"
-            or (rule.unitBoost~=nil or rule.shapeshift or rule.attackCardBoost) and "yellow"
-            or (linkedTarget~=nil or unitLinked) and "purple"
-            or (unitResolved or inventoryResolved) and "green"
-            or rule.linkedCard~=nil and linkedTarget==nil and "yellow"
-            or tracked and highlightPolicy.certainty(true,not rule.partial)
-            or targeted and "green"
-            or effects~=nil and "blue" or "yellow"
-        local links={}
-        if linkedTarget~=nil then links[#links+1]=linkedTarget end
-        for _,guid in ipairs(unitSources) do links[#links+1]=guid end
-        return {guid=skill.guid,kind="skill",known=true,
-            complete=unitResolved or inventoryResolved or (tracked and not rule.partial) or targeted or linkedTarget~=nil,
-            powered=skill.is_face_down==true or linkedTarget~=nil or unitLinked,
-            forkedLightning=rule.forkedLightning==true,
-            distinctAttackBonus=rule.distinctAttackBonus,shieldWallBonus=rule.shieldWallBonus,
-            status=status,links=links,unitSources=unitSources,swiftDouble=swiftDouble,
-            resources=effects,choices=choices}
-    end
-
-    return calculateSkill
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Semantic resource highlights. Brightness, lifecycle and actual TTS
--- highlight calls remain with the coordinator and the current object owner.
-local M={}
-function M.contribution(contributes)
-    return contributes and "green" or "blue"
-end
-function M.certainty(recognized,complete)
-    if not recognized then return "blue" end
-    return complete and "green" or "yellow"
-end
-function M.linkedSource(record)
-    record.status="purple"
-end
--- A bonus to an activated Unit does not change its activation color
--- or acquire ownership of the currently displayed historical use.
-function M.linkedTarget(record)
-    if record.kind=="unit" then return false end
-    M.linkedSource(record)
-    return true
-end
--- Dynamic Skill contributors may also be Units that are NOT activated.
-function M.dynamicUnit(activated,contributes)
-    if activated then return M.contribution(contributes),false end
-    return "purple",true
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Adapter for the read-only shared ActionLinks resolver. Only stronger-side
--- grants and single ordinary discard costs are admitted by SharedEffects.
--- Never run this with an incomplete payment picture: unobserved special
--- cards/skills could change which object is available as a payment.
-local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.ActionLinks")
-local M={}
-function M.resolve(objects,catalog,rules,physical,powered,ruleAllowed)
-    local cards,footprints,seen={},{},{}
-    for _,obj in ipairs(objects or {}) do
-        local data=catalog[obj.guid]
-        if obj.type=="Card" and not seen[obj.guid] and data~=nil
-            and (data.cardType=="Starting" or data.cardType=="Advanced Action" or data.cardType=="Spell")
-            and obj.is_face_down~=true and physical.readyForXZ(obj)
-            and (physical.cardPosture(obj)=="discard"
-                or (physical.cardPosture(obj)=="upright" and ruleAllowed(rules[data.resourceKey]))) then
-            seen[obj.guid]=true
-            cards[#cards+1]=obj
-            footprints[obj.guid]=physical.footprint(obj)
-        end
-    end
-    table.sort(cards,function(a,b) return a.guid<b.guid end)
-    local resolve=factory({
-        overlapArea=physical.overlapArea,cardPosture=physical.cardPosture,
-        linkedColorChoices=function() return nil end,
-        canPayDiscard=function(card) return card.is_face_down~=true and physical.cardPosture(card)=="discard" end,
-        -- Artifact objects are deliberately excluded from this probe.
-        resourceCardsArtifactBroken=function() return false end
-    })
-    -- Exclude unsupported rule-bearing tilted cost cards from the resolver's
-    -- source paths by posture (all source paths here require upright).
-    local links,boostBy,boostSource,discarded,hasDiscard=resolve(cards,{},footprints,powered,{})
-    return {links=links,boostBy=boostBy,boostSource=boostSource,discarded=discarded,hasDiscard=hasDiscard}
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.ActionLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Resolve Action-card links using the coordinator's current scan candidates.
--- Physical discovery, choice state, marks, cleanup and resource totals stay outside.
-local physicalLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Core.PhysicalLinks")
-return function(deps)
-    local overlapArea=deps.overlapArea
-    local cardPosture=deps.cardPosture
-    local linkedColorChoices=deps.linkedColorChoices
-    local canPayDiscard=deps.canPayDiscard
-    local resourceCardsArtifactBroken=deps.resourceCardsArtifactBroken
-
-    -- The common pairing engine is used for different reasons:
-    -- "stronger" plays one Action card's stronger effect; "discard" consumes one
-    -- OTHER unused, non-Wound card as a cost. Neither is inferred from overlap alone.
-    local function resolveActionLinks(cards,wounds,footprints,manaPowered,skillLinksByTarget,borrowedRepeats)
-        local links,boostBy,boostSource,discarded,hasDiscard={}, {}, {}, {}, {}
-        local linkedCardBySource,repeatByTarget,discardBoostBySource={}, {}, {}
-        local boostClaimed={}
-        local function reservedCost(guid)
-            return (magicTalentReservedCard~=nil and magicTalentReservedCard(guid))
-                or (trainingOfferReservedCard~=nil and trainingOfferReservedCard(guid))
-        end
-        for _,card in ipairs(cards) do links[card.guid]={} end
-        for _,wound in ipairs(wounds) do links[wound.guid]={} end
-
-        -- All consuming links require an unused physical payment. Keep
-        -- this separate from the effect's own allowed card types/posture:
-        -- a tilted discard and an upright throw-away are not interchangeable.
-        local function unusedCost(candidate)
-            local guid=candidate.guid
-            return discarded[guid]==nil and not boostClaimed[guid]
-                and not reservedCost(guid) and not manaPowered[guid]
-                and #links[guid]==0 and skillLinksByTarget[guid]==nil
-        end
-
-        local function handDeedCost(candidate)
-            local data=gameCards[candidate.guid]
-            if data==nil or data.full~=nil or candidate.getGMNotes()=="Quest"
-                or candidate.getGMNotes()=="Wound" then return false end
-            if data.cardType=="Artifact" then
-                -- A half Banner is an attachment, not a separate hand card;
-                -- a broken Artifact already represents its own played effect.
-                return not resourceCardsArtifactBroken(candidate.guid,candidate)
-            end
-            return data.cardType=="Starting" or data.cardType=="Advanced Action"
-                or data.cardType=="Spell"
-        end
-        local function connect(source,target)
-            links[source.guid][#links[source.guid]+1]=target.guid
-            links[target.guid][#links[target.guid]+1]=source.guid
-        end
-        local function nearestOverlap(source,valid,preference,orderedPayment)
-            local candidates={}
-            local a=footprints[source.guid]
-            for _,target in ipairs(cards) do
-                if target.guid~=source.guid and valid(target) then
-                    local area=overlapArea(a,footprints[target.guid])
-                    local priority=((preference=="discard" and cardPosture(target)=="discard")
-                        or (preference=="faceDown" and target.is_face_down==true)) and 1 or 0
-                    if area>0 then
-                        candidates[#candidates+1]={card=target,overlap=area,priority=priority,tieKey=target.guid}
-                    end
-                end
-            end
-            local best
-            if orderedPayment then best=physicalLinks.ordered(candidates)
-            else best=physicalLinks.unique(candidates) end
-            return best~=nil and best.card or nil
-        end
-        for _,source in ipairs(cards) do
-            local data=gameCards[source.guid]
-            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
-            local link=rule~=nil and manaPowered[source.guid] and rule.poweredLink or nil
-            if link~=nil and link.mode=="stronger" and source.is_face_down~=true
-                and cardPosture(source)=="upright" then
-                local target=nearestOverlap(source,function(candidate)
-                    local other=gameCards[candidate.guid]
-                    local otherRule=other~=nil and cardResourceDefinitions[other.resourceKey] or nil
-                    return not boostClaimed[candidate.guid] and other~=nil
-                        and (magicTalentReservedCard==nil or not magicTalentReservedCard(candidate.guid))
-                        and (other.cardType=="Starting" or other.cardType=="Advanced Action")
-                        and (otherRule==nil or otherRule.poweredLink==nil)
-                        and candidate.is_face_down~=true and cardPosture(candidate)=="upright"
-                end)
-                if target~=nil then
-                    boostClaimed[target.guid]=true
-                    boostBy[target.guid]=link
-                    boostSource[target.guid]=source.guid
-                    connect(source,target)
-                end
-            end
-        end
-        -- Maximal Effect owns its follow-on Action before any of that Action's
-        -- additional costs are resolved. Those costs must be paid separately for
-        -- *each* repeated use, not reused from the card Maximal Effect throws away.
-        for _,source in ipairs(cards) do
-            local data=gameCards[source.guid]
-            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
-            local requirement=rule~=nil and rule.requiredLink or nil
-            if requirement~=nil and requirement.mode=="repeat"
-                and discarded[source.guid]==nil and source.is_face_down~=true
-                and cardPosture(source)=="upright" then
-                local target=nearestOverlap(source,function(candidate)
-                    local other=gameCards[candidate.guid]
-                    local otherRule=other~=nil and cardResourceDefinitions[other.resourceKey] or nil
-                    return other~=nil
-                        and (other.cardType=="Starting" or other.cardType=="Advanced Action")
-                        and discarded[candidate.guid]==nil and not boostClaimed[candidate.guid]
-                        -- Additional mana may look like ordinary power before
-                        -- Maximal Effect determines the target's actual side.
-                        and (not manaPowered[candidate.guid] or other.resourceKey=="bloodOfAncients"
-                            or (otherRule~=nil and otherRule.effectManaChoice~=nil))
-                        and #links[candidate.guid]==0
-                        and (magicTalentReservedCard==nil or not magicTalentReservedCard(candidate.guid))
-                        and cardPosture(candidate)=="upright"
-                end,"faceDown")
-                if target~=nil then
-                    discarded[target.guid]=source.guid
-                    hasDiscard[source.guid]=true
-                    linkedCardBySource[source.guid]=target.guid
-                    local strong=manaPowered[source.guid]==true or boostBy[source.guid]~=nil
-                    repeatByTarget[target.guid]={powered=strong,sourceGUID=source.guid,
-                        count=strong and requirement.poweredCount or requirement.normalCount}
-                    connect(source,target)
-                end
-            end
-        end
-        -- A borrowed repeat has per-use costs but is not itself a discarded
-        -- target. Feed it into the same resolver before assigning those costs.
-        for _,card in ipairs(cards) do
-            local repeated=borrowedRepeats~=nil and borrowedRepeats[card.guid] or nil
-            if repeated~=nil then repeatByTarget[card.guid]=repeated end
-        end
-        -- Any throw-away payment uses the same physical links and Red X.
-        -- Repeated effects pay separately. Only colour-dependent numeric
-        -- effects (Ritual Attack) need an independent options table per use.
-        for _,source in ipairs(cards) do
-            local data=gameCards[source.guid]
-            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
-            local requirement=rule~=nil and rule.requiredLink or nil
-            local repeated=repeatByTarget[source.guid]
-            if rule~=nil and requirement~=nil and requirement.mode=="throwAway"
-                and (discarded[source.guid]==nil or repeated~=nil)
-                and (source.is_face_down~=true or repeated~=nil)
-                and cardPosture(source)=="upright" then
-                local need=repeated~=nil and repeated.count or 1
-                local paid=0
-                if repeated~=nil and rule.linkedColorEffects~=nil then repeated.options={} end
-                for index=1,need do
-                    local target=nearestOverlap(source,function(candidate)
-                        local other=gameCards[candidate.guid]
-                        return other~=nil
-                            and (other.cardType=="Starting" or other.cardType=="Advanced Action")
-                            and unusedCost(candidate) and handDeedCost(candidate)
-                            and cardPosture(candidate)=="upright"
-                    end,"faceDown",true)
-                    if target==nil then break end
-                    discarded[target.guid]=source.guid
-                    if paid==0 then linkedCardBySource[source.guid]=target.guid end
-                    paid=paid+1
-                    if repeated~=nil and repeated.options~=nil then
-                        repeated.options[index]=linkedColorChoices(rule,target.guid,repeated.powered)
-                    end
-                    connect(source,target)
-                end
-                hasDiscard[source.guid]=paid==need
-            end
-        end
-        -- Improvisation (and other discard-cost cards) must pay once per repeated
-        -- use, even when Maximal Effect supplies their advanced side for free.
-        for _,source in ipairs(cards) do
-            local data=gameCards[source.guid]
-            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
-            local repeated=repeatByTarget[source.guid]
-            if (discarded[source.guid]==nil or repeated~=nil)
-                and rule~=nil and rule.requiredLink~=nil
-                and rule.requiredLink.mode=="discard"
-                and (source.is_face_down~=true or repeated~=nil)
-                and cardPosture(source)=="upright"
-                and not (data~=nil and data.cardType=="Artifact"
-                    and resourceCardsArtifactBroken(source.guid,source)) then
-                local need=repeated~=nil and repeated.count or 1
-                local paid=0
-                for _=1,need do
-                    local target=nearestOverlap(source,function(candidate)
-                        if not unusedCost(candidate) or not handDeedCost(candidate)
-                            or candidate.guid==boostSource[source.guid]
-                            or not canPayDiscard(candidate) then return false end
-                        -- Colour-dependent costs (e.g. Druidic Staff) must
-                        -- provide a real printed option, not merely overlap.
-                        if rule.linkedColorEffects~=nil then
-                            local strong=manaPowered[source.guid]==true or boostBy[source.guid]~=nil
-                            if repeated~=nil then strong=repeated.powered end
-                            local options=linkedColorChoices(rule,candidate.guid,strong)
-                            return options~=nil and #options>0
-                        end
-                        return true
-                    end,"discard",true)
-                    if target==nil then break end
-                    discarded[target.guid]=source.guid
-                    if paid==0 then linkedCardBySource[source.guid]=target.guid end
-                    paid=paid+1
-                    connect(source,target)
-                end
-                hasDiscard[source.guid]=paid==need
-            end
-        end
-        -- Stout Resolve can take multiple discard payments. Only deliberately
-        -- tilted, otherwise unused cards qualify; upright cards remain played.
-        -- The basic side permits one Wound, the strong side permits any number
-        -- of cards but at most one Wound.
-        for _,source in ipairs(cards) do
-            local data=gameCards[source.guid]
-            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
-            local paid=rule~=nil and rule.discardBoost or nil
-            local repeated=repeatByTarget[source.guid]
-            if paid~=nil and (discarded[source.guid]==nil or repeated~=nil)
-                and (source.is_face_down~=true or repeated~=nil)
-                and (cardPosture(source)=="upright" or repeated~=nil)
-                -- A face-up broken Sword/Bow has no basic discard-payment ability.
-                and not (data~=nil and data.cardType=="Artifact"
-                    and resourceCardsArtifactBroken(source.guid,source)) then
-                local strong=manaPowered[source.guid]==true or boostBy[source.guid]~=nil
-                    or (data~=nil and data.cardType=="Artifact"
-                        and resourceCardsArtifactBroken(source.guid,source))
-                if repeated~=nil then strong=repeated.powered end
-                local spec=paid.normal
-                if strong then spec=paid.powered end
-                if spec~=nil then
-                local choices={}
-                for _,target in ipairs(cards) do choices[#choices+1]=target end
-                for _,target in ipairs(wounds) do choices[#choices+1]=target end
-                table.sort(choices,function(a,b)
-                    local aa=overlapArea(footprints[source.guid],footprints[a.guid])
-                    local bb=overlapArea(footprints[source.guid],footprints[b.guid])
-                    return physicalLinks.precedes({overlap=aa,tieKey=a.guid},
-                        {overlap=bb,tieKey=b.guid})
-                end)
-                local woundPayments,bonus=0,0
-                local perUse=repeated~=nil and {} or nil
-                local woundUse,cardUse={},1
-                for _,target in ipairs(choices) do
-                    local isWound=target.getGMNotes()=="Wound"
-                    local eligible=isWound or handDeedCost(target)
-                    if target.guid~=source.guid and eligible
-                        and (not spec.woundOnly or isWound)
-                        -- Maximal Effect repeats independent Stout Resolve payments.
-                        and (not isWound or woundPayments<(spec.maxWounds or 0)
-                            *(repeated~=nil and repeated.count or 1))
-                        and unusedCost(target)
-                        and canPayDiscard(target)
-                        and overlapArea(footprints[source.guid],footprints[target.guid])>0 then
-                        -- Physical costs are sorted by overlap. Assign Wounds to
-                        -- separate applications (at most one per application) and
-                        -- cycle other costs between applications. This deterministic
-                        -- assignment changes with card placement, never duplicates
-                        -- a payment, and follows each application's chosen effect.
-                        ---@type integer|nil
-                        local useIndex=1
-                        if repeated~=nil then
-                            if isWound then
-                                useIndex=nil
-                                for index=1,repeated.count do
-                                    if woundUse[index]~=true then useIndex=index break end
-                                end
-                            else
-                                useIndex=cardUse
-                                cardUse=cardUse%repeated.count+1
-                            end
-                        end
-                        if useIndex~=nil then
-                            discarded[target.guid]=source.guid
-                            connect(source,target)
-                            if isWound then
-                                woundPayments=woundPayments+1
-                                woundUse[useIndex]=true
-                            end
-                            bonus=bonus+spec.perCard
-                            if perUse~=nil then
-                                perUse[useIndex]=(perUse[useIndex] or 0)+spec.perCard
-                            end
-                        end
-                    end
-                end
-                if bonus>0 then
-                    discardBoostBySource[source.guid]=perUse or bonus
-                end
-                end
-            end
-        end
-        return links,boostBy,boostSource,discarded,hasDiscard,linkedCardBySource,
-            repeatByTarget,discardBoostBySource
-    end
-
-    return resolveActionLinks
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SharedEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Reuse the actual CardEffects evaluator for a deliberately bounded planning
--- subset. The caller supplies observed mana and choice state. No live scan,
--- payment reservation, target processing, UI, or game-action publication.
-local factory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.CardEffects")
-local applyLinkedResourceBonus=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus")
-local M={}
-local keys={move=true,influence=true,healing=true,attack=true,block=true,ranged=true,siege=true}
-for _,family in ipairs({"attack","block","ranged","siege"}) do
-    for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do keys[family..suffix]=true end
-end
-local allowed={normal=true,powered=true,normalChoices=true,poweredChoices=true,normalPartial=true,
-    poweredPartial=true,partial=true,normalTrackerNeutral=true,
-    fameRep=true,interactionReward=true,manualSecondary=true,terrainEffects=true}
-local sideOptions={{move=1},{block=1},{attack=1},{influence=1}}
-function M.ruleAllowed(rule)
-    if type(rule)~="table" then return false end
-    for key in pairs(rule) do if not allowed[key] then return false end end
-    return true
-end
-function M.linkedRuleAllowed(rule)
-    if type(rule)~="table" then return false end
-    for key in pairs(rule) do
-        if not allowed[key] and key~="poweredLink" and key~="requiredLink" then return false end
-    end
-    if rule.poweredLink~=nil and rule.poweredLink.mode~="stronger" then return false end
-    if rule.requiredLink~=nil and rule.requiredLink.mode~="discard" then return false end
-    return true
-end
-function M.new(choices,physical,day,allowLinks)
-    local engine=factory({
-        trackerPrivate={totalsKeys=keys,sidewaysChoices=sideOptions,
-            bannerAttachedCardResult=function() return nil end},
-        combatConfig={},
-        chosenEffect=function(guid,powered,options,sideways)
-            return choices.choose(guid,powered,options,sideways)
-        end,
-        cardPosture=physical.cardPosture,
-        cardCanPlaySideways=function(card) return card.type=="Card" and card.is_face_down~=true end,
-        sideChoices=function(rule,powered) return choices.options(rule,powered,false) end,
-        currentLandBlockValue=function() return nil end,
-        resourceCardsUsesDayMana=function() return day end,
-        applyLinkedResourceBonus=applyLinkedResourceBonus,
-        effectHasTrackedResource=function(effect)
-            for key,value in pairs(effect or {}) do
-                if keys[key] and type(value)=="number" and value~=0 then return true end
-            end
-            return false
-        end,
-        cardTerrainEffects=function() return {} end,
-        terrainEffectActive=function() return false end,
-        choiceCategory=choices.category,
-        resourceCardsMoveRole=function() return nil end
-    })
-    return function(card,rule,powered,cast,linkState)
-        local allowedRule=M.ruleAllowed
-        if allowLinks then allowedRule=M.linkedRuleAllowed end
-        if not allowedRule(rule) then return false,{},false end
-        local guid=card.guid
-        local boost,links,discarded,paid=nil,{},false,false
-        if allowLinks and linkState then
-            boost=linkState.boostBy[guid]
-            links=linkState.links[guid] or {}
-            discarded=linkState.discarded[guid]~=nil
-            paid=linkState.hasDiscard[guid]==true
-        end
-        -- The live evaluator reads the canonical global catalog. This caller
-        -- must supply real gameCards GUIDs, not a shadow catalog.
-        local result=engine.calculateCard(card,powered,boost,links,discarded,paid,nil,nil,nil,nil,nil,nil,cast)
-        -- A successfully linked neutral source or a consumed discard is
-        -- understood but does not contribute its own numeric resources.
-        if discarded or (rule.poweredLink~=nil and #links>0) then return true,{},false end
-        -- Do not export rewards, conditional combat metadata, or terrain effects.
-        local amounts,found={},false
-        for key,value in pairs(result.resources or {}) do
-            if keys[key] and type(value)=="number" and value>=0 then
-                amounts[key]=value found=true
-            elseif key~="key" then
-                -- Unsupported selected effect is not a valid numeric estimate.
-                return false,{},true
-            end
-        end
-        local partial=rule.fameRep~=nil or rule.interactionReward~=nil
-            or rule.manualSecondary~=nil or rule.terrainEffects~=nil or rule.partial==true
-        return found,amounts,partial
-    end
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus", function(require, _LOADED, __bundle_register, __bundle_modules)
-local function applyLinkedResourceBonus(effects,link)
-    if effects==nil or link==nil then return effects end
-    local values={}
-    for category,value in pairs(effects) do
-        if type(value)=="number" then
-            -- A stronger Action bonus also applies to elemental attacks/blocks
-            -- (e.g. Concentration + Ice Bolt = Ranged Ice Attack 5).
-            local bonusCategory=category
-            for _,prefix in ipairs({"ranged","siege","attack","block"}) do
-                if category:sub(1,#prefix)==prefix then
-                    bonusCategory=prefix
-                    break
-                end
-            end
-            local bonus=link.bonusFor~=nil and link.bonusFor[bonusCategory]
-                and (link.bonus or 0) or 0
-            values[category]=value+bonus
-        end
-    end
-    return values
-end
-
-return applyLinkedResourceBonus
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.CardEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Evaluate played card effects and sideways resources using the coordinator's
--- existing choice, terrain, payment and combat helpers. No scanning, UI or
--- lifecycle ownership is transferred here; game data is read live.
-local highlightPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
-return function(deps)
-    local trackerPrivate=deps.trackerPrivate
-    local combatConfig=deps.combatConfig
-    local chosenEffect=deps.chosenEffect
-    local cardPosture=deps.cardPosture
-    local cardCanPlaySideways=deps.cardCanPlaySideways
-    local sideChoices=deps.sideChoices
-    local currentLandBlockValue=deps.currentLandBlockValue
-    local resourceCardsUsesDayMana=deps.resourceCardsUsesDayMana
-    local applyLinkedResourceBonus=deps.applyLinkedResourceBonus
-    local effectHasTrackedResource=deps.effectHasTrackedResource
-    local cardTerrainEffects=deps.cardTerrainEffects
-    local terrainEffectActive=deps.terrainEffectActive
-    local choiceCategory=deps.choiceCategory
-    local resourceCardsMoveRole=deps.resourceCardsMoveRole
-
-    -- One sideways calculator for ordinary Actions and Skill-linked exceptions.
-    -- A linked Skill changes the value, not the player's chosen resource.
-    local function calculateSideways(card,known,skillLink)
-        local choice=chosenEffect(card.guid,false,trackerPrivate.sidewaysChoices,true)
-        local resources=nil
-        if choice~=nil then
-            resources={}
-            for category,value in pairs(choice) do
-                resources[category]=value*(skillLink~=nil and skillLink.sidewaysValue or 1)
-            end
-        end
-        local linked=skillLink~=nil
-        local linkedObjects={}
-        if linked then
-            linkedObjects[1]=skillLink.skillGUID
-            if skillLink.manaGUID~=nil then linkedObjects[2]=skillLink.manaGUID end
-        end
-        return {guid=card.guid,kind="card",known=known,complete=choice~=nil,powered=linked,
-            links=linkedObjects,
-            linkedSkill=linked and skillLink.skillGUID or nil,
-            status=linked and "purple" or (choice~=nil and "green" or "yellow"),
-            resources=resources}
-    end
-
-    local function calculateCard(card,manaPowered,linkedBoost,linked,discardTarget,hasDiscard,skillLink,linkedChoices,repeatLink,discardBonus,woundCount,enemyIconBonus,spellCastPaid)
-        local data=gameCards[card.guid]
-        local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
-        local known=data~=nil
-        -- A half Banner is an attached Unit accessory, NOT a played Artifact.
-        -- In particular Banner of Command must not award its Break Fame +2 or
-        -- its full-card Influence 4 when the Command source is flipped/spent.
-        local attachedResult=trackerPrivate.bannerAttachedCardResult(card.guid)
-        if attachedResult~=nil then return attachedResult end
-        local tracked=data==nil or data.resourceTracked~=false
-        local powered=manaPowered or linkedBoost~=nil
-        if repeatLink~=nil then powered=repeatLink.powered end
-        local posture=cardPosture(card)
-        -- A non-resource Action is neutral upright, but still gives the standard
-        -- selectable +1 when played sideways like any other non-Wound Action.
-        if data~=nil and data.resourceAlwaysNeutral==true and posture~="sideways" then
-            return {guid=card.guid,known=true,complete=true,powered=powered,
-                links=linked,status=#linked>0 and "purple" or "blue",resources=nil,
-                repeatCount=repeatLink~=nil and repeatLink.count or nil,
-                repeatLink=repeatLink}
-        end
-        -- Artifacts use the saved Break decision; face-down Actions stay
-        -- inert unless they are the Action selected by Maximal Effect.
-        local artifactPlayed=known and data.cardType=="Artifact" and rule~=nil
-            and rule.artifactMode==true
-        local faceUp=(card.is_face_down~=true or repeatLink~=nil or artifactPlayed)
-            and posture=="upright"
-        -- Any non-Wound card played at 90 degrees has one generic resource,
-        -- irrespective of its printed card effect. It requires an explicit choice.
-        if posture=="sideways" and cardCanPlaySideways(card) then
-            return calculateSideways(card,known,skillLink)
-        end
-        local sideTracked=tracked and not (not powered and rule~=nil and rule.normalTrackerNeutral==true)
-        local choices=linkedChoices or sideChoices(rule,powered)
-        local chosen=chosenEffect(card.guid,powered,choices)
-        local usesTerrainBlock=chosen~=nil and chosen.terrainBlock==true
-        if usesTerrainBlock then
-            local value=currentLandBlockValue()
-            if value~=nil then
-                chosen=resourceCardsUsesDayMana() and {blockFire=value} or {blockIce=value}
-            else
-                -- Terrain not yet determinable. Preserve the B selection, but
-                -- do not invent a Block amount; show yellow until the next scan.
-                chosen=nil
-            end
-        end
-        local choicePending=choices~=nil and #choices>1 and chosen==nil
-        local statePartial=rule~=nil and ((powered and rule.poweredPartial==true)
-            or (not powered and rule.normalPartial==true)) and chosen==nil
-        local base=chosen or (rule~=nil and (powered and rule.powered or rule.normal) or nil)
-        if base~=nil and rule~=nil and rule.blockedEnemyAttackBonus~=nil then
-            local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-            local count=active~=nil and (combatConfig.blockedEnemyCounts[active.seatPos] or 0) or 0
-            local perEnemy=powered and rule.blockedEnemyAttackBonus.powered
-                or rule.blockedEnemyAttackBonus.normal
-            local adjusted={}
-            for key,value in pairs(base) do adjusted[key]=value end
-            adjusted.attack=(adjusted.attack or 0)+count*(perEnemy or 0)
-            base=adjusted
-        end
-        if base~=nil and rule~=nil and rule.woundBonus~=nil and woundCount~=nil then
-            local perWound=powered and rule.woundBonus.powered or rule.woundBonus.normal
-            base={influence=(base.influence or 0)+woundCount*perWound}
-        end
-        if powered and base~=nil and rule~=nil and rule.enemyIconBlock
-            and enemyIconBonus~=nil then
-            base={blockIce=(base.blockIce or 0)+enemyIconBonus}
-        end
-        -- A discard is an actual cost of Improvisation, even when its strong side
-        -- came free from Concentration/Will Focus.
-        -- Spells on the table may be discarded or merely displayed. Their printed
-        -- effect is played only after a linked mana matches the Spell's own colour
-        -- (or Daytime Gold). Black alone can indicate a strong side, not a cast.
-        local costPaid=(data==nil or data.cardType~="Spell" or spellCastPaid==true)
-            and (rule==nil or rule.requiredLink==nil or hasDiscard==true
-                or (powered and rule.strongNoDiscard==true))
-            and (rule==nil or not rule.artifactMode or rule.discardBoost==nil
-                or powered or discardBonus~=nil)
-        local canApply=not discardTarget or repeatLink~=nil
-        local effects=sideTracked and faceUp and costPaid and canApply
-            and applyLinkedResourceBonus(base,linkedBoost) or nil
-        local invalidComposite=repeatLink~=nil and not combatConfig.compositePhasesMatch(
-            card.guid,powered,choices,repeatLink)
-        if invalidComposite then
-            canApply=false
-            effects=nil
-        end
-        if effects~=nil and repeatLink~=nil then
-            -- Repeated choices are independent. A copied Ritual Attack can use
-            -- differently coloured discarded cards on its separate applications.
-            -- Numeric resources join the SAME composite effect / enemy target.
-            local repeated={}
-            if repeatLink.options~=nil or (choices~=nil and #choices>1) then
-                for index=1,repeatLink.count do
-                    local options=repeatLink.options~=nil and repeatLink.options[index] or choices
-                    local single=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
-                    if single~=nil then
-                        for category,value in pairs(single) do
-                            if trackerPrivate.totalsKeys[category] and type(value)=="number" then
-                                repeated[category]=(repeated[category] or 0)+value
-                            end
-                        end
-                    end
-                end
-            else
-                for category,value in pairs(effects) do
-                    repeated[category]=(trackerPrivate.totalsKeys[category] and type(value)=="number")
-                        and value*repeatLink.count or value
-                end
-            end
-            effects=repeated
-        end
-        -- Each Maximal Effect application chooses its own Stout Resolve resource
-        -- and pays its own discarded cards. A single pooled bonus applied to every
-        -- resource family would create points when uses select different resources.
-        if effects~=nil and discardBonus~=nil then
-            local adjusted={}
-            for category,value in pairs(effects) do adjusted[category]=value end
-            if type(discardBonus)=="table" and repeatLink~=nil then
-                for index=1,repeatLink.count do
-                    local amount=discardBonus[index] or 0
-                    if amount>0 then
-                        local options=repeatLink.options~=nil and repeatLink.options[index] or choices
-                        local selected=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
-                        if selected~=nil then
-                            for category,value in pairs(selected) do
-                                if trackerPrivate.totalsKeys[category] and type(value)=="number" then
-                                    adjusted[category]=(adjusted[category] or 0)+amount
-                                    break
-                                end
-                            end
-                        end
-                    end
-                end
-            elseif type(discardBonus)=="number" and discardBonus>0 then
-                for category,value in pairs(effects) do
-                    if trackerPrivate.totalsKeys[category] and type(value)=="number" then
-                        adjusted[category]=value+discardBonus
-                    end
-                end
-            end
-            effects=adjusted
-        end
-        -- Refreshing Walk may be played for Move during combat, but its Heal
-        -- is unavailable in that role. Apply after linked bonuses/repeats and
-        -- never mutate the shared printed definition or suppress sideways play.
-        if rule~=nil and rule.combatMoveSuppressHealing==true and effects~=nil
-            and (tonumber(effects.move) or 0)>0
-            and resourceCardsMoveRole(card.guid,true)=="combat" then
-            local adjusted={}
-            for category,value in pairs(effects) do
-                if category~="healing" then adjusted[category]=value end
-            end
-            effects=adjusted
-        end
-        -- A card's other unimplemented options do not make its currently selected
-        -- *known* resource effect uncertain. Keep the first option as the fast,
-        -- green default; only a genuinely unresolved selected effect stays yellow.
-        local knownSelectedOption=chosen~=nil and effectHasTrackedResource(chosen)
-        local complete=sideTracked and base~=nil and not choicePending and not statePartial
-            and not invalidComposite
-            and (rule==nil or rule.partial~=true or knownSelectedOption)
-            and (rule==nil or rule.woundBonus==nil or woundCount~=nil)
-            and (rule==nil or rule.enemyIconBlock~=true or not powered
-                or enemyIconBonus~=nil)
-            and faceUp and costPaid and canApply
-        local choiceIsUntracked=chosen~=nil and not effectHasTrackedResource(chosen)
-        -- Recognised movement rules change the calculator even without supplying
-        -- numeric Move. Show green when the paid, selected side has such an effect.
-        -- For example, Space Bending is green, but Time Bending stays neutral
-        -- until its distinct stronger-side effect is supported.
-        local scriptedMovement=rule~=nil and rule.movementEffects~=nil
-            and (powered and rule.movementEffects.powered
-                or (not powered and rule.movementEffects.normal))
-        local scriptedTerrain=false
-        for _,effect in ipairs(cardTerrainEffects(rule,powered) or {}) do
-            if terrainEffectActive(effect) then scriptedTerrain=true break end
-        end
-        local recognized=known and sideTracked and posture~="discard"
-            and not (choiceIsUntracked and costPaid and not scriptedMovement and not scriptedTerrain)
-        local status=highlightPolicy.certainty(recognized,complete)
-        -- The printed crystal gain on Savage Harvesting is deliberately manual.
-        -- Move is still counted, but a green "fully understood" highlight would lie.
-        -- Golden Grail's basic Fame is complete once both Heal points are confirmed;
-        -- its stronger-side card draws still require manual resolution.
-        if rule~=nil and rule.manualSecondary~=nil and status=="green"
-            and not (rule.grailFamePerHealing~=nil and not powered
-                and gStates~=nil and gStates.artifactGrailHealingUsed~=nil
-                and (tonumber(gStates.artifactGrailHealingUsed[card.guid]) or 0)>=2) then
-            status="yellow"
-        end
-        -- Linking information is more valuable than the underlying certainty colour.
-        if #linked>0 then status="purple" end
-        local fameRepSide=rule~=nil and rule.fameRep~=nil and faceUp and costPaid and canApply
-            and (powered and rule.fameRep.powered or not powered and rule.fameRep.normal) or nil
-        if fameRepSide~=nil and repeatLink~=nil then
-            local multiplied={}
-            for key,value in pairs(fameRepSide) do
-                multiplied[key]=type(value)=="number" and value*repeatLink.count or value
-            end
-            fameRepSide=multiplied
-        end
-        -- Heroic Tale credits all recruitment events this turn, even if the
-        -- recruited Unit was subsequently disbanded. Only the upright paid
-        -- card contributes; returning it or changing its side is reversible.
-        if complete and rule~=nil and rule.recruitmentReward~=nil
-            and unitRecruitmentCount~=nil and unitRecruitmentReward~=nil then
-            local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-            if active~=nil then
-                local earned=unitRecruitmentReward(rule.recruitmentReward,powered,
-                    unitRecruitmentCount(active.seatPos),repeatLink~=nil and repeatLink.count or 1)
-                if earned~=nil then
-                    fameRepSide={fame=(fameRepSide~=nil and fameRepSide.fame or 0)+earned.fame,
-                        rep=(fameRepSide~=nil and fameRepSide.rep or 0)+earned.rep}
-                end
-            end
-        end
-        -- Fame/Reputation earned only when the calculator shows this source's group defeated.
-        local defeatSide=rule~=nil and rule.defeatFameRep~=nil and faceUp and costPaid and canApply
-            and (powered and rule.defeatFameRep.powered or not powered and rule.defeatFameRep.normal) or nil
-        if defeatSide~=nil then
-            local repeats=repeatLink~=nil and repeatLink.count or 1
-            if defeatSide.choice~=nil then
-                if repeatLink~=nil then
-                    repeats=0
-                    for index=1,repeatLink.count do
-                        local options=repeatLink.options~=nil and repeatLink.options[index] or choices
-                        local selected=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
-                        if selected~=nil and choiceCategory(selected)==defeatSide.choice then
-                            repeats=repeats+1
-                        end
-                    end
-                elseif chosen==nil or choiceCategory(chosen)~=defeatSide.choice then
-                    repeats=0
-                end
-            end
-            if repeats==0 then defeatSide=nil
-            elseif repeats>1 then
-                local scaled={}
-                for key,value in pairs(defeatSide) do
-                    scaled[key]=type(value)=="number" and value*repeats or value
-                end
-                defeatSide=scaled
-            end
-        end
-        -- Each copied automatic application can earn its own printed bonus.
-        -- Manual choices already include their bonus and must not get it twice.
-        local woundAttack
-        if complete and rule~=nil and rule.combatWoundAttack~=nil then
-            local copies=0
-            if repeatLink~=nil then
-                for index=1,repeatLink.count do
-                    local options=repeatLink.options~=nil and repeatLink.options[index] or choices
-                    local option=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
-                    if option~=nil and option.key=="autoWounds" then copies=copies+1 end
-                end
-            elseif chosen~=nil and chosen.key=="autoWounds" then copies=1 end
-            if copies>0 then
-                local spec=rule.combatWoundAttack
-                woundAttack={maxWounds=powered and spec.poweredMax or spec.normalMax,
-                    perWound=spec.perWound,copies=copies}
-            end
-        end
-        -- Preserve the physical source type for phase rules (Knockout and
-        -- Paralysis invalidate only non-Wound hand-card Attacks, not Units/Skills).
-        return {guid=card.guid,kind="card",known=known,complete=complete,powered=powered,fameRep=fameRepSide,
-            conditionalFireAttack=complete and not powered and chosen~=nil
-                and chosen.conditionalFireAttack or nil,
-            flameWave=complete and powered and rule~=nil and rule.poweredEnemyBonus~=nil,
-            explosiveBolt=complete and powered and rule~=nil and rule.defeatArmourReduce or nil,
-            dodgeConditional=complete and rule~=nil and rule.conditionalAttackNoWounds==true,
-            combatWoundAttack=woundAttack,
-            combatConversion=complete and rule~=nil and rule.combatConversion or nil,
-            defeatFameRep=defeatSide,splitTargets=chosen~=nil and chosen.splitTargets or nil,
-            repeatBlocks=chosen~=nil and chosen.repeatBlocks or nil,
-            variableEnemyBlockBonus=complete and powered and rule~=nil and rule.enemyIconBlock==true
-                and repeatLink==nil and (tonumber(enemyIconBonus) or 0) or nil,
-            swiftDouble=complete and rule~=nil and rule.swiftDouble==true,
-            excessBlockArmour=complete and powered and rule~=nil
-                and rule.excessBlockArmour==true,
-            links=linked,status=status,resources=effects,
-            usesTerrainBlock=usesTerrainBlock and faceUp and costPaid and canApply,
-            repeatCount=repeatLink~=nil and repeatLink.count or nil,
-            compositeAction=linkedBoost~=nil or repeatLink~=nil,
-            repeatLink=repeatLink,incompatibleComposite=invalidComposite}
-    end
-
-    return {calculateSideways=calculateSideways,calculateCard=calculateCard}
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Opt-in read-only policy adapter. Reuse production choice and payment
--- helpers; never call ScanPayments.resolve (which writes play history).
-local payments=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
-local choicesFactory=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.ResourceChoices")
-local M={}
-local sideways={{move=1},{block=1},{attack=1},{influence=1}}
-function M.newChoices(selections,posture)
-    local choices=choicesFactory({},function() return selections end,{},posture)
-    return {
-        options=function(rule,powered,side)
-            if side then return sideways end
-            return choices.sideChoices(rule,powered)
-        end,
-        category=choices.choiceCategory,
-        choose=choices.currentChoice,
-        effect=function(guid,rule,powered,side)
-            local options=side and sideways or choices.sideChoices(rule,powered)
-            if options~=nil and #options>0 then return choices.currentChoice(guid,powered,options,side) end
-            if side then return nil end
-            if powered then return rule.powered end
-            return rule.normal
-        end
-    }
-end
--- Restrict payment to plain Actions with no competing special sources.
--- If a Skill, Spell, Artifact or other unresolved upright effect is present,
--- do not guess about its mana consumption. Still show unpowered estimates.
-function M.powered(objects,catalog,rules,physical,day,simpleRule,allowSpells,passiveSkill,linkedSkill)
-    local cards,footprints,mana,powered,assigned={},{},{},{},{}
-    local blocked=false
-    local spellMana,cast={},{}
-    for _,obj in ipairs(objects or {}) do
-        if obj.type=="Card" and obj.is_face_down~=true then
-            if not physical.readyForXZ(obj) then blocked=true
-            elseif physical.cardPosture(obj)=="upright" then
-                local data=catalog[obj.guid]
-                local rule=data~=nil and rules[data.resourceKey] or nil
-                if data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
-                        or (allowSpells and data.cardType=="Spell"))
-                    and simpleRule(rule) and data.resourceTracked~=false and data.resourceAlwaysNeutral~=true then
-                    cards[#cards+1]=obj
-                    footprints[obj.guid]=physical.footprint(obj)
-                else blocked=true end
-            end
-        elseif physical.isOtherEffect(obj) then
-            if not ((passiveSkill and passiveSkill(obj)) or (linkedSkill and linkedSkill(obj))) or not physical.readyForXZ(obj) then blocked=true end
-        elseif physical.readyForXZ(obj) then
-            local color=physical.manaColor(obj)
-            if color~=nil then mana[#mana+1]={object=obj,color=color} end
-        end
-    end
-    if blocked then return powered,assigned,true,cast end
-    table.sort(mana,function(a,b) return a.object.guid<b.object.guid end)
-    local seen={}
-    for _,entry in ipairs(mana) do
-        local obj,color=entry.object,entry.color
-        if not seen[obj.guid] then
-            seen[obj.guid]=true
-            local best=payments.bestManaCard(obj,cards,footprints,function(card)
-                if color=="Black" then return allowSpells and not day and catalog[card.guid].cardType=="Spell" end
-                if color~="Red" and color~="Blue" and color~="Green" and color~="White" and color~="Gold" then return false end
-                local colors=catalog[card.guid].color
-                if type(colors)=="string" then return payments.basicPayment(color,colors,day) end
-                for _,required in ipairs(type(colors)=="table" and colors or {}) do
-                    if payments.basicPayment(color,required,day) then return true end
-                end
-                return false
-            end)
-            if best~=nil then
-                if catalog[best.guid].cardType=="Spell" then
-                    local candidates=spellMana[best.guid] or {}
-                    candidates[#candidates+1]={guid=obj.guid,color=color}
-                    spellMana[best.guid]=candidates
-                else powered[best.guid]=true end
-                assigned[obj.guid]=best.guid
-            end
-        end
-    end
-    for guid,candidates in pairs(spellMana) do
-        local paid,strong=payments.ordinarySpellRoles(candidates,not day)
-        cast[guid]=paid==true
-        powered[guid]=strong==true
-    end
-    return powered,assigned,false,cast
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.ResourceChoices", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Resource choice policy: ranking, printed options and initial selection.
--- The coordinator owns the selection table and may replace it on load/turn reset.
--- Read it through getSelections rather than retaining an obsolete table reference.
-return function(trackerPrivate,getSelections,choiceLetters,cardPosture)
-    local resourceChoiceOrder={
-        move=1,siege=2,ranged=3,block=4,attack=5,influence=6,healing=7,heal=7,fame=8,
-        fireBlock=4,fireAttack=5,fireSiege=2,iceSiege=2
-    }
-    local resourceChoiceFamilies={"move","siege","ranged","block","attack","influence","healing"}
-    local function resourceChoiceRank(category,choice)
-        local rank=resourceChoiceOrder[category]
-        if rank~=nil then return rank end
-        -- Choices with non-resource keys (e.g. heal, combat, wound) retain
-        -- their unique callback IDs while sorting by what they contribute.
-        for i,family in ipairs(resourceChoiceFamilies) do
-            for resource,value in pairs(choice) do
-                if type(value)=="number" and (resource==family
-                    or (family=="healing" and resource=="healing")
-                    or (family=="siege" or family=="ranged"
-                        or family=="block" or family=="attack")
-                        and resource:sub(1,#family)==family) then
-                    return i
-                end
-            end
-        end
-        return #resourceChoiceFamilies+1
-    end
-    local function resourceChoiceColumn(category)
-        if category=="fireBlock" then return "block" end
-        if category=="fireAttack" then return "attack" end
-        if category=="fireSiege" or category=="iceSiege" then return "siege" end
-        return category
-    end
-    local function sideChoices(rule,powered)
-        if rule==nil then return nil end
-        -- Do not use 'powered and poweredChoices or normalChoices': Lua falls back
-        -- to normal choices when poweredChoices is nil, overriding a fixed powered
-        -- effect (e.g. Rage's Attack 4) with its unpowered Attack/Block 2 options.
-        if powered then return rule.poweredChoices end
-        return rule.normalChoices
-    end
-
-    local function choiceCategory(choice)
-        if type(choice)~="table" then return nil end
-        -- Two choices may provide the same resource at different values (e.g.
-        -- Blood Rage's Attack with/without a Wound). Their explicit key must
-        -- identify the button, rather than the first resource field in pairs().
-        if type(choice.key)=="string" then return choice.key end
-        for category in pairs(choice) do return category end
-        return nil
-    end
-
-    local function choiceAvailable(choices,category)
-        if choices==nil or category==nil then return false end
-        for _,effect in ipairs(choices) do
-            if choiceCategory(effect)==category then return true end
-        end
-        return false
-    end
-
-    -- A selected paid option is not proof of payment. Keep the physical
-    -- delivery receipt separately from reversible resource preferences.
-    -- Application one is shared by the ordinary and repeated card modes.
-    local function woundChoicePaid(guid,category,index)
-        local data=gameCards~=nil and gameCards[guid] or nil
-        local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
-        if rule==nil or rule.woundPaymentChoice==nil
-            or rule.woundPaymentChoice~=category then return true end
-        local receipts=gStates~=nil and gStates.cardWoundPayments or nil
-        local paid=receipts~=nil and receipts[guid] or nil
-        return paid~=nil and paid[tostring(index or 1)]~=nil
-    end
-
-    local pendingWoundPayments={}
-    local function payWoundChoice(guid,category,index,seat,color)
-        if woundChoicePaid(guid,category,index) then return true end
-        if gStates==nil or gStates.preEndTurn==true then return false end
-        local state=gStates
-        local turn=state.turnNumber
-        local row=tostring(index or 1)
-        local key=guid..":"..row
-        if pendingWoundPayments[key] then return false end
-        pendingWoundPayments[key]=true
-        -- A single Wound is acknowledged synchronously by the shared
-        -- delivery service; its settling callback never grants resources.
-        combatDealCalculatedWounds(seat,{{key=key,hand=1}},
-            function(_key,destination,woundGUID)
-                if gStates~=state or state.turnNumber~=turn or destination~="hand"
-                    or woundGUID==nil then return end
-                state.cardWoundPayments=state.cardWoundPayments or {}
-                local paid=state.cardWoundPayments[guid] or {}
-                paid[row]=woundGUID
-                state.cardWoundPayments[guid]=paid
-            end,
-            function(success,reason)
-                pendingWoundPayments[key]=nil
-                if not success then safeBroadcastToColor(reason,color,warningColor) end
-            end)
-        return woundChoicePaid(guid,category,index)
-    end
-
-    -- Use the first option on each card from the outset. A previously selected
-    -- resource is reused on both card sides whenever that side supports it;
-    -- otherwise display its first option without overwriting the preference.
-    local function currentChoice(guid,powered,choices,sideways)
-        if choices==nil or #choices==0 then return nil,nil end
-        local stored=getSelections()[guid]
-        if stored~=nil then
-            -- A separately selected sideways action takes priority while sideways;
-            -- upright/strong effects continue to use the printed-action preference.
-            local preferred=sideways and stored.sideways or nil
-            if not choiceAvailable(choices,preferred) then preferred=stored.effect end
-            if choiceAvailable(choices,preferred)
-                and (sideways or woundChoicePaid(guid,preferred,1)) then
-                for _,effect in ipairs(choices) do
-                    if choiceCategory(effect)==preferred then return effect,preferred end
-                end
-            end
-        end
-        local first=choices[1]
-        return first,choiceCategory(first)
-    end
-
-    local function chosenEffect(guid,powered,choices,sideways)
-        return currentChoice(guid,powered,choices,sideways)
-    end
-
-    -- Guess once for a newly played choice card. Compare the displayed Resource
-    -- Tracker family totals (including manual +/-), excluding this card's previous
-    -- contribution so it cannot vote for its own old selection.
-    local function trackerChoiceScores(guid,seatPos)
-        local tracker
-        if trackerPrivate.resourceTrackerForSeat~=nil then
-            tracker=trackerPrivate.resourceTrackerForSeat(seatPos)
-        else
-            -- Compatibility for isolated choice-policy fixtures.
-            tracker=gStates~=nil and gStates.resourceTracker or nil
-        end
-        local previous=resourceCardScanBySeat[seatPos]
-        local estimated=previous~=nil and previous.totals or {}
-        local record=previous~=nil and previous.cards[guid] or nil
-        local own=record~=nil and record.resources or {}
-        local scores={}
-        for _,family in ipairs(resourceChoiceFamilies) do
-            local value=0
-            for field,offset in pairs(tracker~=nil and tracker[family] or {}) do
-                -- Reputation and conquered-city shields are valid Interaction
-                -- Influence on their own, but are not a generated resource type
-                -- for guessing which action the player meant to play.
-                if family~="influence" or field=="generated" then
-                    value=value+offset
-                end
-            end
-            for _,totalKey in pairs(trackerPrivate.resourceTotalsKeyByField[family]) do
-                value=value+(estimated[totalKey] or 0)-(own[totalKey] or 0)
-            end
-            scores[family]=math.max(0,value)
-        end
-        return scores
-    end
-
-    -- First try to match a resource already contributed by an overlapping (or
-    -- closely adjacent) played card. Only the first guess uses this spatial hint:
-    -- selecting an option manually, lifting cards and using U/Place Under must
-    -- never reassign a previously chosen option.
-    trackerPrivate.nearbyCardChoice=function(card,choices,seatPos,cards,footprints,records)
-        local own=footprints[card.guid]
-        if own==nil then return nil end
-        local available={}
-        for _,choice in ipairs(choices) do
-            local category=choiceCategory(choice)
-            if category~=nil and choiceLetters[category]~=nil then
-                local rank=resourceChoiceRank(category,choice)
-                if rank<=#resourceChoiceFamilies and available[rank]==nil then
-                    available[rank]=category
-                end
-            end
-        end
-        if next(available)==nil then return nil end
-        local previous=resourceCardScanBySeat[seatPos]
-        local best=nil
-        for _,other in ipairs(cards) do
-            if other.guid~=card.guid and other.is_face_down~=true
-                and cardPosture(other)~="discard" then
-                local area=footprints[other.guid]
-                if area~=nil then
-                    local gapX=math.max(0,math.abs(own.x-area.x)-own.halfX-area.halfX)
-                    local gapZ=math.max(0,math.abs(own.z-area.z)-own.halfZ-area.halfZ)
-                    -- Allow a narrow gap beside a card, not unrelated cards elsewhere
-                    -- on the mat. Actual overlap always takes precedence over a gap.
-                    local reach=math.min(own.halfX,area.halfX)*0.5
-                    local gap=gapX*gapX+gapZ*gapZ
-                    if gap<=reach*reach then
-                        local record=records[other.guid]
-                            or (previous~=nil and previous.cards[other.guid] or nil)
-                        if record~=nil and record.complete==true
-                            and type(record.resources)=="table" then
-                            local overlapX=math.max(0,
-                                math.min(own.x+own.halfX,area.x+area.halfX)
-                                -math.max(own.x-own.halfX,area.x-area.halfX))
-                            local overlapZ=math.max(0,
-                                math.min(own.z+own.halfZ,area.z+area.halfZ)
-                                -math.max(own.z-own.halfZ,area.z-area.halfZ))
-                            local overlap=overlapX*overlapZ
-                            local distance=(own.x-area.x)^2+(own.z-area.z)^2
-                            for rank,category in pairs(available) do
-                                local amount=0
-                                for _,key in pairs(trackerPrivate.resourceTotalsKeyByField[resourceChoiceFamilies[rank]]) do
-                                    amount=amount+math.max(0,tonumber(record.resources[key]) or 0)
-                                end
-                                if amount>0 and (best==nil
-                                    or overlap>best.overlap
-                                    or (overlap==best.overlap and gap<best.gap)
-                                    or (overlap==best.overlap and gap==best.gap
-                                        and distance<best.distance)
-                                    or (overlap==best.overlap and gap==best.gap
-                                        and distance==best.distance and amount>best.amount)
-                                    or (overlap==best.overlap and gap==best.gap
-                                        and distance==best.distance and amount==best.amount
-                                        and (rank<best.rank or (rank==best.rank
-                                            and other.guid<best.guid)))) then
-                                    best={category=category,overlap=overlap,gap=gap,
-                                        distance=distance,amount=amount,rank=rank,guid=other.guid}
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        return best~=nil and best.category or nil
-    end
-
-    local function guessInitialCardChoice(card,choices,seatPos,rule,sideways,cards,footprints,records)
-        -- A Wound-paid spell must be confirmed by the player, never guessed.
-        if rule~=nil and rule.woundConfirmation==true and not sideways then return end
-        local selectedResourceByGUID=getSelections()
-        if selectedResourceByGUID[card.guid]~=nil or choices==nil or #choices<2
-            or card.is_face_down==true then return end
-        local nearby=trackerPrivate.nearbyCardChoice(card,choices,seatPos,cards,footprints,records)
-        local best,bestValue,bestRank=nearby,nil,nil
-        if best==nil then
-            local scores=trackerChoiceScores(card.guid,seatPos)
-            for _,choice in ipairs(choices) do
-                local category=choiceCategory(choice)
-                local rank=resourceChoiceRank(category,choice)
-                if category~=nil and choiceLetters[category]~=nil
-                    and rank<=#resourceChoiceFamilies then
-                    local value=scores[resourceChoiceFamilies[rank]]
-                    if best==nil or value>bestValue or (value==bestValue and rank<bestRank) then
-                        best,bestValue,bestRank=category,value,rank
-                    end
-                end
-            end
-        end
-        -- Purely untracked choices (draw/other/etc.) retain their printed default.
-        if best==nil then return end
-        local selected={}
-        if sideways and not choiceAvailable(sideChoices(rule,false),best)
-            and not choiceAvailable(sideChoices(rule,true),best) then
-            selected.sideways=best
-        else
-            selected.effect=best
-        end
-        selectedResourceByGUID[card.guid]=selected
-    end
-
-    return {
-        resourceChoiceFamilies=resourceChoiceFamilies,
-        resourceChoiceRank=resourceChoiceRank,
-        resourceChoiceColumn=resourceChoiceColumn,
-        sideChoices=sideChoices,
-        choiceCategory=choiceCategory,
-        choiceAvailable=choiceAvailable,
-        currentChoice=currentChoice,
-        woundChoicePaid=woundChoicePaid,
-        payWoundChoice=payWoundChoice,
-        chosenEffect=chosenEffect,
-        trackerChoiceScores=trackerChoiceScores,
-        guessInitialCardChoice=guessInitialCardChoice
-    }
-end
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Physical geometry and object recognition shared by Resource Tracker scans and linking.
--- These are geometric observations only: the coordinator owns actual zone
--- membership, eligibility, relocation and mana-payment decisions.
-
--- Separate the three physical orientations. A tilted card is paid as a
--- discard (typically 45 degrees); a fully sideways card gives any basic 1.
--- Reducing modulo 180 handles the face-up cards' normal Y=180 orientation.
-local function cardRotationOffset(card)
-    local y=card.getRotation()[2]%180
-    return math.min(y,180-y)
-end
-
-local function cardPosture(card)
-    local tilt=cardRotationOffset(card)
-    if tilt<25 then return "upright" end
-    if tilt<=70 then return "discard" end
-    return "sideways"
-end
-
--- Read a scripting zone's transform, not its (potentially zero-sized)
--- collider bounds. Sharing this X/Z test keeps Card, Skill, Reward and enemy
--- recovery consistent, including rotated play and unit zones.
-local function zoneFootprintContainsXZ(obj,zone)
-    if obj==nil or zone==nil then return false end
-    local center,size=zone.getPosition(),zone.getScale()
-    if center==nil or size==nil then return false end
-    local pos=obj.getPosition()
-    local x,z=pos.x or pos[1],pos.z or pos[3]
-    local cx,cz=center.x or center[1],center.z or center[3]
-    local width,depth=size.x or size[1],size.z or size[3]
-    if x==nil or z==nil or cx==nil or cz==nil
-        or width==nil or depth==nil or width<=0 or depth<=0 then return false end
-    local rotation=zone.getRotation~=nil and zone.getRotation() or nil
-    local yaw=math.rad(rotation~=nil and (rotation.y or rotation[2]) or 0)
-    local cosYaw,sinYaw=math.cos(yaw),math.sin(yaw)
-    local dx,dz=x-cx,z-cz
-    local localX=dx*cosYaw-dz*sinYaw
-    local localZ=dx*sinYaw+dz*cosYaw
-    return math.abs(localX)<width*0.5 and math.abs(localZ)<depth*0.5
-end
-
-local function footprint(obj)
-    local position=obj.getPosition()
-    local bounds=obj.getBounds()
-    local size=bounds~=nil and bounds.size or nil
-    local x=size~=nil and size[1] or 2
-    local z=size~=nil and size[3] or 3
-    return {x=position[1],z=position[3],halfX=math.max(0.4,x*0.5),halfZ=math.max(0.5,z*0.5)}
-end
-
-local function overlaps(a,b)
-    -- Strict overlap, not merely touching edges. Each card can link several others.
-    return math.abs(a.x-b.x)<(a.halfX+b.halfX)*0.92
-       and math.abs(a.z-b.z)<(a.halfZ+b.halfZ)*0.92
-end
-
-local function overlapArea(a,b)
-    if not overlaps(a,b) then return 0 end
-    local width=math.max(0,math.min(a.x+a.halfX,b.x+b.halfX)-math.max(a.x-a.halfX,b.x-b.halfX))
-    local depth=math.max(0,math.min(a.z+a.halfZ,b.z+b.halfZ)-math.max(a.z-a.halfZ,b.z-b.halfZ))
-    return width*depth
-end
-
-local function manaColor(obj)
-    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
-    if isManaTokenFigurine(obj) then return manaTokenColor(obj) end
-    if obj.type=="Dice" then
-        -- Treat released dice like crystals: a slight physical wobble can
-        -- leave resting=false indefinitely, even when the visible face is stable.
-        -- Still exclude scripted smooth movement while reading the face.
-        if obj.isSmoothMoving() then return nil end
-        local face=obj.getRotationValue()
-        if type(face)=="string" then return face:match("^([%a]+) Mana$") end
-    end
-    return nil
-end
-
--- Placement and resource links use X/Z, so vertical falling or a slightly
--- rocking die does not delay an otherwise released object.
-local function readyForXZ(obj)
-    return obj~=nil and (obj.held_by_color==nil or obj.held_by_color=="")
-        and not obj.isSmoothMoving()
-end
-
--- Reuse the same stable identifiers as Skills and Combat's faction reward cleanup.
--- No name/description guessing for Skills, Units or Faction Rewards.
-local factionRewardNotes={
-    ["Dark Crusader Reward"]="Dark",
-    ["Elementalist Reward"]="Elem",
-    ["Apocalypse Cult Reward"]="Apoc",
-    ["Council of the Void Reward"]="Coun"
-}
-
--- Original container GUIDs collide across factions in the pushed JSON.
--- Front-art image hashes are independent of translated names and survive
--- regenerated GUIDs when a token is extracted from a bag.
-local function factionRewardForObject(obj)
-    if obj==nil or factionRewardNotes[obj.getGMNotes()]==nil then return nil end
-    local custom=obj.getCustomObject()
-    local image=custom~=nil and custom.image or nil
-    local hash=type(image)=="string" and image:match("([0-9A-Fa-f]+)/?$") or nil
-    local definition=hash~=nil and factionRewardResourceByImage[hash:upper()] or nil
-    if definition~=nil and definition.notes==obj.getGMNotes() then return definition end
-    return factionRewardResourceByGUID[obj.getGMNotes()..":"..obj.guid]
-end
-
-local function resourceObjectKind(obj)
-    if obj==nil then return nil end
-    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
-    if skillTokens[obj.guid]~=nil then return "skill" end
-    if obj.getGMNotes()=="Puppet Master" then return "puppet" end
-    if obj.type=="Card" then
-        local data=gameCards[obj.guid]
-        if data~=nil then
-            if data.cardType=="Regular Unit" or data.cardType=="Elite Unit" then return "unit" end
-            return "card"
-        end
-        -- Wounds/Quests are not unknown resource cards.
-        local notes=obj.getGMNotes()
-        if notes=="Wound" then return "wound" end
-        if notes=="Quest" then return nil end
-        return "card"
-    end
-    if manaColor(obj)~=nil then return "mana" end
-    if factionRewardNotes[obj.getGMNotes()]~=nil then return "factionReward" end
-    return nil
-end
-
-return {
-    cardPosture=cardPosture,
-    zoneFootprintContainsXZ=zoneFootprintContainsXZ,
-    footprint=footprint,
-    overlaps=overlaps,
-    overlapArea=overlapArea,
-    manaColor=manaColor,
-    readyForXZ=readyForXZ,
-    factionRewardForObject=factionRewardForObject,
-    resourceObjectKind=resourceObjectKind
-}
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.BasicRead", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Read-only first slice of independent card recognition. Uses the actual
--- catalog and shared physical posture rule. Never runs the live scan pipeline,
--- touches gStates, creates object controls, spends mana or publishes rewards.
--- Only plain unpowered printed Actions and generic sideways Actions are
--- supported. The result is explicitly incomplete if other objects/effects
--- may change it. This is a feasibility probe, not a combat verdict.
-local M={}
-local families={"move","siege","ranged","block","attack","influence","healing"}
-local keys={move=true,siege=true,ranged=true,block=true,attack=true,influence=true,healing=true}
-for _,family in ipairs({"siege","ranged","block","attack"}) do
-    for _,suffix in ipairs({"Fire","Ice","ColdFire","Psychic"}) do keys[family..suffix]=true end
-end
--- Use the same real-hero identity as the turn controller. The dummy can
--- occupy a physical mat numbered 1..4, rather than the logical dummy slot 5.
-function M.heroSeats(order,dummyMage,resolveColor)
-    local heroes,dummySeats={},{}
-    for index,entry in ipairs(order or {}) do
-        local seat=entry.seatPos
-        if type(seat)=="number" and seat%1==0 and seat>=1 and seat<=4 then
-            if dummyMage~=nil and entry.mage==dummyMage then
-                dummySeats[seat]=true
-            else
-                heroes[seat]={mage=entry.mage,color=resolveColor(index)}
-            end
-        end
-    end
-    return heroes,dummySeats
-end
--- normalPartial marks an unresolved option, not an extra payment. Selecting
--- the first printed option resolves it for this deliberately limited probe.
-local simpleFields={normal=true,powered=true,normalChoices=true,poweredChoices=true,normalPartial=true}
-local function simpleRule(rule)
-    if type(rule)~="table" then return false end
-    for key in pairs(rule) do if not simpleFields[key] then return false end end
-    return true
-end
-local function printedAmounts(effect)
-    if type(effect)~="table" then return false,{} end
-    local out={}
-    local found=false
-    for key,value in pairs(effect) do
-        if key~="key" then
-            if not keys[key] or type(value)~="number" or value<0 then return false,{} end
-            out[key]=value
-            found=true
-        end
-    end
-    return found,out
-end
-local function collectChoices(result,planning,observation,data,rule,side)
-    if not planning or not planning.choiceControls then return end
-    local powered=observation.powered==true
-    local options=planning.choices.options(rule,powered,side)
-    if type(options)~="table" then return end
-    local row={guid=observation.guid,name=type(data.name)=="table" and data.name[1] or observation.rule,
-        sideways=side,powered=powered,options={}}
-    local _,selected=planning.choices.effect(row.guid,rule,powered,side)
-    row.selected=selected
-    for _,effect in ipairs(options) do
-        local accepted,amount=printedAmounts(effect)
-        local key=planning.choices.category(effect)
-        if accepted and type(key)=="string" then
-            local parts={}
-            for resource,value in pairs(amount) do
-                parts[#parts+1]=resource:sub(1,1):upper()..resource:sub(2).." "..value
-            end
-            table.sort(parts)
-            row.options[#row.options+1]={key=key,label=table.concat(parts,"+")}
-        end
-    end
-    if #row.options>1 then result.choiceRows[#result.choiceRows+1]=row end
-end
-function M.scan(objects,catalog,rules,physical,planning)
-    local result={totals={},cards={},observed={},choiceRows={},unsupported=0,recognized=0,unsettled=false,hasMana=false}
-    local ordered,seen={},{}
-    local ruleAllowed=simpleRule
-    if planning and planning.ruleAllowed then ruleAllowed=planning.ruleAllowed end
-    if planning~=nil then
-        result.manaEvaluated=true
-        result.powered,result.manaAssigned,result.manaDeferred,result.spellCast=planning.powered(objects,catalog,rules,physical,planning.day,ruleAllowed,planning.sharedEffects~=nil,planning.passiveSkill,planning.linkedSkill)
-    end
-    if planning and planning.resolveLinks and not result.manaDeferred then
-        result.linkState=planning.resolveLinks(objects,catalog,rules,physical,result.powered,ruleAllowed)
-    end
-    if planning and planning.resolveSkillLinks and not result.manaDeferred then
-        result.skillLinks=planning.resolveSkillLinks(objects,catalog,result.manaAssigned)
-        for guid,link in pairs(result.skillLinks.byMana) do result.manaAssigned[guid]=link.targetGUID end
-    end
-    for _,obj in ipairs(objects or {}) do
-        if obj.guid~=nil and not seen[obj.guid] then
-            seen[obj.guid]=true
-            ordered[#ordered+1]=obj
-        end
-    end
-    local function accumulate(amount)
-        for key in pairs(keys) do
-            local value=amount[key]
-            if type(value)=="number" then
-                local previous=result.totals[key]
-                if type(previous)=="number" then result.totals[key]=previous+value
-                else result.totals[key]=value end
-            end
-        end
-    end
-    -- Stable order for the deliberately simple first-option preview.
-    table.sort(ordered,function(a,b) return a.guid<b.guid end)
-    for _,obj in ipairs(ordered) do
-        if planning and planning.linkedSkill and planning.linkedSkill(obj) then
-            local target=result.skillLinks and result.skillLinks.bySkill[obj.guid]
-            local observation={guid=obj.guid,rule="linked skill",posture="skill",linkedTarget=target}
-            result.observed[#result.observed+1]=observation
-            if not physical.readyForXZ(obj) then result.unsettled=true observation.posture="moving"
-            elseif target then result.recognized=result.recognized+1
-            else result.unsupported=result.unsupported+1 observation.skipped=true end
-        elseif planning and planning.passiveSkill and planning.passiveSkill(obj) then
-            local observation={guid=obj.guid,rule="skill",posture=obj.is_face_down==true and "flipped" or "face up"}
-            result.observed[#result.observed+1]=observation
-            if physical.readyForXZ(obj) then
-                local accepted,amount,row=planning.skillEffect(obj,planning.skillRules[obj.guid])
-                if accepted then
-                    result.recognized=result.recognized+1
-                    observation.resources=amount
-                    accumulate(amount)
-                    if row and planning.choiceControls then result.choiceRows[#result.choiceRows+1]=row end
-                else result.unsupported=result.unsupported+1 observation.skipped=true end
-            else result.unsettled=true observation.posture="moving" end
-        elseif obj.type=="Card" then
-            local data=catalog[obj.guid]
-            local observation={guid=tostring(obj.guid),rule=data~=nil and tostring(data.resourceKey) or "unknown"}
-            result.observed[#result.observed+1]=observation
-            local skillLink=result.skillLinks and result.skillLinks.byTarget[obj.guid]
-            local linkedWound=skillLink~=nil and physical.resourceObjectKind and physical.resourceObjectKind(obj)=="wound"
-            local action=linkedWound or data~=nil and (data.cardType=="Starting" or data.cardType=="Advanced Action"
-                or (planning~=nil and planning.sharedEffects~=nil and data.cardType=="Spell"))
-            if obj.is_face_down~=true then
-                if not physical.readyForXZ(obj) then result.unsettled=true observation.posture="moving"
-                elseif action then
-                    local posture=physical.cardPosture(obj)
-                    observation.posture=posture
-                    -- Explicit false/table defaults avoid using an unset local
-                    -- as the success sentinel in the TTS interpreter.
-                    local accepted,amount=false,{}
-                    if result.linkState and result.linkState.discarded[obj.guid]~=nil then
-                        observation.consumedBy=result.linkState.discarded[obj.guid]
-                        accepted=true
-                    elseif posture=="sideways" then
-                        -- The ordinary tracker defaults to a resource based on
-                        -- context; the probe intentionally uses Move 1 only.
-                        if linkedWound or data.resourceTracked~=false then
-                            if planning~=nil then
-                                accepted,amount=printedAmounts(planning.choices.effect(obj.guid,nil,false,true))
-                                if skillLink then
-                                    for key,value in pairs(amount) do amount[key]=value*skillLink.sidewaysValue end
-                                    observation.linkedBy=skillLink.skillGUID
-                                end
-                                collectChoices(result,planning,observation,data or {name={"Wound"}},nil,true)
-                                if skillLink and result.choiceRows[#result.choiceRows] and result.choiceRows[#result.choiceRows].guid==obj.guid then
-                                    local row=result.choiceRows[#result.choiceRows]
-                                    for _,option in ipairs(row.options) do option.label=option.label:gsub(" 1$"," "..skillLink.sidewaysValue) end
-                                end
-                            else accepted=true amount={move=1} end
-                        end
-                    elseif posture=="upright" then
-                        local rule=rules[data.resourceKey]
-                        if ruleAllowed(rule) and data.resourceTracked~=false
-                            and data.resourceAlwaysNeutral~=true then
-                            local effect=rule.normal
-                            if type(rule.normalChoices)=="table" then effect=rule.normalChoices[1] end
-                            if planning~=nil then
-                                observation.powered=result.powered[obj.guid]==true
-                                if result.linkState then
-                                    observation.linkedBy=result.linkState.boostSource[obj.guid]
-                                    if observation.linkedBy then observation.powered=true end
-                                end
-                                effect=planning.choices.effect(obj.guid,rule,observation.powered,false)
-                                collectChoices(result,planning,observation,data,rule,false)
-                            end
-                            if planning and planning.sharedEffects then
-                                local cast=result.spellCast and result.spellCast[obj.guid]==true
-                                accepted,amount,observation.partial=planning.sharedEffects(obj,rule,observation.powered,cast,result.linkState)
-                                if data.cardType=="Spell" and not cast then observation.uncast=true end
-                            else accepted,amount=printedAmounts(effect) end
-                        end
-                    end
-                    if accepted==true then
-                        result.cards[obj.guid]=amount
-                        result.recognized=result.recognized+1
-                        observation.resources=amount
-                        if observation.partial then result.partial=(result.partial or 0)+1 end
-                        -- Check both operands at the point of use. Avoid
-                        -- compact and/or arithmetic or rawset with a missing
-                        -- value; TTS previously raised userdata arithmetic.
-                        accumulate(amount)
-                    elseif posture~="discard" then result.unsupported=result.unsupported+1 observation.skipped=true end
-                else result.unsupported=result.unsupported+1 observation.skipped=true end
-            else observation.posture="face down" end
-        elseif physical.isMana(obj) then result.hasMana=true
-        elseif physical.isOtherEffect(obj) then result.unsupported=result.unsupported+1 end
-    end
-    return result
-end
-function M.familyTotal(result,family)
-    local amount=0
-    for key,value in pairs(result.totals or {}) do
-        if type(value)=="number" and (key==family or key:sub(1,#family)==family and keys[key]) then
-            amount=amount+value
-        end
-    end
-    return amount
-end
-function M.summary(result)
-    local counts={}
-    for _,family in ipairs(families) do counts[family]=M.familyTotal(result,family) end
-    local status=tostring(result.recognized).." read / "..result.unsupported.." skipped"
-    if result.hasMana then
-        if not result.manaEvaluated then status=status.." / mana ignored"
-        elseif result.manaDeferred then status=status.." / mana deferred"
-        else status=status.." / mana read" end
-    end
-    if result.partial then status=status.." / "..result.partial.." partial" end
-    if result.unsettled then status=status.." / moving" end
-    return "A "..counts.attack.."  B "..counts.block.."  R "..counts.ranged.."  S "..counts.siege
-        .."\nI "..counts.influence.."  H "..counts.healing.."  | "..status
-end
-return M
-
-end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Experimental.SeatPanels", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Experimental only. One namespaced XML template and one runtime context per
--- seat. No gameplay callbacks, scans, gStates or turn ownership in this module.
-local M={}
-local prefix="MKMultiProbe_"
-function M.id(seat,id) return prefix..seat.."_"..id end
-local function attrs(node) return node.attributes or {} end
-local function find(nodes,id)
-    for _,node in ipairs(nodes or {}) do
-        if type(node)=="table" then
-            if attrs(node).id==id then return node end
-            local child=find(node.children,id)
-            if child~=nil then return child end
-        end
-    end
-end
-local function copy(value)
-    if type(value)~="table" then return value end
-    local result={}
-    for key,item in pairs(value) do result[key]=copy(item) end
-    return result
-end
-local function setText(node,text)
-    node.attributes.text=text
-    node.attributes.color="White"
-    node.value=nil
-    node.content=nil
-end
-local function clone(node,seat,visibility,ids,stats,maxRows,offset)
-    local original=attrs(node).id
-    local row=original~=nil and tonumber(original:match("^CombatEnemyRow(%d+)$")) or nil
-    if maxRows~=nil and row~=nil and row>maxRows then return nil end
-    local result={}
-    for key,value in pairs(node) do
-        if key~="children" then result[key]=copy(value) end
-    end
-    local a=result.attributes or {}
-    result.attributes=a
-    stats.nodes=stats.nodes+1
-    -- No real game callbacks may escape through a cloned control or a class.
-    for key in pairs(a) do
-        if type(key)=="string" and key:match("^on[A-Z]") then a[key]=nil end
-    end
-    -- Explicit visibility on every cloned element avoids inheriting a live
-    -- runtime filter or relying on the client to propagate the root filter.
-    a.visibility=visibility
-    if original~=nil then
-        local id=M.id(seat,original)
-        assert(not ids[id],"Duplicate probe XML ID: "..id)
-        ids[id]=true
-        a.id=id
-    end
-    if result.tag=="Button" or result.tag=="Toggle" or result.tag=="Slider" or result.tag=="InputField" then
-        a.interactable="false"
-        a.onClick="resourceTrackerExperimentNoop"
-        a.onMouseDown="resourceTrackerExperimentNoop"
-        a.onMouseUp="resourceTrackerExperimentNoop"
-    end
-    if original=="ResourceTracker" or original=="CombatEnemyPanel" then
-        a.active="true"
-        a.offsetXY=(original=="ResourceTracker" and "135 " or "365 ")..offset
-        a.height=original=="ResourceTracker" and "140" or "125"
-    elseif original=="ResourceTrackerDetail" then
-        a.active="true"
-        a.height="105"
-    elseif original=="MovemAmountPlainRow" or original=="CombatEnemyRow1" then
-        a.active="true"
-    elseif original=="MoveCosts" or original=="CombatEnemyPageControls" or (row~=nil and row~=1) then
-        a.active="false"
-    elseif original=="DisplayResourceTrackerDetails" or original=="MovemAmountPlainAdjust" then
-        a.interactable="true"
-        a.onClick="resourceTrackerExperimentClick"
-    elseif original=="resourceTrackerText" then
-        setText(result,"Seat "..seat.." probe")
-    elseif original=="MovemAmountPlainText" then
-        setText(result,"Move : "..seat)
-    elseif original=="CombatEnemyRow1Name" then
-        setText(result,"Probe seat "..seat)
-    elseif original=="CombatEnemyRow1Armour" then
-        setText(result,tostring(2+seat))
-    end
-    if node.children~=nil then
-        result.children={}
-        for _,child in ipairs(node.children) do
-            if type(child)=="table" then
-                local item=clone(child,seat,visibility,ids,stats,maxRows,offset)
-                if item~=nil then result.children[#result.children+1]=item end
-            else
-                result.children[#result.children+1]=child
-            end
-        end
-    end
-    return result
-end
--- Runtime templates can contain inactive ancestors left by the production
--- renderer. Force the paths to our known test controls visible on build.
-local function revealPath(node,targets)
-    local visible=targets[attrs(node).id]==true
-    for _,child in ipairs(node.children or {}) do
-        if type(child)=="table" and revealPath(child,targets) then visible=true end
-    end
-    if visible then node.attributes.active="true" end
-    return visible
-end
-local function count(nodes)
-    local total=0
-    for _,node in ipairs(nodes or {}) do
-        if type(node)=="table" then total=total+1+count(node.children) end
-    end
-    return total
-end
-function M.build(xml,seatColors,maxRows,showAllOnBlack,withChoices,withCombat)
-    assert(type(xml)=="table" and type(seatColors)=="table","Missing XML or seats")
-    if maxRows~=nil then
-        assert(type(maxRows)=="number" and maxRows>=1 and maxRows==math.floor(maxRows),"Invalid enemy row limit")
-    end
-    local resource=assert(find(xml,"ResourceTracker"),"Resource Tracker template missing")
-    local combat=assert(find(xml,"CombatEnemyPanel"),"Combat template missing")
-    local contexts,seenColors,ids,stats={},{},{},{nodes=0,baseNodes=count(xml),seats=0}
-    local combined={}
-    -- Preserve the original UI nodes without touching their attributes.
-    for _,node in ipairs(xml) do combined[#combined+1]=node end
-    for seat=1,4 do
-        local color=seatColors[seat]
-        if color~=nil then
-            assert(type(color)=="string" and color~="" and color~="Grey"
-                and (color~="Black" or showAllOnBlack==true),"Invalid hero colour")
-            if color~="Black" then
-                assert(not seenColors[color],"Duplicate hero colour")
-                seenColors[color]=true
-            end
-            local visibility=showAllOnBlack==true and color~="Black" and color.."|Black" or color
-            local offset=showAllOnBlack==true and tostring(-210-stats.seats*145) or "-355"
-            contexts[seat]={seat=seat,color=color,visibility=visibility,allowBlack=showAllOnBlack==true,expanded=true,move=seat}
-            local tracker=clone(resource,seat,visibility,ids,stats,maxRows,offset)
-            local enemies
-            if withCombat then
-                -- A minimal read-only enemy summary uses far fewer XML nodes
-                -- than a cloned interactive calculator. Never rebuild on scan.
-                enemies={tag="Panel",attributes={id=M.id(seat,"CombatEnemyPanel"),active="false",visibility=visibility,
-                    rectAlignment="UpperLeft",offsetXY="365 "..offset,width="360",height="130",color="rgb(0.24,0.2,0.15)"},
-                    children={{tag="Text",attributes={id=M.id(seat,"ProbeCombatText"),visibility=visibility,
-                        color="White",fontSize="14",alignment="MiddleLeft",width="340",height="120",raycastTarget="false"}},
-                        {tag="Button",attributes={id=M.id(seat,"ProbeTarget"),visibility=visibility,active="false",
-                            rectAlignment="LowerCenter",offsetXY="0 3",width="340",height="23",fontSize="12",
-                            text="Target",onClick="resourceTrackerExperimentClick",
-                            tooltip="Left: cycle destination / Right: next resource"}},
-                        {tag="Button",attributes={id=M.id(seat,"ProbeEnemy"),visibility=visibility,active="false",
-                            rectAlignment="LowerCenter",offsetXY="-114 29",width="110",height="22",fontSize="12",
-                            text="Next enemy",onClick="resourceTrackerExperimentClick",
-                            tooltip="Left: next enemy / Right: previous enemy"}},
-                        {tag="Button",attributes={id=M.id(seat,"ProbeGroup"),visibility=visibility,active="false",
-                            rectAlignment="LowerCenter",offsetXY="0 29",width="110",height="22",fontSize="12",
-                            text="+ Group",onClick="resourceTrackerExperimentClick",
-                            tooltip="Left: toggle focused enemy in group / Right: clear group"}},
-                        {tag="Button",attributes={id=M.id(seat,"ProbeDamage"),visibility=visibility,active="false",
-                            rectAlignment="LowerCenter",offsetXY="114 29",width="110",height="22",fontSize="12",
-                            text="Damage",onClick="resourceTrackerExperimentClick"}}}}
-                stats.nodes=stats.nodes+6
-            else enemies=clone(combat,seat,visibility,ids,stats,maxRows,offset) end
-            revealPath(tracker,{[M.id(seat,"DisplayResourceTrackerDetails")]=true,[M.id(seat,"resourceTrackerText")]=true,
-                [M.id(seat,"MovemAmountPlainAdjust")]=true,[M.id(seat,"MovemAmountPlainText")]=true})
-            revealPath(enemies,{[M.id(seat,"CombatEnemyRow1Name")]=true,[M.id(seat,"CombatEnemyRow1Armour")]=true})
-            -- A minimal independent label distinguishes a broken cloned layout
-            -- from a broader UI rebuild/render problem. No custom image/font.
-            tracker.children=tracker.children or {}
-            tracker.children[#tracker.children+1]={tag="Text",attributes={id=M.id(seat,"Canary"),active="true",visibility=visibility,
-                text=(withCombat and "Planning only - " or "Probe ")..seat.." / "..color,color="White",fontSize="13",rectAlignment="LowerCenter",height="20",width="220",raycastTarget="false"}}
-            stats.nodes=stats.nodes+1
-            if withChoices then
-                tracker.children[#tracker.children+1]={tag="Button",attributes={id=M.id(seat,"ProbeChoice"),
-                    active="false",visibility=visibility,text="No resource choices",fontSize="12",
-                    rectAlignment="MiddleCenter",offsetXY="0 -8",width="210",height="23",
-                    onClick="resourceTrackerExperimentClick",onMouseDown="resourceTrackerExperimentNoop",
-                    onMouseUp="resourceTrackerExperimentNoop",tooltip="Left: change effect / Right: next card"}}
-                stats.nodes=stats.nodes+1
-            end
-            combined[#combined+1]=tracker
-            combined[#combined+1]=enemies
-            stats.seats=stats.seats+1
-        end
-    end
-    assert(stats.seats>0,"No hero seats selected")
-    stats.totalNodes=stats.baseNodes+stats.nodes
-    return combined,contexts,stats
-end
-function M.click(contexts,color,button,id)
-    if type(id)~="string" then return nil end
-    local seat,control=id:match("^"..prefix.."(%d+)_(.+)$")
-    if seat==nil then return nil end
-    local context=contexts[tonumber(seat)]
-    if context==nil or (context.color~=color and not (color=="Black" and context.allowBlack)) then return nil end
-    if control=="DisplayResourceTrackerDetails" and button=="-1" then
-        context.expanded=not context.expanded
-    elseif control=="MovemAmountPlainAdjust" and context.expanded and (button=="-1" or button=="-2") then
-        if not context.basicRead then
-            context.move=math.max(0,context.move+(button=="-1" and 1 or -1))
-        end
-    elseif control=="ProbeChoice" and context.expanded and context.choiceControls
-        and (button=="-1" or button=="-2") then
-        return context,"choice"
-    elseif context.expanded and context.combatRead and (button=="-1" or button=="-2") then
-        if control=="ProbeDamage" then return context,"damageMode" end
-        local mode=context.combatPreview and context.combatPreview.damageMode
-        if control=="ProbeTarget" then return context,mode and "damageUnit" or "target" end
-        if control=="ProbeEnemy" then return context,mode and "damageAttack" or "enemy" end
-        if control=="ProbeGroup" then
-            if mode or (context.combatPreview and context.combatPreview.locked) then return context,"phaseLock" end
-            return context,"group"
-        end
-        return nil
-    else return nil end
-    return context
-end
-function M.render(ui,context)
-    local function set(id,field,value)
-        ui.setAttribute(M.id(context.seat,id),field,value)
-    end
-    set("ResourceTracker","height",context.expanded and "140" or "35")
-    set("ResourceTrackerDetail","active",context.expanded and "true" or "false")
-    set("CombatEnemyPanel","active",context.expanded and (not context.basicRead or (context.combatRead and context.combatPreview~=nil)) and "true" or "false")
-    if context.combatRead then
-        local preview=context.combatPreview
-        local multi=preview and preview.multi==true
-        local damage=preview and preview.damagePreview
-        local mode=damage and preview.damageMode
-        local locked=preview and preview.locked==true
-        local invalid=preview and preview.lockInvalid==true
-        local targetActive=(mode and not locked) or (multi and not mode and not invalid)
-        local controls=damage~=nil or multi
-        local display=mode and damage.text or preview and preview.text or ""
-        if locked then display=(invalid and "LOCKED / DEFENSE CHANGED\n" or "LOCKED / Attack only\n")..display end
-        set("ProbeCombatText","text",display)
-        set("ProbeCombatText","height",controls and "73" or "120")
-        set("ProbeCombatText","rectAlignment",controls and "UpperCenter" or "MiddleCenter")
-        set("ProbeTarget","active",targetActive and "true" or "false")
-        set("ProbeTarget","interactable",((mode and not locked and #damage.candidates>0) or (not mode and multi and #(locked and preview.attackRows or preview.rows)>0)) and "true" or "false")
-        set("ProbeTarget","text",mode and damage.unitLabel or multi and preview.targetLabel or "")
-        set("ProbeTarget","tooltip",mode and "Left: add/remove Unit / Right: next Unit" or "Left: cycle destination / Right: next resource")
-        set("ProbeEnemy","active",targetActive and "true" or "false")
-        set("ProbeEnemy","text",mode and "Next attack" or multi and preview.enemyLabel or "")
-        set("ProbeEnemy","tooltip",mode and "Left: next attack / Right: previous attack" or "Left: next enemy / Right: previous enemy")
-        set("ProbeGroup","active",(locked or mode or multi) and "true" or "false")
-        set("ProbeGroup","interactable",(locked or (mode and preview.canLock) or (multi and not mode)) and "true" or "false")
-        set("ProbeDamage","active",damage and "true" or "false")
-        set("ProbeDamage","text",mode and "Combat" or "Damage")
-        set("ProbeGroup","text",locked and "Reset (R)" or mode and "Lock draft" or multi and preview.groupLabel or "")
-        set("ProbeGroup","tooltip",locked and "Right click: reset experimental lock (no actual wounds)" or mode and (preview.lockReason or "Freeze current defense draft; no wounds delivered") or "Left: toggle focused enemy in group / Right: clear group")
-        set("ProbeCombatText","fontSize",(locked or mode or multi and preview.group) and "12" or "14")
-    end
-    set("Canary","active",context.expanded and "true" or "false")
-    if context.basicRead then
-        set("resourceTrackerText","text","Seat "..context.seat.." / "..tostring(context.hero or "Unused"))
-        set("MoveCostHeader","active","false")
-        set("MoveCosts","active","false")
-        set("ResourceTrackerAddRow","active","false")
-        set("Canary","height","48")
-        set("Canary","text",context.readingText or "Click Move to read mat")
-        set("MovemAmountPlainText","text","Move : "..context.move.."  (read "..tostring(context.readCount or 0)..")")
-        if context.choiceControls then
-            set("ProbeChoice","active",context.expanded and "true" or "false")
-            set("ProbeChoice","interactable",context.choiceGUID and "true" or "false")
-            set("ProbeChoice","text",context.choiceLabel or "No resource choices")
-        end
-    else
-        set("MovemAmountPlainText","text","Move : "..context.move)
-    end
-end
--- Reapply known values and active states once the rebuilt UI is ready.
-function M.initialize(ui,context)
-    local function set(id,field,value) ui.setAttribute(M.id(context.seat,id),field,value) end
-    for _,id in ipairs({"ResourceTracker","DisplayResourceTrackerDetails","resourceTrackerText",
-        "MovemAmountPlainRow","MovemAmountPlainAdjust","MovemAmountPlainText"}) do
-        set(id,"active","true")
-    end
-    set("resourceTrackerText","text","Seat "..context.seat.." probe")
-    if not context.combatRead then
-        for _,id in ipairs({"CombatEnemyRow1","CombatEnemyRow1Name","CombatEnemyRow1Armour"}) do set(id,"active","true") end
-        set("CombatEnemyRow1Name","text","Probe seat "..context.seat)
-        set("CombatEnemyRow1Armour","text",tostring(context.seat+2))
-    end
-    M.render(ui,context)
-end
-return M
-
-end)
 __bundle_register("PlayingGame.PlayerBoard.CardRecognition", function(require, _LOADED, __bundle_register, __bundle_modules)
 -- The physical play area supplies estimated resources to the Resource Tracker.
 -- Runtime-only observations never overwrite the saved manual +/- adjustments.
@@ -58122,14 +52113,12 @@ function resourceCardsTransformedKey(key,transform)
     return combatConfig.resourceOperations.globalAttackKey(key,transform)
 end
 
--- A primary Move/Psychic arrow owns all the points left on that physical
--- source; additional arrows transfer individual points from that same pool.
--- While such an explicit allocation exists, conversions must use OTHER
--- unassigned sources. The player can remove/retarget an arrow to free its pool.
--- Both scan-time Spell costs and calculator-time conversions use this
--- reservation policy. A saved arrow is authoritative even before the
--- calculator has reconstructed its target cache after a load.
-combatConfig.sharedSpendable=function(key,amount,field,moveEligible)
+-- The current resolved Block plan reserves only the points actually needed
+-- from a primary Move/Influence source, plus deliberately split secondary
+-- points. Without a current plan, use a conservative live target bound.
+-- Scan-time Spell payments may supply their own unpublished eligibility;
+-- retain their conservative reservation until that scan is published.
+combatConfig.sharedSpendable=function(key,amount,field,moveEligible,reservations)
     amount=math.max(0,tonumber(amount) or 0)
     if amount==0 then return 0 end
     if combatConfig.phaseKeyLocked~=nil and combatConfig.phaseKeyLocked(key) then return 0 end
@@ -58141,14 +52130,43 @@ combatConfig.sharedSpendable=function(key,amount,field,moveEligible)
         return field=="influence" and combatConfig.hasPsychicAttack~=nil
             and combatConfig.hasPsychicAttack(target)
     end
+    local exact=reservations~=nil and reservations[field] or nil
+    if moveEligible==nil and exact~=nil and exact[key]~=nil then
+        return math.max(0,amount-exact[key])
+    end
     local target=combatAssignmentState.targets[key]
-    if target~=nil and combatAssignmentState.explicit[key]==true and reserves(target) then return 0 end
+    if combatAssignmentState.explicit[key]~=true then target=nil end
+    local arrows=attackAssignmentsTargetCounts~=nil and attackAssignmentsTargetCounts(key) or {}
     if attackAssignmentsTargetGUIDs~=nil then
         for guid in pairs(attackAssignmentsTargetGUIDs(key)) do
-            if reserves(guid) then return 0 end
+            if arrows[guid]==nil then arrows[guid]=1 end
         end
     end
-    return amount
+    if target==nil then
+        local saved=gStates~=nil and gStates.resourceCardPrimaryTargets
+            and gStates.resourceCardPrimaryTargets[key] or nil
+        if saved~=nil and arrows[saved]~=nil then target=saved
+        else
+            for guid in pairs(arrows) do
+                if target==nil or guid<target then target=guid end
+            end
+        end
+    end
+    local secondary=0
+    for guid,count in pairs(arrows) do
+        if reserves(guid) then
+            if moveEligible~=nil or combatConfig.sharedTargetDemand==nil then return 0 end
+            if guid~=target then secondary=secondary+math.max(0,tonumber(count) or 0) end
+        end
+    end
+    local reserved=math.min(amount,secondary)
+    if target~=nil and reserves(target) then
+        if moveEligible~=nil or combatConfig.sharedTargetDemand==nil then return 0 end
+        local demand=combatConfig.sharedTargetDemand(target,field)
+        if demand==nil then return 0 end
+        reserved=reserved+math.min(amount-reserved,math.max(0,demand))
+    end
+    return math.max(0,amount-reserved)
 end
 
 combatConfig.sharedSourceKey=function(guid,record)
@@ -58157,7 +52175,7 @@ end
 
 -- Player-set conversions spend only unassigned Move/Influence. A card already
 -- assigned to Cumbersome or Psychic Block must not be silently cannibalised.
-combatConfig.conversionFor=function(seat,kind,preview)
+combatConfig.conversionFor=function(seat,kind,preview,reservations)
     if seat==nil then return nil,0,false,nil end
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
     local cards=scan~=nil and scan.cards or nil
@@ -58199,6 +52217,9 @@ combatConfig.conversionFor=function(seat,kind,preview)
     end
     local available=0
     if valid and cards~=nil then
+        if reservations==nil and combatConfig.sharedReservationsFor~=nil then
+            reservations=combatConfig.sharedReservationsFor(seat)
+        end
         for sourceGUID,record in pairs(cards) do
             local field=kind=="agility" and "move" or "influence"
             local amount=math.max(0,tonumber(record.resources~=nil and record.resources[field]) or 0)
@@ -58207,10 +52228,10 @@ combatConfig.conversionFor=function(seat,kind,preview)
             elseif field=="influence" then
                 amount=math.max(0,amount-(tonumber(record.influenceSpent) or 0))
             end
-            -- A manually targeted source retains its entire remaining pool.
             -- Split-target cards put Move/Influence on their Block source.
+            -- Use the same reservation in the counter and physical payment.
             local sourceKey=combatConfig.sharedSourceKey(sourceGUID,record)
-            available=available+combatConfig.sharedSpendable(sourceKey,amount,field)
+            available=available+combatConfig.sharedSpendable(sourceKey,amount,field,nil,reservations)
         end
     end
     choice.attack=math.max(0,math.floor(tonumber(choice.attack) or 0))
@@ -58249,7 +52270,6 @@ combatConfig.conversionFor=function(seat,kind,preview)
 end
 
 local function combatAssignmentSources(seat)
-    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,seat)
     local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
     local transform=scan~=nil and scan.attackTransforms or nil
     local sources={}
@@ -58303,7 +52323,9 @@ local function combatAssignmentSources(seat)
                         phaseAttackBoosts=combatConfig.resourceOperations.effectivePhaseAttackBoosts(record,transform),
                         possessExclude=record.possessEnemyGUID,
                         dueling=guid=="7d1c32",
-                        damagePhaseWound=ledger~=nil and ledger.cards~=nil and ledger.cards[physicalGUID]==true}
+                        damagePhaseWound=gStates~=nil and gStates.combatWoundApplication~=nil
+                            and gStates.combatWoundApplication.cards~=nil
+                            and gStates.combatWoundApplication.cards[physicalGUID]==true}
                     parts[slot]=source
                     sources[#sources+1]=source
                 end
@@ -58349,16 +52371,20 @@ local function combatAssignmentSources(seat)
             if moveAmount>0 and resourceCardsMoveRole(guid,true)=="combat" then
                 local source=ensureSource("block")
                 source.move=moveAmount
+                source.autoMovePool=moveAmount
                 if record.splitTargets~=nil then source.resources.move=moveAmount end
                 source.details[#source.details+1]={text="Move "..tostring(moveAmount),
                     amount=moveAmount,icon="MKChoiceMove",key="move",family="move"}
             end
             local psychicInfluence=tonumber(effective.influence) or 0
-            if combatPsychicActive and psychicInfluence>0 then
+            local diplomacyCard=scan~=nil and scan.cards["8c3de6"] or nil
+            if psychicInfluence>0 and (combatPsychicActive
+                or (diplomacyCard~=nil and diplomacyCard.combatConversion=="diplomacy")) then
                 local source=ensureSource("block")
-                source.psychicInfluence=psychicInfluence
-                source.details[#source.details+1]={text="Influence "..tostring(psychicInfluence).." → Psychic Block",
-                    amount=psychicInfluence,icon="MKChoiceBlock",key="influence",family="influence"}
+                source.autoInfluencePool=psychicInfluence
+                source.autoPsychic=combatPsychicActive==true
+                -- Numeric Psychic Block is assigned only by the automatic planner.
+                source.psychicInfluence=0
             end
             -- Forked Lightning is three independent Cold Fire Ranged Attack 1
             -- effects, never a single Ranged Attack 3 against one enemy.
@@ -58388,138 +52414,51 @@ local function combatAssignmentSources(seat)
             end
         end
     end
-    local agility,_,agilityOn=combatConfig.conversionFor(seat,"agility")
-    local diplomacy,_,diplomacyOn=combatConfig.conversionFor(seat,"diplomacy")
-    -- Reserve points already committed to Cumbersome/Psychic; consume only
-    -- the otherwise available pool. Existing sources cannot count twice.
-    local lateMoveSpent=0
-    local function consumeShared(field,amount)
-        -- Source records originate in a pairs() scan. Consume unassigned
-        -- points in a stable order so rescans cannot move the conversion
-        -- between physical cards (or change its Damage-phase timing).
-        local ordered={}
-        for _,source in ipairs(sources) do
-            local value=field=="move" and source.move or source.psychicInfluence
-            if value~=nil and value>0 then ordered[#ordered+1]=source end
-        end
-        table.sort(ordered,function(a,b) return a.key<b.key end)
-        for _,source in ipairs(ordered) do
-            if amount<=0 then break end
-            local value=field=="move" and source.move or source.psychicInfluence
-            if value~=nil and value>0 then
-                local spendable=combatConfig.sharedSpendable(source.key,value,field)
-                local consumed=math.min(spendable,amount)
-                if field=="move" and source.damagePhaseWound then lateMoveSpent=lateMoveSpent+consumed end
-                local remaining=value-consumed
-                if field=="move" then source.move=remaining
-                else source.psychicInfluence=remaining end
-                if source.resources~=nil then source.resources[field== "move" and "move" or "influence"]=remaining end
-                for index=#source.details,1,-1 do
-                    local detail=source.details[index]
-                    if detail.key==field then
-                        if remaining==0 then table.remove(source.details,index)
-                        else
-                            detail.amount=remaining
-                            detail.text=(field=="move" and "Move " or "Influence ")..tostring(remaining)
-                                ..(field=="influence" and " → Psychic Block" or "")
-                        end
-                    end
-                end
-                amount=amount-consumed
-            end
-        end
-        if amount>0 and trackerPrivate.traceEnabled then
-            trackerPrivate.traceEvent("resource.conversionUnderpaid",seat,nil,
-                field.." shortfall="..tostring(amount))
-        end
-    end
-    local function converted(guid,part,original,points,resourceCost)
-        if points<=0 then return end
+    -- Conversion sources are durable target permissions, even at zero spend.
+    local function converted(guid,part,original)
         local key=resourceCardsTransformedKey(original,transform)
-        local family=key:match("^([a-z]+)") or "attack"
-        if key:sub(1,6)=="ranged" then family="ranged"
-        elseif key:sub(1,5)=="siege" then family="siege"
-        elseif key:sub(1,5)=="block" then family="block"
-        else family="attack" end
-        local label=(guid=="878d92" and "Agility" or "Diplomacy")
-            .." ("..tostring(resourceCost).." points spent)"
+        local family=key:sub(1,6)=="ranged" and "ranged"
+            or key:sub(1,5)=="siege" and "siege"
+            or key:sub(1,5)=="block" and "block" or "attack"
         local icon=family=="ranged" and "MKChoiceRanged"
             or family=="siege" and "MKChoiceSiege"
             or family=="block" and "MKChoiceBlock" or "MKChoiceAttack"
-        local source={guid=guid,key=guid.."#"..part,part=part,kind="card",name=label,
-            ranged=family=="ranged" and points or 0,
-            siege=family=="siege" and points or 0,
-            block=family=="block" and points or 0,
-            attack=family=="attack" and points or 0,
-            move=0,psychicInfluence=0,psychicInfluenceCounts=false,
-            convertedResource=key,convertedFamily=family,convertedAmount=points,
-            -- All converted points stay late if any Damage-phase Wound paid for them.
-            damagePhaseWound=guid=="878d92" and lateMoveSpent>0,
-            resources={[key]=points},
-            details={{text=key.." "..points,amount=points,
-                icon=icon,key=key,family=family,
-                typeKey=key:find("Fire$") and "F"
-                    or key:find("Ice$") and "I" or "P"}}}
-        sources[#sources+1]=source
+        sources[#sources+1]={guid=guid,key=guid.."#"..part,part=part,kind="card",
+            name=guid=="878d92" and "Agility" or "Diplomacy",
+            ranged=0,siege=0,block=0,attack=0,move=0,psychicInfluence=0,
+            psychicInfluenceCounts=false,autoConversion=true,
+            convertedResource=key,convertedFamily=family,convertedAmount=0,
+            resources={[key]=0},details={{text=key.." 0",amount=0,icon=icon,key=key,
+                family=family,typeKey=key:find("ColdFire$") and "IF"
+                    or key:find("Fire$") and "F" or key:find("Ice$") and "I" or "P"}}}
     end
-    if agilityOn and agility~=nil then
-        local used=agility.attack+2*agility.ranged
-        consumeShared("move",used)
-        converted("878d92","convertAttack","attack",agility.attack,agility.attack)
-        converted("878d92","convertRanged","ranged",agility.ranged,agility.ranged*2)
+    local agility=scan~=nil and scan.cards["878d92"] or nil
+    if agility~=nil and agility.combatConversion=="agility" then
+        converted("878d92","convertAttack","attack")
+        if agility.powered then converted("878d92","convertRanged","ranged") end
     end
-    if diplomacyOn and diplomacy~=nil then
-        consumeShared("influence",diplomacy.block)
-        local record=resourceCardScanBySeat[seat].cards["8c3de6"]
-        local copied=record~=nil and record.repeatLink~=nil
-            and record.repeatLink.count>1
+    local record=scan~=nil and scan.cards["8c3de6"] or nil
+    if record~=nil and record.combatConversion=="diplomacy" then
+        local diplomacy=combatConfig.conversionFor(seat,"diplomacy",false,{})
         local key=not record.powered and "block"
             or diplomacy.element=="I" and "blockIce" or "blockFire"
-        if copied and record.powered then
-            local amounts={blockFire=0,blockIce=0}
+        if record.repeatLink~=nil and record.repeatLink.count>1 then
             for index=1,record.repeatLink.count do
-                local element=diplomacy.elementUses~=nil
-                    and diplomacy.elementUses[index]=="I"
-                    and "blockIce" or "blockFire"
-                amounts[element]=amounts[element]+(diplomacy.blockUses[index] or 0)
-            end
-            key=amounts.blockFire>0 and "blockFire" or "blockIce"
-            if diplomacy.block>0 then
-                converted("8c3de6","convertBlock",key,diplomacy.block,diplomacy.block)
-                local source=sources[#sources]
-                -- A copied card is one composite Block, even when its two
-                -- uses have different elements. The two typed details must
-                -- share one target and must never be divided by right-click.
-                source.convertedResource=nil
-                source.convertedAmount=nil
-                source.resources={}
-                source.details={}
-                for _,field in ipairs({"blockFire","blockIce"}) do
-                    local amount=amounts[field]
-                    if amount>0 then
-                        source.resources[field]=amount
-                        source.details[#source.details+1]={
-                            text=field.." "..amount,amount=amount,
-                            icon="MKChoiceBlock",key=field,family="block",
-                            typeKey=field=="blockFire" and "F" or "I"}
-                    end
-                end
+                local useKey=not record.powered and "block"
+                    or (diplomacy.elementUses~=nil and diplomacy.elementUses[index]=="I"
+                        and "blockIce" or "blockFire")
+                converted("8c3de6","convertBlock"..index,useKey)
             end
         else
-            converted("8c3de6","convertBlock",key,diplomacy.block,diplomacy.block)
-            if copied and diplomacy.block>0 then
-                -- Three basic uses also form one composite Physical Block.
-                local source=sources[#sources]
-                source.convertedResource=nil
-                source.convertedAmount=nil
-            end
+            converted("8c3de6","convertBlock",key)
         end
     end
     -- Shield of the Fallen Kings gives separate Block effects, not one
     -- divisible pool. Each part has its own target key, arrow and assignment.
     -- An Ambush bonus belongs to the FIRST printed Block effect only.
     -- A newly received Wound cannot Block or spend Move against Cumbersome:
-    -- both happen before the Damage phase. Agility has already consumed Move.
+    -- both happen before the Damage phase. The raw Move budget can still
+    -- pay for Agility's later Attack.
     for _,source in ipairs(sources) do
         if source.damagePhaseWound then
             source.block=0 source.move=0
@@ -58573,6 +52512,7 @@ local function combatAssignmentSources(seat)
     -- Paralyzed Units disappear physically in the Damage phase. Keep only
     -- their ALREADY resolved Ranged/Siege and Block/Move contributions until
     -- turn end. Their Attack-phase ability cannot be used after destruction.
+    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
     if ledger~=nil and ledger.seat==seat then
         local active={}
         for _,source in ipairs(sources) do active[source.key]=true end
@@ -58649,7 +52589,7 @@ end
 -- to hand, or re-enter the play area. Keep the snapshot in gStates so it
 -- survives ordinary TTS save/reload and is reverted by the pre-commit rewind.
 local function combatPhaseLock(seat)
-    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,seat)
+    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
     local lock=ledger~=nil and ledger.phaseLock or nil
     if ledger~=nil and lock~=nil and gStates~=nil
         and ledger.seat==seat and lock.turn==gStates.turnNumber then
@@ -58813,6 +52753,7 @@ local function combatPhaseLockSources(lock,live)
                 late.key=original.key.."#postDamage"
                 late.phaseAfterDamage=true
                 late.damagePhaseWound=true
+                late.autoPsychic=nil late.autoPsychicAllocations=nil
                 late.block=0 late.move=0 late.psychicInfluence=0
                 -- Replaying the same GUID cannot inflate the Attack it had
                 -- when Damage was committed. A separate authorised reuse
@@ -58867,6 +52808,7 @@ local function combatPhaseLockSources(lock,live)
             late.damagePhaseWound=true
             late.phaseAfterDamage=true
             late.block=0 late.move=0 late.psychicInfluence=0
+            late.autoPsychic=nil late.autoPsychicAllocations=nil
             late.psychicInfluenceCounts=false
             for key in pairs(late.resources or {}) do
                 if key=="move" or key=="influence" or key:sub(1,5)=="block" then
@@ -58879,7 +52821,8 @@ local function combatPhaseLockSources(lock,live)
                     table.remove(late.details,i)
                 end
             end
-            if late.attack+late.ranged+late.siege>0 then
+            if late.attack+late.ranged+late.siege>0
+                or (late.autoConversion and late.convertedFamily=="attack") then
                 results[#results+1]=late
             end
             end
@@ -59308,6 +53251,7 @@ end
 local function combatSourceArrowKind(source)
     local kind=resourceCardsCombatEffectArrowKind(source.key)
     if kind~=nil then return kind end
+    if source.autoConversion then return source.convertedFamily=="block" and "attack" or "armour" end
     if source.ranged+source.siege+source.attack>0 then return "armour" end
     if source.block>0 or (source.psychicInfluence or 0)>0 then return "attack" end
     return "other"
@@ -59354,7 +53298,6 @@ local function combatCalcUpdate(monsters)
     -- The current scan owns this transient UI hint. No targeting or combat
     -- assignment is changed when the number of enemies changes.
     trackerPrivate.singleAutoEnemyGUID=enemyCount==1 and singleEnemyGUID or nil
-    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     return on
 end
 
@@ -59368,7 +53311,6 @@ local function combatKeepHeldEnemies(seatPos,monsters,playMonsters)
     if combatTrackedSeat~=seatPos then
         combatTrackedSeat=seatPos
         combatTrackedEnemies={}
-        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     end
     for guid,obj in pairs(monsters) do
         if obj~=nil and not obj.isDestroyed() then
@@ -59620,6 +53562,121 @@ local function combatNatureVengeanceBlockBonus()
     return 0
 end
 
+-- A fresh target bound is safe even before the first resolved plan or
+-- after a changed scan. It may reserve more than the optimiser ultimately
+-- uses, but can never spend points needed by an already targeted attack.
+combatConfig.sharedTargetDemand=function(guid,field)
+    local data,mode=combatEnemyData(guid)
+    if data==nil then return nil end
+    local perks=gStates~=nil and gStates.monsterPerks~=nil and gStates.monsterPerks[guid] or nil
+    local effect=combatEffectOf(guid)
+    local entry={guid=guid,data=data,perks=perks,effect=effect,
+        attackReductions=combatOrderedReductions(effect),
+        summoned=data.monsters~=nil and combatSummonedFor(guid) or nil,
+        removeAbilities=effect~=nil and effect.removeAbilities==true,
+        attackOnly=mode=="attackOnly"}
+    if effect~=nil then
+        entry.noAttack=not entry.attackOnly and (effect.noAttack==true
+            or (effect.noAttackUnfortified==true
+                and (combatEnemyFortificationCount(data,perks)==0 or effect.removeFortify==true)))
+        if entry.noAttack or effect.destroy==true then return 0 end
+    end
+    local amount=0
+    local bonus=combatNatureVengeanceBlockBonus()
+    for _,attack in ipairs(combatEnemyAttacks(entry)) do
+        if attack.pending then return nil end
+        if (field=="move" and attack.cumbersome) or (field=="influence" and attack.key=="M") then
+            amount=amount+math.max(0,attack.value+bonus)
+                *((field=="influence" and attack.swift) and 2 or 1)
+        end
+    end
+    return amount
+end
+
+-- Cache exact expenditure only for an unchanged, live seat/turn and input
+-- set. Conversion counters themselves are excluded: spending free points
+-- must not invalidate the reservation on the very next rescan.
+combatConfig.sharedReservationSignature=function(seat)
+    if seat==nil or gStates==nil or combatAssignmentState.seat~=seat
+        or combatConfig.decisionFingerprint==nil then return nil end
+    local scan=resourceCardScanBySeat[seat]
+    if scan==nil or scan.cards==nil then return nil end
+    local agility,diplomacy=scan.cards["878d92"],scan.cards["8c3de6"]
+    if not ((agility~=nil and agility.combatConversion=="agility")
+        or (diplomacy~=nil and diplomacy.combatConversion=="diplomacy")) then return nil end
+    local enemies,roles,arrows={},{},{}
+    for guid,obj in pairs(combatPlayMonsters() or {}) do
+        if obj~=nil and obj.is_face_down~=true then
+            local data,mode=combatEnemyData(guid,obj)
+            if data~=nil then
+                enemies[guid]={data=combatFrozenCopy(data),mode=mode,
+                    perks=combatFrozenCopy(gStates.monsterPerks~=nil and gStates.monsterPerks[guid] or nil)}
+            end
+        end
+    end
+    for guid,record in pairs(scan.cards) do
+        if (tonumber(record.resources~=nil and record.resources.move) or 0)>0 then
+            roles[guid]=resourceCardsMoveRole(guid,true)
+        end
+    end
+    if attackAssignmentsTargetCounts~=nil then
+        for key in pairs(combatAssignmentState.targets) do arrows[key]=attackAssignmentsTargetCounts(key) end
+    end
+    return combatConfig.decisionFingerprint({
+        turn=gStates.turnNumber,seat=seat,cards=combatFrozenCopy(scan.cards),
+        effects=combatFrozenCopy(scan.enemyEffects),transforms=scan.attackTransforms,
+        heroPsychicBlock=scan.heroPsychicBlock,ignoreFortify=scan.ignoreSiteFortifications,
+        enemies=enemies,roles=roles,arrows=arrows,targets=combatAssignmentState.targets,
+        explicit=combatAssignmentState.explicit,joined=combatAssignmentJoined,
+        reductions=combatReductionAttackChoice,summons=gStates.summonStates,
+        summonPlans=gStates.summonDrawPlans,bonus=combatNatureVengeanceBlockBonus()
+    })
+end
+
+combatConfig.sharedReservationsFor=function(seat)
+    local saved=combatConfig.sharedReservationsBySeat~=nil and combatConfig.sharedReservationsBySeat[seat] or nil
+    if saved==nil then return nil end
+    local signature=combatConfig.sharedReservationSignature(seat)
+    if signature~=nil and saved.signature==signature then return saved.points end
+    return nil
+end
+
+combatConfig.captureSharedReservations=function(seat,entries,groups,allocated,rowBlock)
+    local signature=combatConfig.sharedReservationSignature(seat)
+    if signature==nil then return end
+    local points={move={},influence={}}
+    local rangedDead={}
+    for _,group in ipairs(groups) do
+        for _,index in ipairs(group.members) do
+            rangedDead[index]=group.rangeDefeated or entries[index].rangeDead
+        end
+    end
+    for index,target in pairs(allocated) do
+        local row=rowBlock[index]
+        local spent=not rangedDead[index] and row~=nil and row.sharedSpent or nil
+        local seen={}
+        for _,source in ipairs(target.sources) do
+            local key=source.key
+            if not seen[key] then
+                seen[key]=true
+                local secondary=combatAssignmentState.targets[key]~=entries[index].guid
+                if source.moveCounts==true then
+                    local used=spent~=nil and spent.move[key] or 0
+                    local reserved=secondary and (source.move or 0) or used
+                    points.move[key]=(points.move[key] or 0)+reserved
+                end
+                if source.psychicInfluenceCounts==true then
+                    local used=spent~=nil and spent.influence[key] or 0
+                    local reserved=secondary and (source.psychicInfluence or 0) or used
+                    points.influence[key]=(points.influence[key] or 0)+reserved
+                end
+            end
+        end
+    end
+    combatConfig.sharedReservationsBySeat=combatConfig.sharedReservationsBySeat or {}
+    combatConfig.sharedReservationsBySeat[seat]={signature=signature,points=points}
+end
+
 trackerPrivate.combatBlockResultCache={}
 trackerPrivate.blockResults=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation").results(
     combatConfig,trackerPrivate.blockSolver,combatEnemyAttacks,
@@ -59632,7 +53689,7 @@ local function combatBlockResult(entry,sources)
     local result={trackerPrivate.blockResults(entry,sources,trackerPrivate.combatBlockResultCache,
         trackerPrivate.profileCount)}
     trackerPrivate.profileFinish("block.result",profile)
-    return table.unpack(result,1,12)
+    return table.unpack(result,1,13)
 end
 
 -- Damage phase. Every unblocked attack starts wholly on the Hero; the player may route it through free Units first
@@ -59768,8 +53825,18 @@ end
 -- Physical Wounds can leave the Hero's hand after being used. Persist their
 -- source and every confirmed consequence per printed attack, not hand contents.
 combatConfig.woundLedger=function(seat)
-    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
-    return storage.ensure(gStates,seat,storage.activeSeat(gStates,turnOrder))
+    if gStates==nil or seat==nil then return nil end
+    local ledger=gStates.combatWoundApplication
+    if type(ledger)~="table" or ledger.seat~=seat then
+        ledger={seat=seat,applied={},cards={},preview={},hasPreview=false,playDiscardApplied={},handDiscardApplied=false}
+        gStates.combatWoundApplication=ledger
+    end
+    ledger.applied=ledger.applied or {}
+    ledger.cards=ledger.cards or {}
+    ledger.preview=ledger.preview or {}
+    ledger.playDiscardApplied=ledger.playDiscardApplied or {}
+    if ledger.handDiscardApplied==nil then ledger.handDiscardApplied=false end
+    return ledger
 end
 
 -- Extra Wounds from "take a Wound" card effects count toward Knockout.
@@ -59843,52 +53910,224 @@ combatConfig.combatOtherWounds=function(seat)
 end
 
 combatConfig.woundRecordPreview=function(seat,items,results,knockout,otherWounds,stagedCards)
-    return require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConsequences").record(
-        combatConfig.woundLedger(seat),items,results,knockout,otherWounds,stagedCards)
+    local ledger=combatConfig.woundLedger(seat)
+    if ledger==nil then return end
+    local expected={}
+    local unitAssignments,fortitude=0,{}
+    for _,item in ipairs(items or {}) do
+        local result=results[item.key] or {}
+        -- Previously destroyed Units are no longer physically in the Unit zone.
+        -- Keep them in this attack's expected record and retain the damage
+        -- they absorbed before removal, so they cannot hurt the Hero twice.
+        local destroyed={}
+        for guid,absorbed in pairs(result.committedDestroyed or {}) do
+            destroyed[guid]=absorbed
+        end
+        for _,entry in ipairs(result.units or {}) do
+            if entry.unit~=nil and entry.unit.guid~=nil then
+                unitAssignments=unitAssignments+1
+                if entry.fortitudePrevented and entry.unit.fortitudeGUID~=nil then
+                    fortitude[entry.unit.fortitudeGUID]={attackKey=item.key}
+                end
+            end
+            if entry.destroyed==true and entry.wounded==true
+                and entry.unit~=nil and entry.unit.guid~=nil then
+                destroyed[entry.unit.guid]=entry.absorbed or 0
+            end
+        end
+        expected[item.key]={hand=result.heroWounds or 0,
+            discard=result.discard or 0,paralyse=result.paralyse==true,
+            destroyed=destroyed}
+    end
+    ledger.preview=expected
+    ledger.previewUnitAssignments=unitAssignments
+    ledger.previewFortitude=fortitude
+    ledger.previewKnockout=knockout==true
+    ledger.previewOtherWounds=math.max(0,tonumber(otherWounds) or 0)
+    -- The confirmed plan survives moving cards away and save/reload.
+    ledger.previewStagedDiscards=ledger.phaseLock~=nil
+        and (ledger.phaseLock.attackDiscards or {}) or (stagedCards or {})
+    ledger.hasPreview=true
 end
-combatConfig.woundPending=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConsequences").pending
 
--- Resolve permissions independently of panel visibility and calculation
--- ownership. Off-turn eligibility is available to future callers, but no
--- existing wound commit is permitted to opt into it yet.
-combatConfig.woundParticipantIndex=function(seat,color,allowCoop)
-    return require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CombatParticipants").editorIndex(
-        gStates,turnOrder,seat,color,allowCoop,resourceCardsPlayerCanEdit,
-        function(index,hero)
-            if type(playerDropoutInactive)~="function" or hero.turnOrderTokenGUID==nil then return nil end
-            local token=getObjectFromGUID(hero.turnOrderTokenGUID)
-            return {inactive=playerDropoutInactive(index),
-                tokenFaceDown=token~=nil and token.is_face_down==true}
-        end,
-        function(editorColor,ownerSeat)
-            local editor=Player~=nil and Player[editorColor] or nil
-            return editor~=nil and editor.seated==true
-                and legalPlayerCheck(editorColor,ownerSeat,"NoDummyException")==true
+-- Retain the original first four return values for existing consumers.
+-- The fifth describes uncommitted physical Paralysis consequences.
+combatConfig.woundPending=function(ledger)
+    local allocations,hand,discard,changed={},0,0,false
+    local effects={paralyse={},destroyed={},paralyseCount=0,destroyCount=0,
+        stagedDiscards={},stagedDiscardCount=0,
+        knockout=false,handDiscard=false,unitAssignments=0,unitCommitPending=false}
+    if ledger==nil or not ledger.hasPreview then
+        return allocations,hand,discard,changed,effects
+    end
+    effects.unitAssignments=ledger.previewUnitAssignments or 0
+    effects.unitCommitPending=effects.unitAssignments>0 and ledger.damageAssignmentsCommitted~=true
+    for key,expected in pairs(ledger.preview) do
+        local applied=(ledger.applied or {})[key] or {}
+        local h=math.max(0,(expected.hand or 0)-(applied.hand or 0))
+        local d=math.max(0,(expected.discard or 0)-(applied.discard or 0))
+        if h>0 or d>0 then
+            allocations[#allocations+1]={key=key,hand=h,discard=d}
+            hand=hand+h discard=discard+d
+        end
+        if expected.paralyse==true and applied.paralyse~=true
+            and ledger.handDiscardApplied~=true then
+            effects.paralyse[#effects.paralyse+1]=key
+            effects.paralyseCount=effects.paralyseCount+1
+        elseif applied.paralyse==true and expected.paralyse~=true then
+            changed=true
+        end
+        for guid,absorbed in pairs(expected.destroyed or {}) do
+            if (applied.destroyed or {})[guid]==nil then
+                effects.destroyed[#effects.destroyed+1]={
+                    key=key,guid=guid,absorbed=absorbed}
+                effects.destroyCount=effects.destroyCount+1
+            end
+        end
+        for guid in pairs(applied.destroyed or {}) do
+            if (expected.destroyed or {})[guid]==nil then changed=true end
+        end
+        if (applied.hand or 0)>(expected.hand or 0)
+            or (applied.discard or 0)>(expected.discard or 0) then changed=true end
+    end
+    for key,applied in pairs(ledger.applied or {}) do
+        if ledger.preview[key]==nil and ((applied.hand or 0)>0
+            or (applied.discard or 0)>0 or applied.paralyse==true
+            or next(applied.destroyed or {})~=nil) then changed=true end
+    end
+    effects.knockout=ledger.previewKnockout==true
+        and ledger.handDiscardApplied~=true
+    effects.handDiscard=effects.knockout or effects.paralyseCount>0
+    for _,guid in ipairs(ledger.previewStagedDiscards or {}) do
+        if (ledger.playDiscardApplied or {})[guid]~=true then
+            effects.stagedDiscards[#effects.stagedDiscards+1]=guid
+            effects.stagedDiscardCount=effects.stagedDiscardCount+1
+        end
+    end
+    table.sort(effects.stagedDiscards)
+    table.sort(allocations,function(a,b) return a.key<b.key end)
+    table.sort(effects.paralyse)
+    table.sort(effects.destroyed,function(a,b)
+        if a.key~=b.key then return a.key<b.key end
+        return a.guid<b.guid
+    end)
+    return allocations,hand,discard,changed,effects
+end
+
+-- Deterministic, unambiguous plain-data fingerprint. The saved phase preview
+-- already contains scalar snapshots; sorting keys avoids pairs() traversal order
+-- making unchanged decisions look different.
+combatConfig.decisionFingerprint=function(value)
+    local function encode(item)
+        if type(item)~="table" then
+            local kind=type(item)
+            local valueText=tostring(item)
+            return kind..":"..#valueText..":"..valueText
+        end
+        local keys={}
+        for key in pairs(item) do
+            if type(key)=="string" or type(key)=="number" then
+                keys[#keys+1]=key
+            end
+        end
+        table.sort(keys,function(a,b)
+            if type(a)==type(b) then return a<b end
+            return type(a)<type(b)
         end)
+        local parts={"{"}
+        for _,key in ipairs(keys) do
+            parts[#parts+1]=encode(key)
+            parts[#parts+1]=encode(item[key])
+        end
+        parts[#parts+1]="}"
+        return table.concat(parts,"|")
+    end
+    return encode(value)
 end
 
--- The pure fingerprint service accepts explicit seat-owned inputs.
--- Only the live active calculator is authorized to supply them for now.
-combatConfig.decisionFingerprint=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint
-combatConfig.woundConfirmationContext=function(seat)
-    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
-    if seat==nil or seat~=storage.activeSeat(gStates,turnOrder) then return nil end
-    return {
-        seat=seat,turn=gStates.turnNumber,
-        scanAwaitingRescan=combatConfig.scanAwaitingRescan,
-        phasePreview=combatConfig.phasePreview,
-        assignments=combatAssignmentState,
-        choices={reductions=combatReductionAttackChoice,
-            hardened=gStates.battleHardenedAttackKey,
-            elemental=gStates.elementalResistanceAttackKey,
-            forked=gStates.forkedLightningPhase,
-            arrows=gStates.attackAssignments}
-    }
-end
+-- A Damage commit is a deliberate phase boundary: record a stable
+-- fingerprint of the planned Wounds, Paralysis, and assigned enemy targets.
+-- The latest preview is checked after the dialog and again after TTS
+-- records its rewind point; a changed plan must not use stale counts.
 combatConfig.woundCommitSignature=function(ledger)
-    if ledger==nil then return nil end
-    return require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").signature(
-        ledger,combatConfig.woundConfirmationContext(ledger.seat))
+    if combatConfig.scanAwaitingRescan or ledger==nil or ledger.hasPreview~=true then return nil end
+    local parts={tostring(ledger.seat),tostring(ledger.previewKnockout==true),
+        tostring(ledger.previewOtherWounds or 0),
+        tostring(ledger.handDiscardApplied==true),
+        tostring(ledger.previewUnitAssignments or 0),
+        tostring(ledger.damageAssignmentsCommitted==true),
+        combatConfig.decisionFingerprint(ledger.previewFortitude or {})}
+    local keys,seen={},{}
+    for key in pairs(ledger.preview or {}) do
+        keys[#keys+1]=key
+        seen[key]=true
+    end
+    for key in pairs(ledger.applied or {}) do
+        if not seen[key] then keys[#keys+1]=key end
+    end
+    table.sort(keys)
+    for _,key in ipairs(keys) do
+        local expected=ledger.preview[key] or {}
+        local applied=ledger.applied[key] or {}
+        parts[#parts+1]=table.concat({key,tostring(expected.hand or 0),
+            tostring(expected.discard or 0),tostring(expected.paralyse==true),
+            tostring(applied.hand or 0),tostring(applied.discard or 0),
+            tostring(applied.paralyse==true)},":")
+        local guids,seenGUIDs={},{}
+        for guid in pairs(expected.destroyed or {}) do
+            guids[#guids+1]=guid seenGUIDs[guid]=true
+        end
+        for guid in pairs(applied.destroyed or {}) do
+            if not seenGUIDs[guid] then guids[#guids+1]=guid end
+        end
+        table.sort(guids)
+        for _,guid in ipairs(guids) do
+            parts[#parts+1]=key..":"..guid..":"
+                ..tostring((expected.destroyed or {})[guid])..":"
+                ..tostring((applied.destroyed or {})[guid])
+        end
+    end
+    -- Fingerprint staged physical discards so a changed selection cannot
+    -- use a stale confirmation or its rewind snapshot.
+    for _,guid in ipairs(ledger.previewStagedDiscards or {}) do
+        parts[#parts+1]="staged:"..guid..":"
+            ..tostring((ledger.playDiscardApplied or {})[guid]==true)
+    end
+    local targets={}
+    for source,target in pairs(combatAssignmentState.targets or {}) do
+        targets[#targets+1]=tostring(source)..":"..tostring(target)
+            ..":"..tostring(combatAssignmentState.explicit[source]==true)
+    end
+    table.sort(targets)
+    for _,target in ipairs(targets) do parts[#parts+1]=target end
+    -- Equal Wound totals do not mean equal decisions: a different Unit can
+    -- receive the same damage, or a Block/Attack option can be changed while
+    -- leaving the pending consequence counts unchanged. Reject that dialog.
+    local phase=ledger.phaseLock or combatConfig.phasePreview
+    if phase~=nil and phase.seat==ledger.seat
+        and gStates~=nil and phase.turn==gStates.turnNumber then
+        parts[#parts+1]="phase:"..combatConfig.decisionFingerprint({
+            entries=phase.entries,sources=phase.sources,
+            enemyEffects=phase.enemyEffects,joined=phase.joined,
+            targets=phase.targets,explicit=phase.explicit,
+            earlyGroups=phase.earlyGroups,rowBlock=phase.rowBlock,
+            spentRange=phase.spentRange,damage=phase.damage,
+            damageResults=phase.damageResults,attackDiscards=phase.attackDiscards,
+            defenseOutcome=phase.defenseOutcome,
+            rangeSourceKeys=phase.rangeSourceKeys,rangeObjectKeys=phase.rangeObjectKeys,
+            defenseSourceKeys=phase.defenseSourceKeys,defenseObjectKeys=phase.defenseObjectKeys
+        })
+    end
+    if ledger.phaseLock==nil then
+        parts[#parts+1]="choices:"..combatConfig.decisionFingerprint({
+            reductions=combatReductionAttackChoice,
+            hardened=gStates~=nil and gStates.battleHardenedAttackKey or nil,
+            elemental=gStates~=nil and gStates.elementalResistanceAttackKey or nil,
+            forked=gStates~=nil and gStates.forkedLightningPhase or nil,
+            arrows=gStates~=nil and gStates.attackAssignments or nil
+        })
+    end
+    return table.concat(parts,"|")
 end
 
 combatConfig.woundConfirmClose=function()
@@ -59914,9 +54153,8 @@ function resourceCardsTrapCommitReady()
     local site=zigguratPyramidState~=nil and zigguratPyramidState() or nil
     if site==nil or site.phase~="trap" or site.deploying then return nil end
     local guid=zigguratPyramidTrapReady()
-    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,site.seat)
-    local preview=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").phaseFor(
-        ledger,combatConfig.woundConfirmationContext(site.seat))
+    local ledger=gStates.combatWoundApplication
+    local preview=ledger~=nil and (ledger.phaseLock or combatConfig.phasePreview) or nil
     if guid==nil or ledger==nil or ledger.seat~=site.seat or not ledger.hasPreview
         or preview==nil or preview.seat~=site.seat or preview.turn~=site.turn
         or preview.damageResults==nil or #(preview.entries or {})~=1
@@ -60189,9 +54427,12 @@ combatConfig.woundConfirmChoice=function(player,id)
     if id~="CombatDamageConfirmApply"
         or combatConfig.woundApplying or combatConfig.woundTransactionPending then return end
     local function stillCurrent()
-        return resourceCardsPanelOpen()
-            and combatConfig.woundParticipantIndex(confirmation.seat,color,false)~=nil
-            and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").matchesActiveTransaction(gStates,turnOrder,confirmation)
+        local current=turnOrder~=nil and gStates~=nil
+            and turnOrder[gStates.turnNumber] or nil
+        return resourceCardsPanelOpen() and current~=nil
+            and current.seatPos==confirmation.seat
+            and gStates.turnNumber==confirmation.turn
+            and gStates.combatWoundApplication==confirmation.ledger
             and (confirmation.trapGUID==nil or zigguratPyramidTrapReady()==confirmation.trapGUID)
             and combatConfig.woundCommitSignature(confirmation.ledger)==confirmation.signature
     end
@@ -60231,9 +54472,9 @@ combatConfig.woundConfirmChoice=function(player,id)
         local existingLock=confirmation.ledger.phaseLock
         local flexiblePlan
         if existingLock==nil then
-            local preview=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").phaseFor(
-                confirmation.ledger,combatConfig.woundConfirmationContext(confirmation.seat))
-            if preview==nil or preview.damageResults==nil then
+            local preview=combatConfig.phasePreview
+            if preview==nil or preview.seat~=confirmation.seat
+                or preview.turn~=confirmation.turn or preview.damageResults==nil then
                 abort("Combat phase snapshot is unavailable. No damage was applied.")
                 return
             end
@@ -60288,7 +54529,7 @@ combatConfig.woundConfirmChoice=function(player,id)
                         safeBroadcastToColor("Defense locked: "..reason,color,warningColor)
                     end
                 end
-            end,confirmation)
+            end)
         if not ok or startedOrError~=true then
             -- A synchronous exception can bypass the normal finish callback.
             -- Release the busy flag while retaining the idempotent ledger.
@@ -60319,25 +54560,13 @@ function resourceCardsConfirmCombatWounds(player,id)
     combatConfig.woundConfirmChoice(player,id)
 end
 
-function resourceCardsApplyCombatWounds(player,onComplete,transaction)
+function resourceCardsApplyCombatWounds(player,onComplete)
     if not resourceCardsPanelOpen() or not resourceCardsPlayerCanEdit(player and player.color or nil)
         or combatConfig.scanAwaitingRescan or combatConfig.woundApplying then return false end
-    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
-    local seat,ledger
-    if transaction~=nil then
-        -- Use the exact ledger confirmed before the rewind checkpoint.
-        -- Do not silently select/create a different active player's ledger.
-        if type(transaction)~="table" or player==nil or transaction.color~=player.color
-            or combatConfig.woundParticipantIndex(transaction.seat,player.color,false)==nil
-            or not storage.matchesActiveTransaction(gStates,turnOrder,transaction) then return false end
-        seat,ledger=transaction.seat,transaction.ledger
-    else
-        -- Compatibility for the original direct active-player entry point.
-        seat=storage.activeSeat(gStates,turnOrder)
-        ledger=seat~=nil and combatConfig.woundLedger(seat) or nil
-    end
-    if seat==nil or ledger==nil then return false end
+    local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    local ledger=current~=nil and combatConfig.woundLedger(current.seatPos) or nil
     local allocations,hand,discard,changed,effects=combatConfig.woundPending(ledger)
+    if current==nil or ledger==nil then return false end
     if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return false end
     if hand+discard==0 and not effects.handDiscard
         and effects.destroyCount+effects.stagedDiscardCount==0
@@ -60357,6 +54586,7 @@ function resourceCardsApplyCombatWounds(player,onComplete,transaction)
     end
     ledger.warned=nil
     combatConfig.woundApplying=true
+    local seat=current.seatPos
     local function record(key)
         local applied=ledger.applied[key]
         if applied==nil then
@@ -60576,7 +54806,7 @@ function combatWoundsEndTurnReminder(color)
         return true
     end
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    local ledger=current~=nil and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,current.seatPos) or nil
+    local ledger=current~=nil and gStates.combatWoundApplication or nil
     if current==nil or ledger==nil or ledger.seat~=current.seatPos then return false end
     if combatConfig.woundApplying then
         safeBroadcastToColor("Combat consequences are still being applied. Finish before ending combat.",
@@ -60750,7 +54980,7 @@ trackerPrivate.divisibleResources=require("PlayingGame.PlayerBoard.ResourceTrack
 
 trackerPrivate.sourceTargetAllocation=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.SourceTargetAllocation")(
     function(key) return attackAssignmentsTargetGUIDs(key) end,
-    function(key) return attackAssignmentsClearForObject(key) end,
+    function(key) return attackAssignmentsClearForObject(key,true) end,
     function(key,guid,source) return resourceCardsCombatTargetAcceptsSource(key,guid,source) end,
     combatGUIDHasCumbersome,combatNearestEnemyGUID,
     function(key) return attackAssignmentsIsTargeting(key) end,
@@ -60794,6 +55024,203 @@ trackerPrivate.combatPanelRenderer=require("PlayingGame.PlayerBoard.ResourceTrac
     combatConfig,combatPanelSetAttribute,combatRich,combatWoundsText,
     function(...) return joinLang(...) end,trackerPrivate)
 
+trackerPrivate.automaticPools=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.AutomaticPools")
+
+-- Resolve permissions against a fresh ordinary allocation before freezing
+-- the phase preview. All probes operate on copies, not committed combat.
+combatConfig.planAutomaticPools=function(seat,entries,sources,lock)
+    local requests=attackAssignmentsOrderedTargets~=nil and attackAssignmentsOrderedTargets() or {}
+    local relevant={}
+    for _,source in ipairs(sources) do
+        if source.autoConversion or source.autoPsychic then relevant[source.key]=true end
+    end
+    local hasRequest=false
+    for _,request in ipairs(requests) do
+        if relevant[request.sourceKey] then hasRequest=true break end
+    end
+    if not hasRequest then return end
+    local previewEntries=combatFrozenCopy(entries)
+    local previewSources=combatFrozenCopy(sources)
+    if lock~=nil then previewSources=combatPhaseLockSources(lock,previewSources) end
+    local rowByGUID={}
+    for index,entry in ipairs(previewEntries) do rowByGUID[entry.guid]=index end
+    local allocated=trackerPrivate.sourceTargetAllocation.allocate(previewEntries,previewSources,rowByGUID,
+        combatAssignmentState,combatCumbersomeActive,nil,trackerPrivate)
+    local groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined)
+    local moveReserved={}
+    if lock==nil then
+        for index,row in pairs(allocated) do
+            local _,_,_,_,_,_,_,_,_,_,_,_,spent=combatBlockResult(previewEntries[index],row.sources)
+            for _,source in ipairs(row.sources) do
+                if source.moveCounts and source.move>0 then
+                    local amount=spent~=nil and (spent.move[source.key] or 0) or 0
+                    if combatAssignmentState.targets[source.key]~=previewEntries[index].guid then
+                        amount=source.move -- preserve explicit secondary Cumbersome assignments
+                    end
+                    moveReserved[source.key]=(moveReserved[source.key] or 0)+amount
+                end
+            end
+        end
+    end
+    local earlyMove={}
+    if lock~=nil then
+        for _,block in ipairs(lock.rowBlock or {}) do
+            for key,amount in pairs(block.sharedSpent~=nil and block.sharedSpent.move or {}) do
+                earlyMove[key]=(earlyMove[key] or 0)+amount
+            end
+        end
+        for _,source in ipairs(lock.sources or {}) do
+            if (lock.spentRange or {})[source.key] then
+                for key,amount in pairs(source.autoPaymentAmounts or {}) do
+                    earlyMove[key]=(earlyMove[key] or 0)+amount
+                end
+            end
+        end
+    end
+    local defendedEntries,rangeDead,earlyRows=nil,{},nil
+    local function rangeState(index)
+        local copy=combatFrozenCopy(previewEntries)
+        combatApplyDefend(copy,groups,allocated)
+        local group=groupOf[index]
+        local members,assigned=trackerPrivate.enemyGroups.collect(group,copy,allocated)
+        local total,_,dead,fort=combatRangeResult(combatRangeGroupEntry(members),assigned)
+        local plan=combatBossPhasePlan(group,copy,total,"range",{})
+        if plan~=nil then dead=plan.full end
+        return dead,fort,plan
+    end
+    local function prepareBlock()
+        defendedEntries=combatFrozenCopy(previewEntries)
+        trackerPrivate.flameWave(defendedEntries,groups,allocated,previewSources)
+        combatApplyDefend(defendedEntries,groups,allocated)
+        for _,group in ipairs(groups) do
+            local members,assigned=trackerPrivate.enemyGroups.collect(group,defendedEntries,allocated)
+            local total,_,dead=combatRangeResult(combatRangeGroupEntry(members),assigned)
+            local plan=combatBossPhasePlan(group,defendedEntries,total,"range",{})
+            for _,index in ipairs(group.members) do
+                rangeDead[index]=not members[1].attackOnly and
+                    (plan~=nil and (plan.full or plan.killed[defendedEntries[index].guid])
+                        or (plan==nil and dead)) or false
+            end
+        end
+    end
+    local function prepareAttack()
+        if lock~=nil then
+            earlyRows=combatFrozenCopy(lock.rowBlock or {})
+            for i,saved in ipairs(lock.earlyGroups or {}) do
+                local group=groups[i]
+                if group~=nil then
+                    for _,field in ipairs({"rangeTotal","rangeArmour","rangeDefeated","rangeSpent",
+                        "fortification","bossSpecial","attackArmour","destroyed"}) do group[field]=saved[field] end
+                    group.entry=combatFrozenCopy(saved.entry)
+                    for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated end
+                end
+            end
+            for i,saved in ipairs(lock.earlyEntries or {}) do
+                if previewEntries[i]~=nil then previewEntries[i]=combatFrozenCopy(saved) end
+            end
+            return
+        end
+        -- Use the same early-phase services to include conditional Block,
+        -- Elusive, Disease and Shield Bash in the later Attack threshold.
+        local rangedBeforeBlock,changed=trackerPrivate.conditionalBlockEffects.destroyAfterBlock(previewEntries,groups,allocated)
+        if changed then groups,groupOf=trackerPrivate.enemyGroups.build(previewEntries,combatAssignmentJoined) end
+        combatApplyDefend(previewEntries,groups,allocated)
+        trackerPrivate.conditionalBlockEffects.burningShield(previewEntries,allocated,{sources={},details={}})
+        earlyRows=trackerPrivate.earlyCombatPhase.resolve(previewEntries,groups,allocated,{sources={},details={}},rangedBeforeBlock,trackerPrivate)
+        for _,group in ipairs(groups) do
+            for _,index in ipairs(group.members) do rangeDead[index]=group.rangeDefeated or previewEntries[index].rangeDead end
+        end
+    end
+    return trackerPrivate.automaticPools.plan({
+        sources=sources,allocated=allocated,rowByGUID=rowByGUID,targets=requests,
+        moveReserved=moveReserved,committed=lock~=nil,
+        locked=function(key) return lock~=nil and (lock.sourceKeys or {})[key]==true end,
+        poolBudget=function(source,field)
+            if lock==nil then return nil end
+            if field=="influence" then return 0 end
+            local raw=tonumber(source.autoMovePool or source.move) or 0
+            if (lock.sourceKeys or {})[source.key] then
+                for _,saved in ipairs(lock.sources or {}) do
+                    if saved.key==source.key then
+                        return math.max(0,math.min(raw,saved.autoMovePool or saved.move or 0)
+                            -(earlyMove[source.key] or 0))
+                    end
+                end
+                return 0
+            end
+            return math.max(0,raw-(earlyMove[source.key] or 0))
+        end,
+        rangedDead=function(index) return rangeDead[index]==true end,
+        range=function(index,_,source)
+            if previewEntries[index].destroyed then return true end
+            if previewEntries[index].attackOnly then return false,false end
+            local done,fort,plan=rangeState(index)
+            -- Use the achieved levels (and ordinary kills in a joined group)
+            -- as the partial-progress threshold. No value for ordinary combat.
+            local progress
+            if plan~=nil then
+                progress=0
+                for _,member in ipairs(groupOf[index].members) do
+                    local entry=previewEntries[member]
+                    if entry.bossLevel~=nil then
+                        progress=progress+(plan.reductions[entry.guid] or 0)
+                    elseif plan.killed[entry.guid] then progress=progress+1 end
+                end
+            end
+            -- A ranged permission cannot pay for an illegal Ranged phase.
+            return done,(source.convertedFamily=="siege" and fort<2) or fort==0,progress
+        end,
+        beforeBlock=prepareBlock,
+        block=function(index,psychic)
+            local entry=defendedEntries[index]
+            if entry.destroyed or rangeDead[index] then return true end
+            local _,_,_,_,_,_,unblocked=combatBlockResult(entry,allocated[index].sources)
+            for _,item in pairs(unblocked or {}) do
+                if not item.attack.pending and item.damage>0 and (not psychic or item.attack.key=="M") then
+                    return false,true
+                end
+            end
+            return true
+        end,
+        limit=function(index,kind,psychic)
+            if kind~="block" then return nil end
+            local total=0
+            for _,attack in ipairs(combatEnemyAttacks(defendedEntries[index])) do
+                if not attack.pending and (not psychic or attack.key=="M") then
+                    total=total+2*(attack.value+combatNatureVengeanceBlockBonus())*(attack.swift and 2 or 1)
+                end
+            end
+            return total
+        end,
+        beforeAttack=prepareAttack,
+        attack=function(index)
+            local group=groupOf[index]
+            if group==nil or previewEntries[index].attackOnly then return false,false end
+            if group.rangeDefeated or group.destroyed or previewEntries[index].rangeDead then return true end
+            local probeGroup=combatFrozenCopy(group)
+            probeGroup.sources={}
+            for _,member in ipairs(group.members) do
+                for _,source in ipairs((allocated[member] or {sources={}}).sources) do
+                    probeGroup.sources[#probeGroup.sources+1]=combatFrozenCopy(source)
+                end
+            end
+            local probeEntries=combatFrozenCopy(previewEntries)
+            trackerPrivate.lateCombatPhase.resolve(probeEntries,{probeGroup},earlyRows or {},{}, {},
+                gStates~=nil and gStates.forkedLightningPhase or nil)
+            local progress
+            if probeGroup.bossSpecial then
+                progress=0
+                for _,member in ipairs(probeGroup.members) do
+                    local entry=probeEntries[member]
+                    if entry.bossLevel~=nil then
+                        progress=progress+(entry.bossAttackLevels or 0)
+                    elseif entry.attackDead or entry.rangeDead then progress=progress+1 end
+                end
+            end
+            return probeGroup.defeated==true,true,progress
+        end})
+end
+
 local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observedDamageUnits,observedCommandCount)
     -- Exclusive stage timings within combat.rows. Existing block.result,
     -- damage.phase and UI counters are nested measurements, not extra time.
@@ -60806,7 +55233,6 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local totalRowHeight=0
     combatAssignmentRowTargets={}
     combatAssignmentRowIndices={}
-    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     local pages,pageOffset,pageEnd,visibleRows
     combatEnemyPage,pages,pageOffset,pageEnd,visibleRows=trackerPrivate.combatPanelLayout.paginate(
         entries,combatAssignmentJoined,combatConfig.crowdedPageSize,combatConfig.rowCount,combatEnemyPage)
@@ -60916,7 +55342,6 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
 
     if stageProfile~=nil then stageProfile=trackerPrivate.profileCheckpoint("rows.enemyHeaders",stageProfile) end
     combatAssignmentSlotSources={}
-    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     combatConfig.slotBowFamilies={}
     local allocated=trackerPrivate.sourceTargetAllocation.allocate(
         entries,sources,rowByGUID,combatAssignmentState,combatCumbersomeActive,
@@ -60966,6 +55391,9 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     local rowBlock=trackerPrivate.earlyCombatPhase.resolve(entries,groups,allocated,emptyTarget,rangedBeforeBlock,trackerPrivate)
     if earlyProfile~=nil then earlyProfile=trackerPrivate.profileCheckpoint("early.resolve",earlyProfile) end
     local earlyLock=combatPhaseLock(combatAssignmentActiveSeat())
+    if earlyLock==nil then
+        combatConfig.captureSharedReservations(combatAssignmentActiveSeat(),entries,groups,allocated,rowBlock)
+    end
     local liveDefense=earlyLock~=nil and earlyLock.flexibleDefense~=nil and rowBlock or nil
     local defenseValid=false
     if liveDefense~=nil then combatConfig.flexibleDefenseCheckedLock=nil end
@@ -61017,11 +55445,12 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
         trackerPrivate.damagePreparation.restoreMitigations(damageResults,mitigation,elementMitigation)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.frozen") end
     else
-        local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,damageSeat)
         damageResults=combatDamageResolve(damageItems,damageUnits,
             combatHeroArmour(nativeCommandCount),attackAssignmentsDamageTargetsOf,
             mitigation,elementMitigation,seatScan~=nil and seatScan.heroFirstWoundIgnored,
-            ledger~=nil and ledger.applied or nil)
+            gStates~=nil and gStates.combatWoundApplication~=nil
+                and gStates.combatWoundApplication.seat==damageSeat
+                and gStates.combatWoundApplication.applied or nil)
         if trackerPrivate.traceEnabled then trackerPrivate.profileCount("damage.resolved") end
         if combatConfig.phasePreview~=nil then
             combatConfig.phasePreview.damageResults=combatFrozenCopy(damageResults)
@@ -61295,15 +55724,11 @@ local function combatAssignmentRefreshRows(entries,sources,scopeRewards,observed
     trackerPrivate.combatPanelRenderer.finish(overflow,baseWidth,columnWidths,enemyNameWidth,combatExpandedResults,pages)
     if stageProfile~=nil then trackerPrivate.profileFinish("rows.finalLayout",stageProfile) end
     if defenseValid then combatConfig.flexibleDefenseCheckedLock=earlyLock end
-    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     return totalRowHeight+(pages>1 and 22 or 0)+(overflow>0 and 18 or 0)
 end
 
 local function combatCalcShutdown()
     combatConfig.scanAwaitingRescan=false
-    -- Uncommitted phase observations belong to the visible encounter.
-    -- The saved wound ledger retains any genuinely committed phase lock.
-    combatConfig.phasePreview=nil
     combatConfig.shutdownClean=true
     combatConfig.flexibleDefenseCheckedLock=nil
     combatConfig.lastSimpleScanKey=nil
@@ -61333,12 +55758,8 @@ local function combatCalcShutdown()
     combatReductionAttackChoice={}
     combatReductionActiveSource={}
     combatAttackChoiceByRow={}
-    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     -- Includes pending target buttons, previews, damage allocations and arrows.
     attackAssignmentsClearAll()
-    if trackerPrivate.captureSeatCalculation~=nil then
-        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
-    end
 end
 
 -- Reset only the encounter; preserve all genuine turn-scoped state.
@@ -61360,10 +55781,7 @@ end
 -- advancing the actual turn. Other multi-encounter callers can use this.
 function resourceCardsResetEncounter(seat)
     resourceCardScanBySeat[seat]=nil
-    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
-    storage.clearSeat(gStates,seat)
-    if trackerPrivate.clearSeatPhasePreview~=nil then trackerPrivate.clearSeatPhasePreview(seat) end
-    if seat~=storage.activeSeat(gStates,turnOrder) then return end
+    gStates.combatWoundApplication=nil
     gStates.battleHardenedAttackKey=nil
     gStates.elementalResistanceAttackKey=nil
     gStates.forkedLightningPhase=nil
@@ -61439,7 +55857,7 @@ combatConfig.simpleScanKey=function(seat,entries,sources,scan,otherWounds,units,
     local damage=attackAssignmentsDamageSnapshot()
     if next(damage.targets or {})~=nil then return nil end
     local player=turnOrder[gStates.turnNumber]
-    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,seat) or {}
+    local ledger=gStates.combatWoundApplication or {}
     return combatConfig.decisionFingerprint({
         seat=seat,turn=gStates.turnNumber,round=gStates.currentRound,day=gStates.dayRound,
         level=player.level,hand=player.baseHand,location=player.avatarLocation,
@@ -61532,10 +55950,29 @@ local function refreshCombatEnemyPanel(monsters,calculated)
     if currentSeat~=combatAssignmentState.seat then
         combatAssignmentState={seat=currentSeat,selected=nil,targets={},explicit={}}
         combatExpandedResults={}
-        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     end
     local lock=combatPhaseLock(currentSeat)
     local sources=combatAssignmentSources(currentSeat)
+    if lock~=nil then
+        entries=combatFrozenCopy(lock.entries) or entries
+        combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
+    end
+    local automaticSummary=combatConfig.planAutomaticPools(currentSeat,entries,sources,lock)
+    if seatScan~=nil then
+        local attackSpent=automaticSummary~=nil and automaticSummary.attack or 0
+        local rangedSpent=automaticSummary~=nil and 2*automaticSummary.ranged or 0
+        -- After Damage, keep the Move paid for committed Ranged kills, but
+        -- recompute uncommitted Attack conversion from the current pool.
+        if lock~=nil then
+            for _,source in ipairs(lock.sources or {}) do
+                if source.guid=="878d92" and source.autoConversion and source.convertedFamily=="ranged"
+                    and (lock.spentRange or {})[source.key] then
+                    rangedSpent=rangedSpent+2*(source.convertedAmount or 0)
+                end
+            end
+        end
+        seatScan.agilityMoveSpent={attack=attackSpent,ranged=rangedSpent}
+    end
     local scopeRewards={}
     for _,source in ipairs(sources) do
         local spec=source.defeatFameRep
@@ -61566,7 +56003,6 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         -- was confirmed, rather than newly changed earlier-phase effects.
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
-        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
         for key,target in pairs(lock.targets or {}) do
             if (lock.sourceKeys or {})[key] then
                 combatAssignmentState.targets[key]=target
@@ -61658,13 +56094,6 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         local buttonProfile=trackerPrivate.traceEnabled and (trackerPrivate.profileStart() or true) or nil
         attackAssignmentsRefreshTargetButtons(monsters)
         if buttonProfile~=nil then trackerPrivate.profileFinish("combat.targetButtons",buttonProfile) end
-    end
-    -- Publish the seat calculation only after the final automatic targets
-    -- and target controls have been reconciled. The next refresh may reuse
-    -- the phase tables; do not create a second deep copy on every solo scan.
-    if trackerPrivate.captureSeatCalculation~=nil
-        and trackerPrivate.runtimeSeat==currentSeat then
-        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
     end
     combatConfig.panelHeight=combatConfig.panelBaseHeight+rowHeight
     combatPanelSetAttribute("CombatEnemyPanel","height",tostring(combatConfig.panelHeight))
@@ -61759,7 +56188,6 @@ end
 -- Paging changes visible rows, not the underlying combat calculations.
 function resourceCardsCombatPage(delta)
     combatEnemyPage=math.max(1,combatEnemyPage+delta)
-    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     resourceCardsRefreshCombatEnemies()
 end
 
@@ -61784,8 +56212,8 @@ end
 -- Clear every target key owned by a physical card or Unit (including split
 -- keys). Choice changes and borrowed Unit cleanup must not leave hidden locks
 -- that regenerate arrows during the next Combat Calculator scan.
-local function combatForgetPhysicalSourceTargets(unitGUID)
-    return trackerPrivate.combatInteraction.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState)
+local function combatForgetPhysicalSourceTargets(unitGUID,exactSource)
+    return trackerPrivate.combatInteraction.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState,exactSource)
 end
 
 function resourceCardsCombatAssignmentClick(id,mouseButton)
@@ -61798,6 +56226,36 @@ function resourceCardsInfluenceActionActive()
     local player=turnOrder[gStates.turnNumber]
     local scan=player~=nil and resourceCardScanBySeat[player.seatPos] or nil
     return scan~=nil and scan.influenceAction==true
+end
+
+-- Display the shared Influence pool without adding converted points to
+-- ordinary generated Block (or counting Psychic Influence twice).
+function resourceCardsCombatInfluenceDisplay()
+    if not resourceCardsPanelOpen() or not combatCalcOn then return nil,nil end
+    local seat=combatAssignmentActiveSeat()
+    local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
+    if scan==nil or scan.cards==nil then return nil,nil end
+    local card=scan.cards["8c3de6"]
+    local diplomacy=card~=nil and card.combatConversion=="diplomacy"
+    local pool=0
+    for _,record in pairs(scan.cards) do
+        pool=pool+math.max(0,(tonumber(record.resources~=nil and record.resources.influence) or 0)
+            -(tonumber(record.influenceSpent) or 0))
+    end
+    local lock=combatPhaseLock(seat)
+    local preview=lock or combatConfig.phasePreview
+    local converted=0
+    if preview~=nil and preview.seat==seat then
+        for _,source in ipairs(preview.sources or {}) do
+            if source.guid=="8c3de6" and source.autoConversion and source.convertedFamily=="block"
+                and (lock==nil or (lock.sourceKeys or {})[source.key]) then
+                converted=converted+(source.convertedAmount or 0)
+            end
+        end
+    end
+    converted=math.min(pool,converted)
+    local psychic=math.max(0,pool-converted)
+    return diplomacy and converted or nil,combatPsychicActive and psychic or nil
 end
 
 function resourceCardsCurrentTotals()
@@ -61834,26 +56292,14 @@ end
 
 -- A synchronous display pass can reuse the same live totals and phase flags.
 -- No snapshot is retained across scans, turns, or manual resource changes.
-function resourceCardsEffectiveValueSnapshot(seat)
+function resourceCardsEffectiveValueSnapshot()
+    if not resourceCardsPanelOpen() then return {open=false} end
+    local totals=resourceCardsCurrentTotals()
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    local activeSeat=current~=nil and current.seatPos or nil
-    if seat==nil or seat==activeSeat then
-        if not resourceCardsPanelOpen() then return {open=false} end
-        local totals=resourceCardsCurrentTotals()
-        local scan=current~=nil and resourceCardScanBySeat[activeSeat] or nil
-        return {open=true,tracker=gStates~=nil and gStates.resourceTracker or nil,
-            totals=totals,transform=totals~=nil and scan~=nil and scan.attackTransforms or nil,
-            attackBonuses=scan~=nil and scan.phaseAttackPreview or nil}
-    end
-    -- Explicit read-only planning projection: no UI, game action or active
-    -- pool mutation. An off-turn scan producer will be added separately.
-    if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4
-        or not resourceCardsSeatEnabled(seat) then return {open=false} end
-    local scan=resourceCardScanBySeat[seat]
-    if scan==nil then return {open=false} end
-    return {open=true,tracker=trackerPrivate.resourceTrackerForSeat(seat),
-        totals=scan.totals,transform=scan.attackTransforms,
-        attackBonuses=scan.phaseAttackPreview}
+    local scan=current~=nil and resourceCardScanBySeat[current.seatPos] or nil
+    return {open=true,tracker=gStates~=nil and gStates.resourceTracker or nil,
+        totals=totals,transform=totals~=nil and scan~=nil and scan.attackTransforms or nil,
+        attackBonuses=scan~=nil and scan.phaseAttackPreview or nil}
 end
 
 function resourceCardsEffectiveValue(category,field,snapshot)
@@ -61908,7 +56354,13 @@ function resourceCardsGeneratedMove()
     return resourceCardsMoveByRole("movement",false)
 end
 function resourceCardsEffectiveCombatMove()
-    return resourceCardsMoveByRole("combat")
+    local generated=resourceCardsMoveByRole("combat")
+    local seat=combatAssignmentActiveSeat()
+    local scan=seat~=nil and resourceCardScanBySeat[seat] or nil
+    local spent=combatCalcOn and scan~=nil and scan.agilityMoveSpent or nil
+    local attack=spent~=nil and (spent.attack or 0) or 0
+    local ranged=spent~=nil and (spent.ranged or 0) or 0
+    return math.max(0,generated-attack-ranged),attack,ranged
 end
 
 -- Active, reconstructable play-area effects, shared with the movement calculator.
@@ -62540,7 +56992,6 @@ local function clearChoiceButtons()
         if signature~="hidden" then removeChoiceButtons(getObjectFromGUID(guid)) end
     end
     choiceButtonShown={}
-    if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
     combatConfig.cardButtonIds={}
 end
 
@@ -62734,7 +57185,27 @@ end
 
 -- A powered link grants a target Action card its strong side for free and can
 -- amend only the resource types specified in that link's data definition.
-local applyLinkedResourceBonus=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus")
+local function applyLinkedResourceBonus(effects,link)
+    if effects==nil or link==nil then return effects end
+    local values={}
+    for category,value in pairs(effects) do
+        if type(value)=="number" then
+            -- A stronger Action bonus also applies to elemental attacks/blocks
+            -- (e.g. Concentration + Ice Bolt = Ranged Ice Attack 5).
+            local bonusCategory=category
+            for _,prefix in ipairs({"ranged","siege","attack","block"}) do
+                if category:sub(1,#prefix)==prefix then
+                    bonusCategory=prefix
+                    break
+                end
+            end
+            local bonus=link.bonusFor~=nil and link.bonusFor[bonusCategory]
+                and (link.bonus or 0) or 0
+            values[category]=value+bonus
+        end
+    end
+    return values
+end
 
 local effectManaPossibilities=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments").effectManaPossibilities
 local effectManaPowerColors=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments").effectManaPowerColors
@@ -63957,9 +58428,6 @@ local function renderSeat(seatPos)
         clearHighlight=clearHighlight, choiceButtonShown=choiceButtonShown,
         removeChoiceButtons=removeChoiceButtons, choiceExpandedByGUID=choiceExpandedByGUID,
     })
-    if trackerPrivate.captureSeatCalculation~=nil then
-        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
-    end
     if scanStage~=nil then trackerPrivate.profileFinish("scan.publication",scanStage) end
     if profile~=nil then trackerPrivate.profileScanFinish(profile) end
 end
@@ -64025,13 +58493,7 @@ function resourceCardsSourceChanged()
 end
 
 local function clearAll()
-    trackerPrivate.trackerLifecycle.clearAll(trackerPrivate,clearChoiceButtons,function()
-        choiceExpandedByGUID={}
-        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
-    end,shown,clearHighlight,combatConfig)
-    if trackerPrivate.captureSeatCalculation~=nil then
-        trackerPrivate.captureSeatCalculation(trackerPrivate.activeSeatRuntime,combatConfig)
-    end
+    return trackerPrivate.trackerLifecycle.clearAll(trackerPrivate,clearChoiceButtons,function() choiceExpandedByGUID={} end,shown,clearHighlight,combatConfig)
 end
 
 -- Explicitly resolve Banner of Fortitude's all-Unit Healing against physical
@@ -64106,7 +58568,7 @@ function resourceCardsBattleHardenedAttackClicked(player,value,id)
 end
 
 function resourceCardsConversionClicked(player,value,id)
-    return trackerPrivate.combatInteraction.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig)
+    return trackerPrivate.combatInteraction.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig,choiceExpandedByGUID)
 end
 
 -- Explicit decisions for official starting cards that have a secondary effect.
@@ -64268,86 +58730,6 @@ local function resourceUnitsRebuildFromTable()
     return trackerPrivate.unitManagement.rebuildFromTable(unitResourceDefinitions,trackerChoiceScores)
 end
 
--- Transitional binding: preserve the existing lexical aliases for the
--- active-only calculator and its extracted helper factories. Each replacement
--- of a draft table updates its seat owner. Never switch gStates.turnNumber to
--- evaluate another seat. Off-turn planning remains disabled in this stage.
-trackerPrivate.syncSeatRuntime=function()
-    local runtime=trackerPrivate.activeSeatRuntime
-    if runtime==nil then return end
-    runtime.shown=shown
-    runtime.selectedResourceByGUID=selectedResourceByGUID
-    runtime.choiceExpandedByGUID=choiceExpandedByGUID
-    runtime.choiceButtonShown=choiceButtonShown
-    runtime.combatAssignmentState=combatAssignmentState
-    runtime.combatAssignmentJoined=combatAssignmentJoined
-    runtime.combatAssignmentSlotSources=combatAssignmentSlotSources
-    runtime.combatAssignmentRowTargets=combatAssignmentRowTargets
-    runtime.combatEnemyPage=combatEnemyPage
-    runtime.combatAssignmentRowIndices=combatAssignmentRowIndices
-    runtime.combatExpandedResults=combatExpandedResults
-    runtime.combatReductionAttackChoice=combatReductionAttackChoice
-    runtime.combatReductionActiveSource=combatReductionActiveSource
-    runtime.combatAttackChoiceByRow=combatAttackChoiceByRow
-    runtime.combatTrackedSeat=combatTrackedSeat
-    runtime.combatTrackedEnemies=combatTrackedEnemies
-    runtime.combatCalcOn=combatCalcOn
-    runtime.combatEnemyInPlay=combatEnemyInPlay
-    runtime.combatCumbersomeActive=combatCumbersomeActive
-    runtime.combatPsychicActive=combatPsychicActive
-    runtime.combatDefeatFameRep=combatDefeatFameRep
-end
-trackerPrivate.bindSeatRuntime=function()
-    local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    local seat=active~=nil and active.seatPos or nil
-    if attackAssignmentsBindActiveSeat~=nil then attackAssignmentsBindActiveSeat() end
-    if trackerPrivate.activeSeatRuntime~=nil and trackerPrivate.runtimeSeat==seat then return end
-    local previous=trackerPrivate.activeSeatRuntime
-    if previous~=nil then
-        trackerPrivate.syncSeatRuntime()
-        trackerPrivate.captureSeatCalculation(previous,combatConfig)
-        -- Preserve existing turn-end semantics: the outgoing live draft was
-        -- cleaned up by beforeTurnHandoff. Do not restore a completed turn.
-        trackerPrivate.retireSeatRuntime(trackerPrivate.runtimeSeat)
-    end
-    local runtime=trackerPrivate.seatRuntimeAt(seat)
-    trackerPrivate.runtimeSeat=seat
-    trackerPrivate.activeSeatRuntime=runtime
-    if previous==nil then
-        -- Adopt any initial choices created before the first setup/load bind.
-        if combatConfig.phasePreview~=nil
-            and (combatConfig.phasePreview.seat~=seat or gStates==nil
-                or combatConfig.phasePreview.turn~=gStates.turnNumber) then
-            combatConfig.phasePreview=nil
-        end
-        trackerPrivate.syncSeatRuntime()
-        trackerPrivate.captureSeatCalculation(runtime,combatConfig)
-        return
-    end
-    trackerPrivate.activateSeatCalculation(runtime,combatConfig)
-    shown=runtime.shown
-    selectedResourceByGUID=runtime.selectedResourceByGUID
-    choiceExpandedByGUID=runtime.choiceExpandedByGUID
-    choiceButtonShown=runtime.choiceButtonShown
-    combatAssignmentState=runtime.combatAssignmentState
-    combatAssignmentJoined=runtime.combatAssignmentJoined
-    combatAssignmentSlotSources=runtime.combatAssignmentSlotSources
-    combatAssignmentRowTargets=runtime.combatAssignmentRowTargets
-    combatEnemyPage=runtime.combatEnemyPage
-    combatAssignmentRowIndices=runtime.combatAssignmentRowIndices
-    combatExpandedResults=runtime.combatExpandedResults
-    combatReductionAttackChoice=runtime.combatReductionAttackChoice
-    combatReductionActiveSource=runtime.combatReductionActiveSource
-    combatAttackChoiceByRow=runtime.combatAttackChoiceByRow
-    combatTrackedSeat=runtime.combatTrackedSeat
-    combatTrackedEnemies=runtime.combatTrackedEnemies
-    combatCalcOn=runtime.combatCalcOn
-    combatEnemyInPlay=runtime.combatEnemyInPlay
-    combatCumbersomeActive=runtime.combatCumbersomeActive
-    combatPsychicActive=runtime.combatPsychicActive
-    combatDefeatFameRep=runtime.combatDefeatFameRep
-end
-
 -- Explicit card choices represent player decisions rather than reconstructable table state.
 -- Save only choices for cards still in the current player's play/unit areas.
 trackerPrivate.copyCardSelection=function(selection,fromSave)
@@ -64367,11 +58749,7 @@ function resourceCardsChoicesSave()
 end
 
 function resourceCardsChoicesRestore()
-    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
-    return trackerPrivate.trackerLifecycle.choicesRestore(function()
-        selectedResourceByGUID={}
-        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
-    end,function() return selectedResourceByGUID end,trackerPrivate)
+    return trackerPrivate.trackerLifecycle.choicesRestore(function() selectedResourceByGUID={} end,function() return selectedResourceByGUID end,trackerPrivate)
 end
 
 function resourceCardsPanelChanged(open)
@@ -64381,16 +58759,11 @@ end
 -- Clear the outgoing seat before changing turnNumber so rewards, overlays,
 -- damage previews and locks cannot leak into the next player's combat.
 function resourceCardsBeforeTurnHandoff(nextSeat)
-    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
-    return trackerPrivate.trackerLifecycle.beforeTurnHandoff(nextSeat,function()
-        selectedResourceByGUID={}
-        if trackerPrivate.syncSeatRuntime~=nil then trackerPrivate.syncSeatRuntime() end
-    end)
+    return trackerPrivate.trackerLifecycle.beforeTurnHandoff(nextSeat,function() selectedResourceByGUID={} end)
 end
 
 -- The Global UI is shared, but its expanded/collapsed preference belongs to a seat.
 function resourceCardsAfterTurnHandoff(previousSeat)
-    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
     if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.afterTurnHandoff(previousSeat)
 end
@@ -64399,7 +58772,6 @@ end
 -- Wait for the actual UI state rather than treating startup's collapsed XML
 -- defaults as a player pressing OFF. Explicit minimization cancels this wait.
 function resourceCardsOnLoad(restoringSave)
-    if trackerPrivate.bindSeatRuntime~=nil then trackerPrivate.bindSeatRuntime() end
     if resourceTrackerRefreshViewerVisibility~=nil then resourceTrackerRefreshViewerVisibility() end
     return trackerPrivate.trackerLifecycle.onLoad(restoringSave,trackerPrivate)
 end
@@ -64447,7 +58819,6 @@ function trackerPrivate.browserPaymentChanged(obj,seatPos)
 end
 
 function resourceCardsZoneEntered(ctx)
-    if resourceTrackerExperimentEvents~=nil then resourceTrackerExperimentEvents.zone(ctx) end
     if ctx~=nil and ctx.zoneInfo~=nil and ctx.zoneInfo.kind=="play" then
         trackerPrivate.browserPaymentChanged(ctx.obj,ctx.zoneInfo.seatPos)
     end
@@ -64455,7 +58826,6 @@ function resourceCardsZoneEntered(ctx)
 end
 
 function resourceCardsZoneLeft(ctx)
-    if resourceTrackerExperimentEvents~=nil then resourceTrackerExperimentEvents.zone(ctx) end
     if ctx~=nil and ctx.zoneInfo~=nil and ctx.zoneInfo.kind=="play" then
         trackerPrivate.browserPaymentChanged(ctx.obj,ctx.zoneInfo.seatPos)
     end
@@ -64472,7 +58842,6 @@ trackerPrivate.checkCardChoicesAfterDrop=function(guid,seatPos)
 end
 
 function resourceCardsObjectMoved(obj,stabilized)
-    if resourceTrackerExperimentEvents~=nil then resourceTrackerExperimentEvents.moved(obj) end
     trackerPrivate.browserPaymentChanged(obj)
     return trackerPrivate.objectEvents.objectMoved(obj,stabilized,trackerPrivate,resourceObjectKind,manaColor,queueSeat,combatEnemyData,cardInSeatPlayArea,scheduleChoiceResetAfterPlay,combatTrackedSeat,combatTrackedEnemies)
 end
@@ -64484,10 +58853,72 @@ publishPublicUICallbacks({
     resourceCardsArtifactHealUnitsClicked=resourceCardsArtifactHealUnitsClicked,
     resourceCardsArtifactBreakClicked=resourceCardsArtifactBreakClicked,
     resourceCardsArtifactGrailFameClicked=resourceCardsArtifactGrailFameClicked,
-    resourceCardsCombatWoundsSkipChanged=resourceCardsCombatWoundsSkipChanged,
-    resourceCardsRecountWoundsClicked=resourceCardsRecountWoundsClicked,
-    resourceCardsTranquilityDrawClicked=resourceCardsTranquilityDrawClicked
+    resourceCardsCombatWoundsSkipChanged=resourceCardsCombatWoundsSkipChanged
 })
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Calculate numeric resources for an already selected Unit ability.
+-- Physical payment discovery, activation history, targeting, and record ownership
+-- remain in the coordinator. Pass scan-specific modifiers explicitly.
+return function(trackerPrivate,unitAbilityPaid,resourceCardsUsesDayMana)
+    -- Printed Altem Mages' red/blue bonuses can each be bought once.
+    -- Daytime Gold substitutes for the missing basic colour, but never
+    -- buys more than the printed +4 total or counts twice as one token.
+    local function unitManaScaleBonus(counts)
+        local natural=(counts.Red or 0)>0 and 1 or 0
+        if (counts.Blue or 0)>0 then natural=natural+1 end
+        local gold=resourceCardsUsesDayMana() and (counts.Gold or 0) or 0
+        return math.min(2,natural+gold)*2
+    end
+    local function unitAbilityResources(ability,counts,crystalCounts,unitCombatBoost,howlPenalty)
+        if ability==nil or (not unitAbilityPaid(ability,counts)
+            and not ability.baseWithoutPayment) then return nil end
+        local resources={}
+        for category,value in pairs(ability) do
+            if trackerPrivate.totalsKeys[category] and type(value)=="number" then
+                local bonus=0
+                if ability.bonusColor~=nil and (crystalCounts[ability.bonusColor] or 0)>0 then
+                    bonus=ability.bonus or 0
+                end
+                if ability.manaScale then bonus=bonus+unitManaScaleBonus(counts) end
+                if unitCombatBoost>0 and (category:sub(1,6)=="attack"
+                    or category:sub(1,6)=="ranged"
+                    or category:sub(1,5)=="siege"
+                    or category:sub(1,5)=="block") then
+                    bonus=bonus+unitCombatBoost
+                end
+                local amount=value+bonus
+                if howlPenalty and (category:sub(1,6)=="attack"
+                    or category:sub(1,6)=="ranged"
+                    or category:sub(1,5)=="siege"
+                    or category:sub(1,5)=="block") then
+                    amount=math.max(0,amount-1)
+                end
+                resources[category]=amount
+            end
+        end
+        return resources
+    end
+
+    local function applyGlory(resources,hasGlory)
+        local gloryCombat=false
+        if resources~=nil and hasGlory then
+            local boosted={}
+            for key,value in pairs(resources) do
+                local combatResource=type(key)=="string" and type(value)=="number"
+                    and (key:sub(1,6)=="attack" or key:sub(1,6)=="ranged"
+                        or key:sub(1,5)=="siege" or key:sub(1,5)=="block")
+                boosted[key]=combatResource and value+1 or value
+                if combatResource and value>0 then gloryCombat=true end
+            end
+            resources=boosted
+        end
+        return resources,gloryCombat
+    end
+
+    return {unitAbilityResources=unitAbilityResources,applyGlory=applyGlory}
+end
 
 end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.TerrainModifiers", function(require, _LOADED, __bundle_register, __bundle_modules)
@@ -64598,6 +59029,1685 @@ function M.cost(base,terrain,effects)
 end
 
 return M
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.SkillEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Evaluate played Skill resource records without owning physical discovery,
+-- links, player choices, or UI. Read the game catalog and turn state live.
+local highlightPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
+return function(deps)
+    local skillChoicesForCurrentTurn=deps.skillChoicesForCurrentTurn
+    local chosenEffect=deps.chosenEffect
+    local skillUsesDayStrength=deps.skillUsesDayStrength
+    local effectHasTrackedResource=deps.effectHasTrackedResource
+
+    local function calculateSkill(skill,linkedTarget,unitState,inventoryCrystalCounts)
+        local rule=skillResourceDefinitions[skill.guid]
+        if rule==nil then
+            return {guid=skill.guid,kind="skill",known=true,complete=false,
+                status="yellow",powered=false,resources=nil}
+        end
+        local choices=skillChoicesForCurrentTurn(rule)
+        local chosen=choices~=nil and chosenEffect(skill.guid,false,choices) or nil
+        local effects=chosen
+            or (skill.is_face_down==true and rule.flipped or nil)
+            or (skillUsesDayStrength() and rule.day or rule.night)
+            or rule.normal
+        if rule.dynamic=="masterOfChaos" then
+            -- The Master of Chaos marker advances when the played token is
+            -- cleaned up: it earns the NEXT position's resource while in play.
+            local nextSegment=((tonumber(gStates.masterOfChaos) or 0)%6)+1
+            local segments={{move=1},{rangedColdFire=1},{influence=2},{attack=2},false,{block=3}}
+            if nextSegment==5 then
+                choices={{block=3},{move=1},
+                    {key="coldFire",rangedColdFire=1,icon="ranged",iconOverlay="C"},
+                    {attack=2},{influence=2}}
+                effects=chosenEffect(skill.guid,false,choices)
+            else effects=segments[nextSegment] end
+        end
+        if rule.locationInfluence~=nil then
+            local player=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
+            local place=player~=nil and player.avatarLocation or nil
+            local fortified=place=="keep" or place=="mage tower"
+                or (type(place)=="string" and place:sub(1,4)=="city")
+            local value=place=="glade" and rule.locationInfluence.glade
+                or (fortified and rule.locationInfluence.fortified
+                or rule.locationInfluence.default)
+            effects={influence=value}
+        end
+        -- Card/Unit linked bonuses must not be added until the linked target
+        -- actually supplies a compatible printed resource.
+        if rule.unitBoost~=nil or rule.shapeshift or rule.attackCardBoost
+            or rule.manaOverload then
+            effects=nil
+        end
+
+        -- Reusable board-state rule: effects can count qualifying Units instead
+        -- of encoding Skill-specific calculations or depending on translated text.
+        local unitSources={}
+        local condition=rule.unitCondition
+        local unitResolved=condition~=nil and unitState~=nil
+        if unitResolved then
+            local qualified=0
+            local cap=condition.max or math.huge
+            for _,entry in ipairs(unitState.units) do
+                if (not condition.ready or entry.ready)
+                    and (not condition.unwounded or entry.unwounded) then
+                    qualified=qualified+1
+                    if qualified<=cap then unitSources[#unitSources+1]=entry.guid end
+                end
+            end
+            effects={[condition.resource]=math.min(qualified,cap)}
+        end
+
+        -- Derive resource values directly from the physical crystal inventory;
+        -- multiple crystals of one colour count only once.
+        local inventoryResolved=false
+        if rule.inventoryDistinctColors~=nil then
+            local spec=rule.inventoryDistinctColors
+            local count=0
+            for _,color in ipairs(spec.colors) do
+                if (inventoryCrystalCounts[color] or 0)>0 then count=count+1 end
+            end
+            effects={[spec.resource]=count*(spec.valuePerColor or 1)}
+            inventoryResolved=true
+        end
+
+        local tracked=effectHasTrackedResource(effects)
+        -- A targeted Skill is recognized even when it supplies no numeric resource.
+        local targeted=rule.enemyEffect~=nil and chosen~=nil
+        local function hasCrystals(colors)
+            for _,color in ipairs(colors) do
+                if (inventoryCrystalCounts[color] or 0)<=0 then return false end
+            end
+            return true
+        end
+        -- Runic Shield: crystal-dependent element and Swiftness bonus.
+        local swiftDouble=rule.swiftDoubleCrystals~=nil and hasCrystals(rule.swiftDoubleCrystals) or nil
+        if rule.coldFireCrystals~=nil and effects~=nil and effects.block~=nil
+            and hasCrystals(rule.coldFireCrystals) then
+            effects={blockColdFire=effects.block}
+        end
+        local unitLinked=#unitSources>0
+        local status=rule.untracked and "blue"
+            or (rule.unitBoost~=nil or rule.shapeshift or rule.attackCardBoost) and "yellow"
+            or (linkedTarget~=nil or unitLinked) and "purple"
+            or (unitResolved or inventoryResolved) and "green"
+            or rule.linkedCard~=nil and linkedTarget==nil and "yellow"
+            or tracked and highlightPolicy.certainty(true,not rule.partial)
+            or targeted and "green"
+            or effects~=nil and "blue" or "yellow"
+        local links={}
+        if linkedTarget~=nil then links[#links+1]=linkedTarget end
+        for _,guid in ipairs(unitSources) do links[#links+1]=guid end
+        return {guid=skill.guid,kind="skill",known=true,
+            complete=unitResolved or inventoryResolved or (tracked and not rule.partial) or targeted or linkedTarget~=nil,
+            powered=skill.is_face_down==true or linkedTarget~=nil or unitLinked,
+            forkedLightning=rule.forkedLightning==true,
+            distinctAttackBonus=rule.distinctAttackBonus,shieldWallBonus=rule.shieldWallBonus,
+            status=status,links=links,unitSources=unitSources,swiftDouble=swiftDouble,
+            resources=effects,choices=choices}
+    end
+
+    return calculateSkill
+end
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Semantic resource highlights. Brightness, lifecycle and actual TTS
+-- highlight calls remain with the coordinator and the current object owner.
+local M={}
+function M.contribution(contributes)
+    return contributes and "green" or "blue"
+end
+function M.certainty(recognized,complete)
+    if not recognized then return "blue" end
+    return complete and "green" or "yellow"
+end
+function M.linkedSource(record)
+    record.status="purple"
+end
+-- A bonus to an activated Unit does not change its activation color
+-- or acquire ownership of the currently displayed historical use.
+function M.linkedTarget(record)
+    if record.kind=="unit" then return false end
+    M.linkedSource(record)
+    return true
+end
+-- Dynamic Skill contributors may also be Units that are NOT activated.
+function M.dynamicUnit(activated,contributes)
+    if activated then return M.contribution(contributes),false end
+    return "purple",true
+end
+return M
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.SkillLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Resolve physical Skill links from the coordinator's current scan candidates.
+-- No zone discovery, payment consumption, UI or saved-state writes occur here.
+local physicalLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Core.PhysicalLinks")
+local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
+return function(deps)
+    local trackerPrivate=deps.trackerPrivate
+    local resourceCardsGoldAllowed=deps.resourceCardsGoldAllowed
+    local resourceCardsBlackAllowed=deps.resourceCardsBlackAllowed
+    local currentChoice=deps.currentChoice
+    local skillChoicesForCurrentTurn=deps.skillChoicesForCurrentTurn
+    local manaColor=deps.manaColor
+    local resourceObjectKind=deps.resourceObjectKind
+    local cardPosture=deps.cardPosture
+    local overlapArea=deps.overlapArea
+    local manaInsideFootprint=deps.manaInsideFootprint
+    local matchesCardMana=deps.matchesCardMana
+
+    local function sidewaysManaAvailable(color)
+        return color~=nil and (color~="Gold" or resourceCardsGoldAllowed())
+            and (color~="Black" or resourceCardsBlackAllowed())
+    end
+
+    local function matchingSidewaysMana(card,color)
+        if color=="Gold" or color=="Black" then return false end
+        local data=gameCards[card.guid]
+        if data==nil or (data.cardType~="Starting" and data.cardType~="Advanced Action"
+            and data.cardType~="Spell") then return false end
+        if type(data.color)=="string" then return data.color==color end
+        if type(data.color)=="table" then
+            for _,entry in ipairs(data.color) do if entry==color then return true end end
+        end
+        return false
+    end
+
+    -- Gold acts as a matching basic colour when paying for Universal Power in
+    -- Day conditions. Keep this separate from matchingSidewaysMana: that helper
+    -- also compares actual printed card colours for If It's Not Broken.
+    local function matchingSidewaysPaymentMana(card,color)
+        if payment.wildcard(color,resourceCardsGoldAllowed()) then
+            for _,basicColor in ipairs({"Red","Blue","Green","White"}) do
+                if matchingSidewaysMana(card,basicColor) then return true end
+            end
+            return false
+        end
+        return matchingSidewaysMana(card,color)
+    end
+
+    local function sidewaysModifierValue(skill,target,descriptor,mana,unitState,paymentColor)
+        local value=skill.is_face_down==true and descriptor.faceDownValue
+            or descriptor.value or 1
+        local cardData=gameCards[target.guid]
+        if descriptor.cardTypeValues~=nil and cardData~=nil then
+            value=descriptor.cardTypeValues[cardData.cardType] or value
+        end
+        if descriptor.choiceValues~=nil then
+            local rule=skillResourceDefinitions[skill.guid]
+            local _,choice=currentChoice(skill.guid,false,skillChoicesForCurrentTurn(rule))
+            value=descriptor.choiceValues[choice] or value
+        end
+        if mana~=nil and descriptor.matchingManaValue~=nil
+            and matchingSidewaysPaymentMana(target,paymentColor(mana)) then
+            value=descriptor.matchingManaValue
+        end
+        if descriptor.perEmptyCommandSlot~=nil and unitState~=nil then
+            value=value+descriptor.perEmptyCommandSlot*unitState.emptyCommandSlots
+        end
+        return value
+    end
+
+    local function resolveSkillCardLinks(skills,targets,footprints,manaObjects,placements,reservedMana,unitState,paymentColor)
+        paymentColor=paymentColor or manaColor
+        local byTarget,bySkill,byMana={}, {}, {}
+        local candidates={}
+        for _,skill in ipairs(skills) do
+            local rule=skillResourceDefinitions[skill.guid]
+            local spec=rule~=nil and rule.linkedCard or nil
+            if spec~=nil and spec.sideways~=nil
+                and (spec.requiresCirculation~=true
+                    or (gStates.doingTheRounds or {})[skill.guid]~=nil) then
+                for _,target in ipairs(targets) do
+                    if target.is_face_down~=true
+                        and resourceObjectKind(target)==spec.targetKind
+                        and (spec.posture==nil or cardPosture(target)==spec.posture) then
+                        local size=overlapArea(footprints[skill.guid],footprints[target.guid])
+                        if size>0 then
+                            candidates[#candidates+1]={skill=skill,target=target,overlap=size,
+                                tieKey=skill.guid,secondaryKey=target.guid,rule=spec.sideways}
+                        end
+                    end
+                end
+            end
+        end
+        -- The strongest physical overlap wins when two different Skills touch the
+        -- same sideways card; never combine multiple replacement values.
+        table.sort(candidates,physicalLinks.precedes)
+        for _,candidate in ipairs(candidates) do
+            local skill,target,descriptor=candidate.skill,candidate.target,candidate.rule
+            if bySkill[skill.guid]==nil and byTarget[target.guid]==nil then
+                local mana=nil
+                if descriptor.manaRequired then
+                    local closest=nil
+                    local skillArea,targetArea=footprints[skill.guid],footprints[target.guid]
+                    for _,available in ipairs(manaObjects) do
+                        if placements[available.guid]=="play" and reservedMana[available.guid]==nil
+                            and byMana[available.guid]==nil
+                            and sidewaysManaAvailable(paymentColor(available))
+                            and (manaInsideFootprint(available,skillArea)
+                                or manaInsideFootprint(available,targetArea)) then
+                            local p=available.getPosition()
+                            local dx,dz=p[1]-targetArea.x,p[3]-targetArea.z
+                            local distance=dx*dx+dz*dz
+                            if closest==nil or distance<closest then
+                                mana,closest=available,distance
+                            end
+                        end
+                    end
+                end
+                if not descriptor.manaRequired or mana~=nil then
+                    byTarget[target.guid]={skillGUID=skill.guid,
+                        sidewaysValue=sidewaysModifierValue(skill,target,descriptor,mana,unitState,paymentColor),
+                        manaGUID=mana~=nil and mana.guid or nil}
+                    bySkill[skill.guid]=target.guid
+                    if mana~=nil then
+                        byMana[mana.guid]={skillGUID=skill.guid,targetGUID=target.guid}
+                    end
+                end
+            end
+        end
+        return byTarget,bySkill,byMana
+    end
+
+    -- Physical mana transformations are distinct from Action-card boost links.
+    -- The Skill selects one mana resting on it, then an overlapping powerable card.
+    -- Neither the die nor the crystal is physically changed or double-counted.
+    trackerPrivate.oppositeMana={Red="Blue",Blue="Red",Green="White",White="Green",Gold="Black",Black="Gold"}
+
+    local function convertedManaMatchesCard(card,color)
+        local data=gameCards[card.guid]
+        if data==nil or card.is_face_down==true or cardPosture(card)~="upright" then return false end
+        if data.cardType~="Starting" and data.cardType~="Advanced Action"
+            and data.cardType~="Spell" and data.cardType~="Artifact" then return false end
+        -- Shared card-mana validation also checks Black-at-night and Gold-by-day.
+        if color=="Gold" and not resourceCardsGoldAllowed() then return false end
+        if color=="Black" and (data.cardType~="Spell" or not resourceCardsBlackAllowed()) then return false end
+        return matchesCardMana(card,color)
+    end
+
+    local function resolveManaSkillLinks(skills,manaObjects,cards,footprints,placements)
+        local byMana,bySkill,byCard={}, {}, {}
+        table.sort(manaObjects,function(a,b) return a.guid<b.guid end)
+        for _,skill in ipairs(skills) do
+            local rule=skillResourceDefinitions[skill.guid]
+            local spec=rule~=nil and rule.manaConversion or nil
+            if spec~=nil then
+                local area=footprints[skill.guid]
+                local nearest,distance=nil,nil
+                for _,mana in ipairs(manaObjects) do
+                    if placements[mana.guid]=="play" and byMana[mana.guid]==nil
+                        and manaColor(mana)~=nil and manaInsideFootprint(mana,area) then
+                        local p=mana.getPosition()
+                        local dx,dz=p[1]-area.x,p[3]-area.z
+                        local d=dx*dx+dz*dz
+                        if distance==nil or d<distance then nearest,distance=mana,d end
+                    end
+                end
+                if nearest~=nil then
+                    local original=manaColor(nearest)
+                    local converted=spec.mode=="opposite" and trackerPrivate.oppositeMana[original] or nil
+                    local link={skillGUID=skill.guid,manaGUID=nearest.guid,
+                        original=original,converted=converted}
+                    bySkill[skill.guid]=link
+                    byMana[nearest.guid]=link
+                    if converted~=nil then
+                        local candidates={}
+                        for _,card in ipairs(cards) do
+                            if byCard[card.guid]==nil and convertedManaMatchesCard(card,converted) then
+                                candidates[#candidates+1]={card=card,overlap=overlapArea(area,footprints[card.guid])}
+                            end
+                        end
+                        local best=physicalLinks.unique(candidates)
+                        if best~=nil then
+                            link.targetGUID=best.card.guid
+                            byCard[best.card.guid]=link
+                        end
+                    end
+                end
+            end
+        end
+        return byMana,bySkill,byCard
+    end
+
+    return {matchingSidewaysMana=matchingSidewaysMana,
+        resolveSkillCardLinks=resolveSkillCardLinks,resolveManaSkillLinks=resolveManaSkillLinks}
+end
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Mana payment role assignment, physical candidate ranking and live payment scans.
+-- Special-card scans read the current play zone; Unit scans read the play and
+-- Unit zones or supplied live candidates. The coordinator retains color and posture policies.
+
+-- Payment-only colours preserve the physical face while allowing Mana Storm
+-- dice to fill basic roles. Never expose these as actual crystal colours.
+local function stormColor(color,isDice,active)
+    if active and isDice then
+        if color=="Gold" then return "StormGold" end
+        if color=="Black" then return "StormBlack" end
+    end
+    return color
+end
+local function wildcard(color,goldAllowed)
+    return color=="StormGold" or color=="StormBlack" or (color=="Gold" and goldAllowed)
+end
+local function blackPayment(color)
+    return color=="Black" or color=="StormBlack"
+end
+local function basicPayment(color,required,goldAllowed)
+    return color==required or (required~=nil and required~="Black" and wildcard(color,goldAllowed))
+end
+local function wildcardCount(counts,goldAllowed,reserveBlack)
+    local count=(goldAllowed and (counts.Gold or 0) or 0)+(counts.StormGold or 0)+(counts.StormBlack or 0)
+    if reserveBlack and (counts.Black or 0)==0 and (counts.StormBlack or 0)>0 then count=count-1 end
+    return count
+end
+local function ordinarySpellRoles(payments,blackAllowed)
+    local cast,power=false,false
+    for _,payment in ipairs(payments) do
+        if payment.color~="Black" then
+            cast=true
+            if blackAllowed then
+                for _,other in ipairs(payments) do
+                    if other.guid~=payment.guid and blackPayment(other.color) then power=true break end
+                end
+            end
+        end
+    end
+    -- Preserve the existing uncast Black-only strong-side indicator.
+    if not cast and blackAllowed then
+        for _,payment in ipairs(payments) do if blackPayment(payment.color) then power=true break end end
+    end
+    return cast,power
+end
+
+-- All roles are assigned to distinct physical objects. Gold can fill a
+-- basic casting or power role, but never substitutes for Black power.
+local function castingColorMatches(spec,color,goldAllowed)
+    return basicPayment(color,spec.castColor,goldAllowed)
+end
+
+local function powerColorMatches(spec,color,goldAllowed)
+    if spec.powerColor=="Black" then return blackPayment(color) end
+    return basicPayment(color,spec.powerColor,goldAllowed)
+end
+
+-- Shared enumeration for the possible effect options and Mana Overload's
+-- qualifying stronger-side payment. The chosen effect can have a wildcard;
+-- callers decide how to present it. No payment is reserved by this query.
+local function hasDistinctRoles(spec,payments,effectGUID,needPower,goldAllowed)
+    local function hasPower(castGUID)
+        if not needPower then return true end
+        for _,power in ipairs(payments) do
+            if power.guid~=effectGUID and power.guid~=castGUID
+                and powerColorMatches(spec,power.color,goldAllowed) then return true end
+        end
+        return false
+    end
+    if spec.castColor==nil then return hasPower(nil) end
+    for _,casting in ipairs(payments) do
+        if casting.guid~=effectGUID and castingColorMatches(spec,casting.color,goldAllowed)
+            and hasPower(casting.guid) then return true end
+    end
+    return false
+end
+
+local function effectManaPossibilities(spec,payments,needPower,goldAllowed,blackAllowed)
+    -- Single-boolean call sites retain the ordinary Day/Night pairing.
+    -- Amulets may independently enable both colours.
+    if blackAllowed==nil then blackAllowed=not goldAllowed end
+    local possible,anyColor={},false
+    if not blackAllowed and needPower and spec.powerColor=="Black" then return possible,anyColor end
+    for _,effect in ipairs(payments) do
+        local category=spec.colors[effect.color]
+        local wild=wildcard(effect.color,goldAllowed)
+        if (category~=nil or wild)
+            and hasDistinctRoles(spec,payments,effect.guid,needPower,goldAllowed) then
+            if wild then anyColor=true
+            elseif category~=nil then possible[category]=true end
+        end
+    end
+    return possible,anyColor
+end
+
+-- Repeated granted effects have one independent effect-selection payment
+-- per use. Match the chosen categories to distinct physical mana objects,
+-- preferring exact colours over legal Gold. The source's casting/power
+-- entitlement is already resolved by the caller.
+local function effectManaSelectionsPaid(spec,payments,selections,goldAllowed,count)
+    local exact,wildcards,seen={},0,{}
+    for _,payment in ipairs(payments or {}) do
+        if payment.guid~=nil and not seen[payment.guid] then
+            seen[payment.guid]=true
+            local category=spec.colors[payment.color]
+            if wildcard(payment.color,goldAllowed) then
+                wildcards=wildcards+1
+            elseif category~=nil then
+                exact[category]=(exact[category] or 0)+1
+            end
+        end
+    end
+    for index=1,count do
+        local category=selections[index]
+        if category==nil then return false end
+        if (exact[category] or 0)>0 then
+            exact[category]=exact[category]-1
+        elseif wildcards>0 then
+            wildcards=wildcards-1
+        else return false end
+    end
+    return true
+end
+
+-- Casting and effect-selection mana do not qualify for Mana Overload.
+local function effectManaPowerColors(spec,payments,goldAllowed,blackAllowed,selectedCategory)
+    if selectedCategory==nil and type(blackAllowed)=="string" then
+        selectedCategory=blackAllowed
+        blackAllowed=not goldAllowed
+    end
+    local eligible={}
+    if spec==nil or selectedCategory==nil
+        or (not blackAllowed and spec.powerColor=="Black") then return eligible end
+    for _,effect in ipairs(payments or {}) do
+        if (spec.colors[effect.color]==selectedCategory or wildcard(effect.color,goldAllowed))
+            and hasDistinctRoles(spec,payments,effect.guid,true,goldAllowed) then
+            eligible[spec.powerColor]=true
+            break
+        end
+    end
+    return eligible
+end
+
+-- U/Place Under changes the vertical order of overlapping cards without
+-- changing their X/Z centres. Mana belongs to the physically highest eligible
+-- card, not the closest centre (nor the first GUID in a table).
+-- Coloured mana considers only legally matching cards; Gold considers any
+-- eligible card. For equal height, preserve the old X/Z nearest-card rule.
+local function bestManaCard(mana,cards,footprints,eligible)
+    local p=mana.getPosition()
+    local px,pz=p.x or p[1],p.z or p[3]
+    local py=p.y or p[2]
+    local best,bestY,bestDistance=nil,nil,nil
+    for _,card in ipairs(cards) do
+        local f=footprints[card.guid]
+        if f~=nil then
+            local dx,dz=px-f.x,pz-f.z
+            if math.abs(dx)<f.halfX and math.abs(dz)<f.halfZ
+                and eligible(card) then
+                local cp=card.getPosition()
+                local y=cp.y or cp[2] or 0
+                local distance=dx*dx+dz*dz
+                -- A payment tucked between cards cannot power a card above it.
+                if (py==nil or y<=py+0.15)
+                    and (best==nil or y>bestY+0.001
+                    or (math.abs(y-bestY)<=0.001
+                        and (distance<bestDistance
+                            or (distance==bestDistance and card.guid<best.guid)))) then
+                    best,bestY,bestDistance=card,y,distance
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- The special-card paths use live zone membership even while the tracker
+-- is minimized. Do not reuse a prior scan or search outside the zone.
+local function playZone(seatPos)
+    return seatPos~=nil and getObjectFromGUID(playerPlayAreas[seatPos]) or nil
+end
+
+-- All of these special-card checks deliberately use X/Z footprints. They
+-- inspect payments for a specified physical source, not ordinary multi-card
+-- mana allocation (which retains the highest eligible card rule above).
+-- The callback can stop immediately after finding a matching payment.
+local function visitFootprintMana(zone,card,footprint,manaColor,readyForXZ,visit)
+    if zone==nil or card==nil then return end
+    local area=footprint(card)
+    local seen={}
+    for _,mana in ipairs(zone.getObjects()) do
+        if mana~=nil and mana.guid~=card.guid and not seen[mana.guid]
+            and readyForXZ(mana) then
+            seen[mana.guid]=true
+            local p=mana.getPosition()
+            local x,z=p.x or p[1],p.z or p[3]
+            if math.abs(x-area.x)<area.halfX and math.abs(z-area.z)<area.halfZ then
+                local color=manaColor(mana)
+                if color~=nil and visit(mana.guid,color,mana) then return end
+            end
+        end
+    end
+end
+
+-- Magic Talent's strong side consumes two distinct physical mana objects.
+local function magicTalentManaPayments(seatPos,footprint,manaColor,readyForXZ,talentGUID,sourceGUIDs)
+    local card=getObjectFromGUID(talentGUID or "3d832c")
+    local payments={}
+    local sources,footprints={},{}
+    for _,guid in ipairs(sourceGUIDs or {}) do
+        local source=getObjectFromGUID(guid)
+        if source~=nil then
+            sources[#sources+1]=source
+            footprints[guid]=footprint(source)
+        end
+    end
+    visitFootprintMana(playZone(seatPos),card,footprint,manaColor,readyForXZ,function(guid,color,mana)
+        -- A single physical mana cannot pay two overlapping browser sources.
+        -- Only the specified live sources participate, with the same height
+        -- and distance priority as ordinary tracker allocation.
+        if #sources>1 and bestManaCard(mana,sources,footprints,function() return true end)~=card then return end
+        payments[#payments+1]={guid=guid,color=color}
+    end)
+    table.sort(payments,function(a,b) return a.guid<b.guid end)
+    return payments
+end
+
+-- A borrowed Spell's casting payment must remain on its physical card.
+-- The boolean query stops at the first valid payment; repeated uses count
+-- all distinct physical payments through the same eligibility path.
+local function spellCastingCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana,firstOnly)
+    local card=guid~=nil and getObjectFromGUID(guid) or nil
+    local data=card~=nil and gameCards[guid] or nil
+    if card==nil or data==nil or data.cardType~="Spell"
+        or card.is_face_down==true or cardPosture(card)~="upright" then return 0 end
+    local count=0
+    visitFootprintMana(playZone(seatPos),card,footprint,manaColor,readyForXZ,function(_,color)
+        if color~="Black" and matchesCardMana(card,color) then
+            count=count+1
+            return firstOnly
+        end
+        return false
+    end)
+    return count
+end
+
+local function magicTalentSpellCastingPaid(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana)
+    return spellCastingCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana,true)>0
+end
+
+local function magicTalentSpellCastingPaymentCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana)
+    return spellCastingCount(seatPos,guid,footprint,cardPosture,manaColor,readyForXZ,matchesCardMana,false)
+end
+
+-- A Maximal Effect power mana object cannot also be one of Magic Talent's
+-- additional casting/claim payments, even if overlapping cards share X/Z.
+local function resourceCardsMaximalEffectSourceManaGUIDs(seatPos,sourceGUID,footprint,manaColor,readyForXZ,matchesCardMana)
+    local source=sourceGUID~=nil and getObjectFromGUID(sourceGUID) or nil
+    local spent={}
+    visitFootprintMana(playZone(seatPos),source,footprint,manaColor,readyForXZ,function(guid,color)
+        if matchesCardMana(source,color) then spent[guid]=true end
+    end)
+    return spent
+end
+
+-- Time Bending's extra turn must be usable without opening the Resource Tracker.
+-- Read the physical Blue casting payment and a separate Black strong-side payment;
+-- the mere presence of the Spell in the play area does not establish either.
+local function resourceCardsTimeBendingPaid(seatPos,card,footprint,cardPosture,manaColor,manaInsideFootprint)
+    if card~=nil and magicTalentOfferCastSide~=nil then
+        local side=magicTalentOfferCastSide(seatPos,card.guid)
+        if side~=nil then return card.guid==GUID.card.timeBending and side end
+    end
+    if card==nil or card.guid~=GUID.card.timeBending
+        or card.is_face_down==true or cardPosture(card)~="upright"
+        or not resourceCardsBlackAllowed() then return false end
+    local zone=playZone(seatPos)
+    if zone==nil then return false end
+    local area=footprint(card)
+    local payments={}
+    for _,mana in ipairs(zone.getObjects()) do
+        if mana.guid~=card.guid and manaInsideFootprint(mana,area)
+            and (manaClaimDieHeld==nil or not manaClaimDieHeld(mana.guid)) then
+            local color=manaColor(mana)
+            if basicPayment(color,"Blue",false) or blackPayment(color) then
+                payments[#payments+1]={guid=mana.guid,color=color}
+            end
+        end
+    end
+    local cast,power=ordinarySpellRoles(payments,true)
+    return cast and power
+end
+
+-- Physical mana is authoritative for a paid Unit ability. It is read from
+-- either overlapping board zone, even with the Resource Tracker collapsed.
+local function unitManaCounts(unit,seatPos,source,crystalsOnly,
+    footprint,manaColor,readyForXZ,isManaTokenFigurine,manaInsideFootprint)
+    local tokens=source
+    if tokens==nil then
+        tokens={}
+        local seen={}
+        for _,zoneGUID in ipairs({playerUnitAreas[seatPos],playerPlayAreas[seatPos]}) do
+            local zone=zoneGUID~=nil and getObjectFromGUID(zoneGUID) or nil
+            if zone~=nil then
+                for _,obj in ipairs(zone.getObjects()) do
+                    if not seen[obj.guid] and readyForXZ(obj)
+                        and manaColor(obj)~=nil then
+                        seen[obj.guid]=true
+                        tokens[#tokens+1]=obj
+                    end
+                end
+            end
+        end
+    end
+    local counts,area={},footprint(unit)
+    local seen={}
+    for _,mana in ipairs(tokens) do
+        if not seen[mana.guid] and readyForXZ(mana) then
+            seen[mana.guid]=true
+            local color=manaColor(mana)
+            if color~=nil and (not crystalsOnly or isManaTokenFigurine(mana))
+            and manaInsideFootprint(mana,area) then
+                counts[color]=(counts[color] or 0)+1
+            end
+        end
+    end
+    return counts
+end
+
+local function unitAbilityPaid(ability,counts,resourceCardsGoldAllowed,resourceCardsBlackAllowed)
+    local color=ability.manaCost
+    if color==nil then return true end
+    if color=="Black" then
+        return resourceCardsBlackAllowed() and ((counts.Black or 0)+(counts.StormBlack or 0)>0)
+    end
+    if (counts[color] or 0)>0 then return true end
+    return wildcardCount(counts,resourceCardsGoldAllowed())>0
+end
+
+local function unitManaSignature(counts,resourceCardsGoldAllowed,resourceCardsBlackAllowed)
+    local parts={tostring(resourceCardsGoldAllowed()),tostring(resourceCardsBlackAllowed())}
+    for _,color in ipairs({"Red","Blue","Green","White","Black","Gold","StormGold","StormBlack"}) do
+        parts[#parts+1]=tostring(counts[color] or 0)
+    end
+    return table.concat(parts,":")
+end
+
+return {
+    stormColor=stormColor,
+    wildcard=wildcard,
+    blackPayment=blackPayment,
+    basicPayment=basicPayment,
+    wildcardCount=wildcardCount,
+    ordinarySpellRoles=ordinarySpellRoles,
+    effectManaPossibilities=effectManaPossibilities,
+    effectManaPowerColors=effectManaPowerColors,
+    effectManaSelectionsPaid=effectManaSelectionsPaid,
+    bestManaCard=bestManaCard,
+    magicTalentManaPayments=magicTalentManaPayments,
+    magicTalentSpellCastingPaid=magicTalentSpellCastingPaid,
+    magicTalentSpellCastingPaymentCount=magicTalentSpellCastingPaymentCount,
+    resourceCardsMaximalEffectSourceManaGUIDs=resourceCardsMaximalEffectSourceManaGUIDs,
+    resourceCardsTimeBendingPaid=resourceCardsTimeBendingPaid,
+    unitManaCounts=unitManaCounts,
+    unitAbilityPaid=unitAbilityPaid,
+    unitManaSignature=unitManaSignature
+}
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.PhysicalLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Shared physical overlap ranking. Eligibility and payment ownership
+-- stay with callers. Single-effect links reject equal best overlaps;
+-- ordered cost allocation deliberately uses a stable GUID tie break.
+local M={}
+local function compare(a,b)
+    local ap,bp=a.priority or 0,b.priority or 0
+    if ap~=bp then return ap>bp and 1 or -1 end
+    if a.overlap~=b.overlap then return a.overlap>b.overlap and 1 or -1 end
+    return 0
+end
+function M.unique(candidates,allowSingleRemote)
+    if allowSingleRemote and #candidates==1 then return candidates[1] end
+    local best,tied=nil,false
+    for _,candidate in ipairs(candidates) do
+        if candidate.overlap>0 then
+            local rank=best==nil and 1 or compare(candidate,best)
+            if rank>0 then best,tied=candidate,false
+            elseif rank==0 then tied=true end
+        end
+    end
+    if tied then return nil end
+    return best
+end
+-- Deterministic ordering is only for deliberately allocated claims.
+function M.precedes(a,b)
+    local rank=compare(a,b)
+    if rank~=0 then return rank>0 end
+    if a.tieKey~=b.tieKey then return a.tieKey<b.tieKey end
+    return (a.secondaryKey or "")<(b.secondaryKey or "")
+end
+function M.ordered(candidates)
+    local best=nil
+    for _,candidate in ipairs(candidates) do
+        if candidate.overlap>0 and (best==nil or M.precedes(candidate,best)) then best=candidate end
+    end
+    return best
+end
+return M
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Units.UnitChoices", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Select payable Unit abilities and preserve an activation's existing choice.
+-- The caller owns activation history and supplies the live mana policy/counts.
+-- Only the existing lastPaidIndex and manaChoice bookkeeping is mutated here.
+local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
+return function(deps)
+    local unitManaCounts=deps.unitManaCounts
+    local unitManaSignature=deps.unitManaSignature
+    local unitAbilityPaid=deps.unitAbilityPaid
+    local resourceCardsGoldAllowed=deps.resourceCardsGoldAllowed
+
+    local function unitManaDecision(unit,abilities,activation,counts)
+        -- A Command exhausted on a previous turn can be readied now, but that
+        -- earlier use is not an ability in this turn's resource calculation.
+        if activation.priorTurnSpent==true
+            or (activation.bannerFearSelected==true
+                and abilities.bannerFearIndex==nil) then
+            -- Losing the Banner cannot retroactively turn its spent FEAR
+            -- activation into a printed Attack or Block.
+            return {index=nil,display={},ambiguous=false,selected={}}
+        end
+        counts=counts or unitManaCounts(unit,activation.seatPos)
+        local signature=unitManaSignature(counts)
+        local free,paid,direct,goldOnly={},{},{},{}
+        for index,ability in ipairs(abilities) do
+            if ability.manaCost==nil then
+                free[#free+1]=index
+            elseif unitAbilityPaid(ability,counts) then
+                paid[#paid+1]=index
+                if (counts[ability.manaCost] or 0)>0 or ability.manaCost=="Black" then
+                    direct[#direct+1]=index
+                else
+                    goldOnly[#goldOnly+1]=index
+                end
+            end
+        end
+        local result={index=nil,display={},ambiguous=false,
+            signature=signature}
+        local fearIndex=abilities.bannerFearIndex
+        if fearIndex~=nil and activation.choice==fearIndex
+            and activation.bannerFearSelected==true then
+            result.index=fearIndex
+            result.selected={[fearIndex]=true}
+            result.display={fearIndex}
+            for _,index in ipairs(paid) do result.display[#result.display+1]=index end
+            for _,index in ipairs(free) do
+                if index~=fearIndex then result.display[#result.display+1]=index end
+            end
+            return result
+        end
+        if abilities.multi==true then
+            local chosen={}
+            for _,index in ipairs(direct) do chosen[index]=true end
+            local reserveBlack=false
+            for _,index in ipairs(direct) do
+                if abilities[index].manaCost=="Black" then reserveBlack=true break end
+            end
+            local goldCount=payment.wildcardCount(counts,resourceCardsGoldAllowed(),reserveBlack)
+            result.wildcardCount=goldCount
+            if #goldOnly<=goldCount then
+                for _,index in ipairs(goldOnly) do chosen[index]=true end
+            elseif goldCount>0 then
+                result.ambiguous=true
+                result.display=goldOnly
+                local remaining=goldCount
+                if activation.manaSignature==signature then
+                    for _,index in ipairs(goldOnly) do
+                        if activation.selected~=nil and activation.selected[index]==true
+                            and remaining>0 then
+                            chosen[index]=true
+                            remaining=remaining-1
+                        end
+                    end
+                end
+            end
+            result.selected=chosen
+            if fearIndex~=nil then
+                for _,index in ipairs(direct) do result.display[#result.display+1]=index end
+                result.display[#result.display+1]=fearIndex
+            end
+            return result
+        end
+        if #paid==1 then
+            -- An unambiguous paid ability stays active if another mana token later
+            -- makes additional paid choices available.
+            result.index=paid[1]
+            activation.lastPaidIndex=result.index
+            -- A previously selected paid effect no longer takes priority after
+            -- another payment has made a different effect the only legal one.
+            if activation.manaChoice~=nil and activation.manaChoice~=result.index then
+                activation.manaChoice=nil
+            end
+        elseif #paid>1 then
+            -- Adding mana must not discard an already valid paid choice or the
+            -- corresponding Unit's existing enemy target. Prefer a manually chosen
+            -- paid ability, then a previously active automatic one.
+            result.ambiguous=true
+            result.display=paid
+            for _,index in ipairs(paid) do
+                if activation.manaChoice==index then result.index=index break end
+            end
+            if result.index==nil then
+                for _,index in ipairs(paid) do
+                    if activation.lastPaidIndex==index then result.index=index break end
+                end
+            end
+            if result.index==nil then
+                -- Red Cape/Northern Monks: Attack 3 -> elemental Attack 4,
+                -- Block 3 -> elemental Block 4. Only carry the choice forward
+                -- when exactly ONE payable ability matches that family.
+                local base=abilities[activation.choice]
+                local family=base~=nil and base.key or nil
+                if family~=nil and family~="other" and family~="gain"
+                    and family~="ready" then
+                    local matched,duplicates=nil,false
+                    for _,index in ipairs(paid) do
+                        if abilities[index].key==family then
+                            if matched~=nil then duplicates=true break end
+                            matched=index
+                        end
+                    end
+                    if not duplicates then result.index=matched end
+                end
+            end
+            if result.index~=nil then activation.lastPaidIndex=result.index end
+        else
+            -- Unpaid abilities stay hidden until matching mana is actually there.
+            result.display=free
+            for _,index in ipairs(free) do
+                if activation.choice==index then result.index=index break end
+            end
+            if result.index==nil then result.index=free[1] end
+        end
+        if fearIndex~=nil and #paid>0 then
+            if #paid==1 then result.display={paid[1]} end
+            result.display[#result.display+1]=fearIndex
+        end
+        return result
+    end
+
+    return unitManaDecision
+end
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.ActionLinks", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Resolve Action-card links using the coordinator's current scan candidates.
+-- Physical discovery, choice state, marks, cleanup and resource totals stay outside.
+local physicalLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Core.PhysicalLinks")
+return function(deps)
+    local overlapArea=deps.overlapArea
+    local cardPosture=deps.cardPosture
+    local linkedColorChoices=deps.linkedColorChoices
+    local canPayDiscard=deps.canPayDiscard
+    local resourceCardsArtifactBroken=deps.resourceCardsArtifactBroken
+
+    -- The common pairing engine is used for different reasons:
+    -- "stronger" plays one Action card's stronger effect; "discard" consumes one
+    -- OTHER unused, non-Wound card as a cost. Neither is inferred from overlap alone.
+    local function resolveActionLinks(cards,wounds,footprints,manaPowered,skillLinksByTarget,borrowedRepeats)
+        local links,boostBy,boostSource,discarded,hasDiscard={}, {}, {}, {}, {}
+        local linkedCardBySource,repeatByTarget,discardBoostBySource={}, {}, {}
+        local boostClaimed={}
+        local function reservedCost(guid)
+            return (magicTalentReservedCard~=nil and magicTalentReservedCard(guid))
+                or (trainingOfferReservedCard~=nil and trainingOfferReservedCard(guid))
+        end
+        for _,card in ipairs(cards) do links[card.guid]={} end
+        for _,wound in ipairs(wounds) do links[wound.guid]={} end
+
+        -- All consuming links require an unused physical payment. Keep
+        -- this separate from the effect's own allowed card types/posture:
+        -- a tilted discard and an upright throw-away are not interchangeable.
+        local function unusedCost(candidate)
+            local guid=candidate.guid
+            return discarded[guid]==nil and not boostClaimed[guid]
+                and not reservedCost(guid) and not manaPowered[guid]
+                and #links[guid]==0 and skillLinksByTarget[guid]==nil
+        end
+
+        local function handDeedCost(candidate)
+            local data=gameCards[candidate.guid]
+            if data==nil or data.full~=nil or candidate.getGMNotes()=="Quest"
+                or candidate.getGMNotes()=="Wound" then return false end
+            if data.cardType=="Artifact" then
+                -- A half Banner is an attachment, not a separate hand card;
+                -- a broken Artifact already represents its own played effect.
+                return not resourceCardsArtifactBroken(candidate.guid,candidate)
+            end
+            return data.cardType=="Starting" or data.cardType=="Advanced Action"
+                or data.cardType=="Spell"
+        end
+        local function connect(source,target)
+            links[source.guid][#links[source.guid]+1]=target.guid
+            links[target.guid][#links[target.guid]+1]=source.guid
+        end
+        local function nearestOverlap(source,valid,preference,orderedPayment)
+            local candidates={}
+            local a=footprints[source.guid]
+            for _,target in ipairs(cards) do
+                if target.guid~=source.guid and valid(target) then
+                    local area=overlapArea(a,footprints[target.guid])
+                    local priority=((preference=="discard" and cardPosture(target)=="discard")
+                        or (preference=="faceDown" and target.is_face_down==true)) and 1 or 0
+                    if area>0 then
+                        candidates[#candidates+1]={card=target,overlap=area,priority=priority,tieKey=target.guid}
+                    end
+                end
+            end
+            local best
+            if orderedPayment then best=physicalLinks.ordered(candidates)
+            else best=physicalLinks.unique(candidates) end
+            return best~=nil and best.card or nil
+        end
+        for _,source in ipairs(cards) do
+            local data=gameCards[source.guid]
+            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+            local link=rule~=nil and manaPowered[source.guid] and rule.poweredLink or nil
+            if link~=nil and link.mode=="stronger" and source.is_face_down~=true
+                and cardPosture(source)=="upright" then
+                local target=nearestOverlap(source,function(candidate)
+                    local other=gameCards[candidate.guid]
+                    local otherRule=other~=nil and cardResourceDefinitions[other.resourceKey] or nil
+                    return not boostClaimed[candidate.guid] and other~=nil
+                        and (magicTalentReservedCard==nil or not magicTalentReservedCard(candidate.guid))
+                        and (other.cardType=="Starting" or other.cardType=="Advanced Action")
+                        and (otherRule==nil or otherRule.poweredLink==nil)
+                        and candidate.is_face_down~=true and cardPosture(candidate)=="upright"
+                end)
+                if target~=nil then
+                    boostClaimed[target.guid]=true
+                    boostBy[target.guid]=link
+                    boostSource[target.guid]=source.guid
+                    connect(source,target)
+                end
+            end
+        end
+        -- Maximal Effect owns its follow-on Action before any of that Action's
+        -- additional costs are resolved. Those costs must be paid separately for
+        -- *each* repeated use, not reused from the card Maximal Effect throws away.
+        for _,source in ipairs(cards) do
+            local data=gameCards[source.guid]
+            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+            local requirement=rule~=nil and rule.requiredLink or nil
+            if requirement~=nil and requirement.mode=="repeat"
+                and discarded[source.guid]==nil and source.is_face_down~=true
+                and cardPosture(source)=="upright" then
+                local target=nearestOverlap(source,function(candidate)
+                    local other=gameCards[candidate.guid]
+                    local otherRule=other~=nil and cardResourceDefinitions[other.resourceKey] or nil
+                    return other~=nil
+                        and (other.cardType=="Starting" or other.cardType=="Advanced Action")
+                        and discarded[candidate.guid]==nil and not boostClaimed[candidate.guid]
+                        -- Additional mana may look like ordinary power before
+                        -- Maximal Effect determines the target's actual side.
+                        and (not manaPowered[candidate.guid] or other.resourceKey=="bloodOfAncients"
+                            or (otherRule~=nil and otherRule.effectManaChoice~=nil))
+                        and #links[candidate.guid]==0
+                        and (magicTalentReservedCard==nil or not magicTalentReservedCard(candidate.guid))
+                        and cardPosture(candidate)=="upright"
+                end,"faceDown")
+                if target~=nil then
+                    discarded[target.guid]=source.guid
+                    hasDiscard[source.guid]=true
+                    linkedCardBySource[source.guid]=target.guid
+                    local strong=manaPowered[source.guid]==true or boostBy[source.guid]~=nil
+                    repeatByTarget[target.guid]={powered=strong,sourceGUID=source.guid,
+                        count=strong and requirement.poweredCount or requirement.normalCount}
+                    connect(source,target)
+                end
+            end
+        end
+        -- A borrowed repeat has per-use costs but is not itself a discarded
+        -- target. Feed it into the same resolver before assigning those costs.
+        for _,card in ipairs(cards) do
+            local repeated=borrowedRepeats~=nil and borrowedRepeats[card.guid] or nil
+            if repeated~=nil then repeatByTarget[card.guid]=repeated end
+        end
+        -- Any throw-away payment uses the same physical links and Red X.
+        -- Repeated effects pay separately. Only colour-dependent numeric
+        -- effects (Ritual Attack) need an independent options table per use.
+        for _,source in ipairs(cards) do
+            local data=gameCards[source.guid]
+            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+            local requirement=rule~=nil and rule.requiredLink or nil
+            local repeated=repeatByTarget[source.guid]
+            if rule~=nil and requirement~=nil and requirement.mode=="throwAway"
+                and (discarded[source.guid]==nil or repeated~=nil)
+                and (source.is_face_down~=true or repeated~=nil)
+                and cardPosture(source)=="upright" then
+                local need=repeated~=nil and repeated.count or 1
+                local paid=0
+                if repeated~=nil and rule.linkedColorEffects~=nil then repeated.options={} end
+                for index=1,need do
+                    local target=nearestOverlap(source,function(candidate)
+                        local other=gameCards[candidate.guid]
+                        return other~=nil
+                            and (other.cardType=="Starting" or other.cardType=="Advanced Action")
+                            and unusedCost(candidate) and handDeedCost(candidate)
+                            and cardPosture(candidate)=="upright"
+                    end,"faceDown",true)
+                    if target==nil then break end
+                    discarded[target.guid]=source.guid
+                    if paid==0 then linkedCardBySource[source.guid]=target.guid end
+                    paid=paid+1
+                    if repeated~=nil and repeated.options~=nil then
+                        repeated.options[index]=linkedColorChoices(rule,target.guid,repeated.powered)
+                    end
+                    connect(source,target)
+                end
+                hasDiscard[source.guid]=paid==need
+            end
+        end
+        -- Improvisation (and other discard-cost cards) must pay once per repeated
+        -- use, even when Maximal Effect supplies their advanced side for free.
+        for _,source in ipairs(cards) do
+            local data=gameCards[source.guid]
+            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+            local repeated=repeatByTarget[source.guid]
+            if (discarded[source.guid]==nil or repeated~=nil)
+                and rule~=nil and rule.requiredLink~=nil
+                and rule.requiredLink.mode=="discard"
+                and (source.is_face_down~=true or repeated~=nil)
+                and cardPosture(source)=="upright"
+                and not (data~=nil and data.cardType=="Artifact"
+                    and resourceCardsArtifactBroken(source.guid,source)) then
+                local need=repeated~=nil and repeated.count or 1
+                local paid=0
+                for _=1,need do
+                    local target=nearestOverlap(source,function(candidate)
+                        if not unusedCost(candidate) or not handDeedCost(candidate)
+                            or candidate.guid==boostSource[source.guid]
+                            or not canPayDiscard(candidate) then return false end
+                        -- Colour-dependent costs (e.g. Druidic Staff) must
+                        -- provide a real printed option, not merely overlap.
+                        if rule.linkedColorEffects~=nil then
+                            local strong=manaPowered[source.guid]==true or boostBy[source.guid]~=nil
+                            if repeated~=nil then strong=repeated.powered end
+                            local options=linkedColorChoices(rule,candidate.guid,strong)
+                            return options~=nil and #options>0
+                        end
+                        return true
+                    end,"discard",true)
+                    if target==nil then break end
+                    discarded[target.guid]=source.guid
+                    if paid==0 then linkedCardBySource[source.guid]=target.guid end
+                    paid=paid+1
+                    connect(source,target)
+                end
+                hasDiscard[source.guid]=paid==need
+            end
+        end
+        -- Stout Resolve can take multiple discard payments. Only deliberately
+        -- tilted, otherwise unused cards qualify; upright cards remain played.
+        -- The basic side permits one Wound, the strong side permits any number
+        -- of cards but at most one Wound.
+        for _,source in ipairs(cards) do
+            local data=gameCards[source.guid]
+            local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+            local paid=rule~=nil and rule.discardBoost or nil
+            local repeated=repeatByTarget[source.guid]
+            if paid~=nil and (discarded[source.guid]==nil or repeated~=nil)
+                and (source.is_face_down~=true or repeated~=nil)
+                and (cardPosture(source)=="upright" or repeated~=nil)
+                -- A face-up broken Sword/Bow has no basic discard-payment ability.
+                and not (data~=nil and data.cardType=="Artifact"
+                    and resourceCardsArtifactBroken(source.guid,source)) then
+                local strong=manaPowered[source.guid]==true or boostBy[source.guid]~=nil
+                    or (data~=nil and data.cardType=="Artifact"
+                        and resourceCardsArtifactBroken(source.guid,source))
+                if repeated~=nil then strong=repeated.powered end
+                local spec=paid.normal
+                if strong then spec=paid.powered end
+                if spec~=nil then
+                local choices={}
+                for _,target in ipairs(cards) do choices[#choices+1]=target end
+                for _,target in ipairs(wounds) do choices[#choices+1]=target end
+                table.sort(choices,function(a,b)
+                    local aa=overlapArea(footprints[source.guid],footprints[a.guid])
+                    local bb=overlapArea(footprints[source.guid],footprints[b.guid])
+                    return physicalLinks.precedes({overlap=aa,tieKey=a.guid},
+                        {overlap=bb,tieKey=b.guid})
+                end)
+                local woundPayments,bonus=0,0
+                local perUse=repeated~=nil and {} or nil
+                local woundUse,cardUse={},1
+                for _,target in ipairs(choices) do
+                    local isWound=target.getGMNotes()=="Wound"
+                    local eligible=isWound or handDeedCost(target)
+                    if target.guid~=source.guid and eligible
+                        and (not spec.woundOnly or isWound)
+                        -- Maximal Effect repeats independent Stout Resolve payments.
+                        and (not isWound or woundPayments<(spec.maxWounds or 0)
+                            *(repeated~=nil and repeated.count or 1))
+                        and unusedCost(target)
+                        and canPayDiscard(target)
+                        and overlapArea(footprints[source.guid],footprints[target.guid])>0 then
+                        -- Physical costs are sorted by overlap. Assign Wounds to
+                        -- separate applications (at most one per application) and
+                        -- cycle other costs between applications. This deterministic
+                        -- assignment changes with card placement, never duplicates
+                        -- a payment, and follows each application's chosen effect.
+                        ---@type integer|nil
+                        local useIndex=1
+                        if repeated~=nil then
+                            if isWound then
+                                useIndex=nil
+                                for index=1,repeated.count do
+                                    if woundUse[index]~=true then useIndex=index break end
+                                end
+                            else
+                                useIndex=cardUse
+                                cardUse=cardUse%repeated.count+1
+                            end
+                        end
+                        if useIndex~=nil then
+                            discarded[target.guid]=source.guid
+                            connect(source,target)
+                            if isWound then
+                                woundPayments=woundPayments+1
+                                woundUse[useIndex]=true
+                            end
+                            bonus=bonus+spec.perCard
+                            if perUse~=nil then
+                                perUse[useIndex]=(perUse[useIndex] or 0)+spec.perCard
+                            end
+                        end
+                    end
+                end
+                if bonus>0 then
+                    discardBoostBySource[source.guid]=perUse or bonus
+                end
+                end
+            end
+        end
+        return links,boostBy,boostSource,discarded,hasDiscard,linkedCardBySource,
+            repeatByTarget,discardBoostBySource
+    end
+
+    return resolveActionLinks
+end
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.CardEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Evaluate played card effects and sideways resources using the coordinator's
+-- existing choice, terrain, payment and combat helpers. No scanning, UI or
+-- lifecycle ownership is transferred here; game data is read live.
+local highlightPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
+return function(deps)
+    local trackerPrivate=deps.trackerPrivate
+    local combatConfig=deps.combatConfig
+    local chosenEffect=deps.chosenEffect
+    local cardPosture=deps.cardPosture
+    local cardCanPlaySideways=deps.cardCanPlaySideways
+    local sideChoices=deps.sideChoices
+    local currentLandBlockValue=deps.currentLandBlockValue
+    local resourceCardsUsesDayMana=deps.resourceCardsUsesDayMana
+    local applyLinkedResourceBonus=deps.applyLinkedResourceBonus
+    local effectHasTrackedResource=deps.effectHasTrackedResource
+    local cardTerrainEffects=deps.cardTerrainEffects
+    local terrainEffectActive=deps.terrainEffectActive
+    local choiceCategory=deps.choiceCategory
+    local resourceCardsMoveRole=deps.resourceCardsMoveRole
+
+    -- One sideways calculator for ordinary Actions and Skill-linked exceptions.
+    -- A linked Skill changes the value, not the player's chosen resource.
+    local function calculateSideways(card,known,skillLink)
+        local choice=chosenEffect(card.guid,false,trackerPrivate.sidewaysChoices,true)
+        local resources=nil
+        if choice~=nil then
+            resources={}
+            for category,value in pairs(choice) do
+                resources[category]=value*(skillLink~=nil and skillLink.sidewaysValue or 1)
+            end
+        end
+        local linked=skillLink~=nil
+        local linkedObjects={}
+        if linked then
+            linkedObjects[1]=skillLink.skillGUID
+            if skillLink.manaGUID~=nil then linkedObjects[2]=skillLink.manaGUID end
+        end
+        return {guid=card.guid,kind="card",known=known,complete=choice~=nil,powered=linked,
+            links=linkedObjects,
+            linkedSkill=linked and skillLink.skillGUID or nil,
+            status=linked and "purple" or (choice~=nil and "green" or "yellow"),
+            resources=resources}
+    end
+
+    local function calculateCard(card,manaPowered,linkedBoost,linked,discardTarget,hasDiscard,skillLink,linkedChoices,repeatLink,discardBonus,woundCount,enemyIconBonus,spellCastPaid)
+        local data=gameCards[card.guid]
+        local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+        local known=data~=nil
+        -- A half Banner is an attached Unit accessory, NOT a played Artifact.
+        -- In particular Banner of Command must not award its Break Fame +2 or
+        -- its full-card Influence 4 when the Command source is flipped/spent.
+        local attachedResult=trackerPrivate.bannerAttachedCardResult(card.guid)
+        if attachedResult~=nil then return attachedResult end
+        local tracked=data==nil or data.resourceTracked~=false
+        local powered=manaPowered or linkedBoost~=nil
+        if repeatLink~=nil then powered=repeatLink.powered end
+        local posture=cardPosture(card)
+        -- A non-resource Action is neutral upright, but still gives the standard
+        -- selectable +1 when played sideways like any other non-Wound Action.
+        if data~=nil and data.resourceAlwaysNeutral==true and posture~="sideways" then
+            return {guid=card.guid,known=true,complete=true,powered=powered,
+                links=linked,status=#linked>0 and "purple" or "blue",resources=nil,
+                repeatCount=repeatLink~=nil and repeatLink.count or nil,
+                repeatLink=repeatLink}
+        end
+        -- Artifacts use the saved Break decision; face-down Actions stay
+        -- inert unless they are the Action selected by Maximal Effect.
+        local artifactPlayed=known and data.cardType=="Artifact" and rule~=nil
+            and rule.artifactMode==true
+        local faceUp=(card.is_face_down~=true or repeatLink~=nil or artifactPlayed)
+            and posture=="upright"
+        -- Any non-Wound card played at 90 degrees has one generic resource,
+        -- irrespective of its printed card effect. It requires an explicit choice.
+        if posture=="sideways" and cardCanPlaySideways(card) then
+            return calculateSideways(card,known,skillLink)
+        end
+        local sideTracked=tracked and not (not powered and rule~=nil and rule.normalTrackerNeutral==true)
+        local choices=linkedChoices or sideChoices(rule,powered)
+        local chosen=chosenEffect(card.guid,powered,choices)
+        local usesTerrainBlock=chosen~=nil and chosen.terrainBlock==true
+        if usesTerrainBlock then
+            local value=currentLandBlockValue()
+            if value~=nil then
+                chosen=resourceCardsUsesDayMana() and {blockFire=value} or {blockIce=value}
+            else
+                -- Terrain not yet determinable. Preserve the B selection, but
+                -- do not invent a Block amount; show yellow until the next scan.
+                chosen=nil
+            end
+        end
+        local choicePending=choices~=nil and #choices>1 and chosen==nil
+        local statePartial=rule~=nil and ((powered and rule.poweredPartial==true)
+            or (not powered and rule.normalPartial==true)) and chosen==nil
+        local base=chosen or (rule~=nil and (powered and rule.powered or rule.normal) or nil)
+        if base~=nil and rule~=nil and rule.blockedEnemyAttackBonus~=nil then
+            local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+            local count=active~=nil and (combatConfig.blockedEnemyCounts[active.seatPos] or 0) or 0
+            local perEnemy=powered and rule.blockedEnemyAttackBonus.powered
+                or rule.blockedEnemyAttackBonus.normal
+            local adjusted={}
+            for key,value in pairs(base) do adjusted[key]=value end
+            adjusted.attack=(adjusted.attack or 0)+count*(perEnemy or 0)
+            base=adjusted
+        end
+        if base~=nil and rule~=nil and rule.woundBonus~=nil and woundCount~=nil then
+            local perWound=powered and rule.woundBonus.powered or rule.woundBonus.normal
+            base={influence=(base.influence or 0)+woundCount*perWound}
+        end
+        if powered and base~=nil and rule~=nil and rule.enemyIconBlock
+            and enemyIconBonus~=nil then
+            base={blockIce=(base.blockIce or 0)+enemyIconBonus}
+        end
+        -- A discard is an actual cost of Improvisation, even when its strong side
+        -- came free from Concentration/Will Focus.
+        -- Spells on the table may be discarded or merely displayed. Their printed
+        -- effect is played only after a linked mana matches the Spell's own colour
+        -- (or Daytime Gold). Black alone can indicate a strong side, not a cast.
+        local costPaid=(data==nil or data.cardType~="Spell" or spellCastPaid==true)
+            and (rule==nil or rule.requiredLink==nil or hasDiscard==true
+                or (powered and rule.strongNoDiscard==true))
+            and (rule==nil or not rule.artifactMode or rule.discardBoost==nil
+                or powered or discardBonus~=nil)
+        local canApply=not discardTarget or repeatLink~=nil
+        local effects=sideTracked and faceUp and costPaid and canApply
+            and applyLinkedResourceBonus(base,linkedBoost) or nil
+        local invalidComposite=repeatLink~=nil and not combatConfig.compositePhasesMatch(
+            card.guid,powered,choices,repeatLink)
+        if invalidComposite then
+            canApply=false
+            effects=nil
+        end
+        if effects~=nil and repeatLink~=nil then
+            -- Repeated choices are independent. A copied Ritual Attack can use
+            -- differently coloured discarded cards on its separate applications.
+            -- Numeric resources join the SAME composite effect / enemy target.
+            local repeated={}
+            if repeatLink.options~=nil or (choices~=nil and #choices>1) then
+                for index=1,repeatLink.count do
+                    local options=repeatLink.options~=nil and repeatLink.options[index] or choices
+                    local single=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
+                    if single~=nil then
+                        for category,value in pairs(single) do
+                            if trackerPrivate.totalsKeys[category] and type(value)=="number" then
+                                repeated[category]=(repeated[category] or 0)+value
+                            end
+                        end
+                    end
+                end
+            else
+                for category,value in pairs(effects) do
+                    repeated[category]=(trackerPrivate.totalsKeys[category] and type(value)=="number")
+                        and value*repeatLink.count or value
+                end
+            end
+            effects=repeated
+        end
+        -- Each Maximal Effect application chooses its own Stout Resolve resource
+        -- and pays its own discarded cards. A single pooled bonus applied to every
+        -- resource family would create points when uses select different resources.
+        if effects~=nil and discardBonus~=nil then
+            local adjusted={}
+            for category,value in pairs(effects) do adjusted[category]=value end
+            if type(discardBonus)=="table" and repeatLink~=nil then
+                for index=1,repeatLink.count do
+                    local amount=discardBonus[index] or 0
+                    if amount>0 then
+                        local options=repeatLink.options~=nil and repeatLink.options[index] or choices
+                        local selected=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
+                        if selected~=nil then
+                            for category,value in pairs(selected) do
+                                if trackerPrivate.totalsKeys[category] and type(value)=="number" then
+                                    adjusted[category]=(adjusted[category] or 0)+amount
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            elseif type(discardBonus)=="number" and discardBonus>0 then
+                for category,value in pairs(effects) do
+                    if trackerPrivate.totalsKeys[category] and type(value)=="number" then
+                        adjusted[category]=value+discardBonus
+                    end
+                end
+            end
+            effects=adjusted
+        end
+        -- Refreshing Walk may be played for Move during combat, but its Heal
+        -- is unavailable in that role. Apply after linked bonuses/repeats and
+        -- never mutate the shared printed definition or suppress sideways play.
+        if rule~=nil and rule.combatMoveSuppressHealing==true and effects~=nil
+            and (tonumber(effects.move) or 0)>0
+            and resourceCardsMoveRole(card.guid,true)=="combat" then
+            local adjusted={}
+            for category,value in pairs(effects) do
+                if category~="healing" then adjusted[category]=value end
+            end
+            effects=adjusted
+        end
+        -- A card's other unimplemented options do not make its currently selected
+        -- *known* resource effect uncertain. Keep the first option as the fast,
+        -- green default; only a genuinely unresolved selected effect stays yellow.
+        local knownSelectedOption=chosen~=nil and effectHasTrackedResource(chosen)
+        local complete=sideTracked and base~=nil and not choicePending and not statePartial
+            and not invalidComposite
+            and (rule==nil or rule.partial~=true or knownSelectedOption)
+            and (rule==nil or rule.woundBonus==nil or woundCount~=nil)
+            and (rule==nil or rule.enemyIconBlock~=true or not powered
+                or enemyIconBonus~=nil)
+            and faceUp and costPaid and canApply
+        local choiceIsUntracked=chosen~=nil and not effectHasTrackedResource(chosen)
+        -- Recognised movement rules change the calculator even without supplying
+        -- numeric Move. Show green when the paid, selected side has such an effect.
+        -- For example, Space Bending is green, but Time Bending stays neutral
+        -- until its distinct stronger-side effect is supported.
+        local scriptedMovement=rule~=nil and rule.movementEffects~=nil
+            and (powered and rule.movementEffects.powered
+                or (not powered and rule.movementEffects.normal))
+        local scriptedTerrain=false
+        for _,effect in ipairs(cardTerrainEffects(rule,powered) or {}) do
+            if terrainEffectActive(effect) then scriptedTerrain=true break end
+        end
+        local recognized=known and sideTracked and posture~="discard"
+            and not (choiceIsUntracked and costPaid and not scriptedMovement and not scriptedTerrain)
+        local status=highlightPolicy.certainty(recognized,complete)
+        -- The printed crystal gain on Savage Harvesting is deliberately manual.
+        -- Move is still counted, but a green "fully understood" highlight would lie.
+        -- Golden Grail's basic Fame is complete once both Heal points are confirmed;
+        -- its stronger-side card draws still require manual resolution.
+        if rule~=nil and rule.manualSecondary~=nil and status=="green"
+            and not (rule.grailFamePerHealing~=nil and not powered
+                and gStates~=nil and gStates.artifactGrailHealingUsed~=nil
+                and (tonumber(gStates.artifactGrailHealingUsed[card.guid]) or 0)>=2) then
+            status="yellow"
+        end
+        -- Linking information is more valuable than the underlying certainty colour.
+        if #linked>0 then status="purple" end
+        local fameRepSide=rule~=nil and rule.fameRep~=nil and faceUp and costPaid and canApply
+            and (powered and rule.fameRep.powered or not powered and rule.fameRep.normal) or nil
+        if fameRepSide~=nil and repeatLink~=nil then
+            local multiplied={}
+            for key,value in pairs(fameRepSide) do
+                multiplied[key]=type(value)=="number" and value*repeatLink.count or value
+            end
+            fameRepSide=multiplied
+        end
+        -- Heroic Tale credits all recruitment events this turn, even if the
+        -- recruited Unit was subsequently disbanded. Only the upright paid
+        -- card contributes; returning it or changing its side is reversible.
+        if complete and rule~=nil and rule.recruitmentReward~=nil
+            and unitRecruitmentCount~=nil and unitRecruitmentReward~=nil then
+            local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+            if active~=nil then
+                local earned=unitRecruitmentReward(rule.recruitmentReward,powered,
+                    unitRecruitmentCount(active.seatPos),repeatLink~=nil and repeatLink.count or 1)
+                if earned~=nil then
+                    fameRepSide={fame=(fameRepSide~=nil and fameRepSide.fame or 0)+earned.fame,
+                        rep=(fameRepSide~=nil and fameRepSide.rep or 0)+earned.rep}
+                end
+            end
+        end
+        -- Fame/Reputation earned only when the calculator shows this source's group defeated.
+        local defeatSide=rule~=nil and rule.defeatFameRep~=nil and faceUp and costPaid and canApply
+            and (powered and rule.defeatFameRep.powered or not powered and rule.defeatFameRep.normal) or nil
+        if defeatSide~=nil then
+            local repeats=repeatLink~=nil and repeatLink.count or 1
+            if defeatSide.choice~=nil then
+                if repeatLink~=nil then
+                    repeats=0
+                    for index=1,repeatLink.count do
+                        local options=repeatLink.options~=nil and repeatLink.options[index] or choices
+                        local selected=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
+                        if selected~=nil and choiceCategory(selected)==defeatSide.choice then
+                            repeats=repeats+1
+                        end
+                    end
+                elseif chosen==nil or choiceCategory(chosen)~=defeatSide.choice then
+                    repeats=0
+                end
+            end
+            if repeats==0 then defeatSide=nil
+            elseif repeats>1 then
+                local scaled={}
+                for key,value in pairs(defeatSide) do
+                    scaled[key]=type(value)=="number" and value*repeats or value
+                end
+                defeatSide=scaled
+            end
+        end
+        -- Each copied automatic application can earn its own printed bonus.
+        -- Manual choices already include their bonus and must not get it twice.
+        local woundAttack
+        if complete and rule~=nil and rule.combatWoundAttack~=nil then
+            local copies=0
+            if repeatLink~=nil then
+                for index=1,repeatLink.count do
+                    local options=repeatLink.options~=nil and repeatLink.options[index] or choices
+                    local option=combatConfig.repeatChoiceFor(card.guid,powered,options,index)
+                    if option~=nil and option.key=="autoWounds" then copies=copies+1 end
+                end
+            elseif chosen~=nil and chosen.key=="autoWounds" then copies=1 end
+            if copies>0 then
+                local spec=rule.combatWoundAttack
+                woundAttack={maxWounds=powered and spec.poweredMax or spec.normalMax,
+                    perWound=spec.perWound,copies=copies}
+            end
+        end
+        -- Preserve the physical source type for phase rules (Knockout and
+        -- Paralysis invalidate only non-Wound hand-card Attacks, not Units/Skills).
+        return {guid=card.guid,kind="card",known=known,complete=complete,powered=powered,fameRep=fameRepSide,
+            conditionalFireAttack=complete and not powered and chosen~=nil
+                and chosen.conditionalFireAttack or nil,
+            flameWave=complete and powered and rule~=nil and rule.poweredEnemyBonus~=nil,
+            explosiveBolt=complete and powered and rule~=nil and rule.defeatArmourReduce or nil,
+            dodgeConditional=complete and rule~=nil and rule.conditionalAttackNoWounds==true,
+            combatWoundAttack=woundAttack,
+            combatConversion=complete and rule~=nil and rule.combatConversion or nil,
+            defeatFameRep=defeatSide,splitTargets=chosen~=nil and chosen.splitTargets or nil,
+            repeatBlocks=chosen~=nil and chosen.repeatBlocks or nil,
+            variableEnemyBlockBonus=complete and powered and rule~=nil and rule.enemyIconBlock==true
+                and repeatLink==nil and (tonumber(enemyIconBonus) or 0) or nil,
+            swiftDouble=complete and rule~=nil and rule.swiftDouble==true,
+            excessBlockArmour=complete and powered and rule~=nil
+                and rule.excessBlockArmour==true,
+            links=linked,status=status,resources=effects,
+            usesTerrainBlock=usesTerrainBlock and faceUp and costPaid and canApply,
+            repeatCount=repeatLink~=nil and repeatLink.count or nil,
+            compositeAction=linkedBoost~=nil or repeatLink~=nil,
+            repeatLink=repeatLink,incompatibleComposite=invalidComposite}
+    end
+
+    return {calculateSideways=calculateSideways,calculateCard=calculateCard}
+end
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Physical geometry and object recognition shared by Resource Tracker scans and linking.
+-- These are geometric observations only: the coordinator owns actual zone
+-- membership, eligibility, relocation and mana-payment decisions.
+
+-- Separate the three physical orientations. A tilted card is paid as a
+-- discard (typically 45 degrees); a fully sideways card gives any basic 1.
+-- Reducing modulo 180 handles the face-up cards' normal Y=180 orientation.
+local function cardRotationOffset(card)
+    local y=card.getRotation()[2]%180
+    return math.min(y,180-y)
+end
+
+local function cardPosture(card)
+    local tilt=cardRotationOffset(card)
+    if tilt<25 then return "upright" end
+    if tilt<=70 then return "discard" end
+    return "sideways"
+end
+
+-- Read a scripting zone's transform, not its (potentially zero-sized)
+-- collider bounds. Sharing this X/Z test keeps Card, Skill, Reward and enemy
+-- recovery consistent, including rotated play and unit zones.
+local function zoneFootprintContainsXZ(obj,zone)
+    if obj==nil or zone==nil then return false end
+    local center,size=zone.getPosition(),zone.getScale()
+    if center==nil or size==nil then return false end
+    local pos=obj.getPosition()
+    local x,z=pos.x or pos[1],pos.z or pos[3]
+    local cx,cz=center.x or center[1],center.z or center[3]
+    local width,depth=size.x or size[1],size.z or size[3]
+    if x==nil or z==nil or cx==nil or cz==nil
+        or width==nil or depth==nil or width<=0 or depth<=0 then return false end
+    local rotation=zone.getRotation~=nil and zone.getRotation() or nil
+    local yaw=math.rad(rotation~=nil and (rotation.y or rotation[2]) or 0)
+    local cosYaw,sinYaw=math.cos(yaw),math.sin(yaw)
+    local dx,dz=x-cx,z-cz
+    local localX=dx*cosYaw-dz*sinYaw
+    local localZ=dx*sinYaw+dz*cosYaw
+    return math.abs(localX)<width*0.5 and math.abs(localZ)<depth*0.5
+end
+
+local function footprint(obj)
+    local position=obj.getPosition()
+    local bounds=obj.getBounds()
+    local size=bounds~=nil and bounds.size or nil
+    local x=size~=nil and size[1] or 2
+    local z=size~=nil and size[3] or 3
+    return {x=position[1],z=position[3],halfX=math.max(0.4,x*0.5),halfZ=math.max(0.5,z*0.5)}
+end
+
+local function overlaps(a,b)
+    -- Strict overlap, not merely touching edges. Each card can link several others.
+    return math.abs(a.x-b.x)<(a.halfX+b.halfX)*0.92
+       and math.abs(a.z-b.z)<(a.halfZ+b.halfZ)*0.92
+end
+
+local function overlapArea(a,b)
+    if not overlaps(a,b) then return 0 end
+    local width=math.max(0,math.min(a.x+a.halfX,b.x+b.halfX)-math.max(a.x-a.halfX,b.x-b.halfX))
+    local depth=math.max(0,math.min(a.z+a.halfZ,b.z+b.halfZ)-math.max(a.z-a.halfZ,b.z-b.halfZ))
+    return width*depth
+end
+
+local function manaColor(obj)
+    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
+    if isManaTokenFigurine(obj) then return manaTokenColor(obj) end
+    if obj.type=="Dice" then
+        -- Treat released dice like crystals: a slight physical wobble can
+        -- leave resting=false indefinitely, even when the visible face is stable.
+        -- Still exclude scripted smooth movement while reading the face.
+        if obj.isSmoothMoving() then return nil end
+        local face=obj.getRotationValue()
+        if type(face)=="string" then return face:match("^([%a]+) Mana$") end
+    end
+    return nil
+end
+
+-- Placement and resource links use X/Z, so vertical falling or a slightly
+-- rocking die does not delay an otherwise released object.
+local function readyForXZ(obj)
+    return obj~=nil and (obj.held_by_color==nil or obj.held_by_color=="")
+        and not obj.isSmoothMoving()
+end
+
+-- Reuse the same stable identifiers as Skills and Combat's faction reward cleanup.
+-- No name/description guessing for Skills, Units or Faction Rewards.
+local factionRewardNotes={
+    ["Dark Crusader Reward"]="Dark",
+    ["Elementalist Reward"]="Elem",
+    ["Apocalypse Cult Reward"]="Apoc",
+    ["Council of the Void Reward"]="Coun"
+}
+
+-- Original container GUIDs collide across factions in the pushed JSON.
+-- Front-art image hashes are independent of translated names and survive
+-- regenerated GUIDs when a token is extracted from a bag.
+local function factionRewardForObject(obj)
+    if obj==nil or factionRewardNotes[obj.getGMNotes()]==nil then return nil end
+    local custom=obj.getCustomObject()
+    local image=custom~=nil and custom.image or nil
+    local hash=type(image)=="string" and image:match("([0-9A-Fa-f]+)/?$") or nil
+    local definition=hash~=nil and factionRewardResourceByImage[hash:upper()] or nil
+    if definition~=nil and definition.notes==obj.getGMNotes() then return definition end
+    return factionRewardResourceByGUID[obj.getGMNotes()..":"..obj.guid]
+end
+
+local function resourceObjectKind(obj)
+    if obj==nil then return nil end
+    if zigguratPyramidSourceSpent~=nil and zigguratPyramidSourceSpent(obj.guid) then return nil end
+    if skillTokens[obj.guid]~=nil then return "skill" end
+    if obj.getGMNotes()=="Puppet Master" then return "puppet" end
+    if obj.type=="Card" then
+        local data=gameCards[obj.guid]
+        if data~=nil then
+            if data.cardType=="Regular Unit" or data.cardType=="Elite Unit" then return "unit" end
+            return "card"
+        end
+        -- Wounds/Quests are not unknown resource cards.
+        local notes=obj.getGMNotes()
+        if notes=="Wound" then return "wound" end
+        if notes=="Quest" then return nil end
+        return "card"
+    end
+    if manaColor(obj)~=nil then return "mana" end
+    if factionRewardNotes[obj.getGMNotes()]~=nil then return "factionReward" end
+    return nil
+end
+
+return {
+    cardPosture=cardPosture,
+    zoneFootprintContainsXZ=zoneFootprintContainsXZ,
+    footprint=footprint,
+    overlaps=overlaps,
+    overlapArea=overlapArea,
+    manaColor=manaColor,
+    readyForXZ=readyForXZ,
+    factionRewardForObject=factionRewardForObject,
+    resourceObjectKind=resourceObjectKind
+}
 
 end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Interface.UnitControls", function(require, _LOADED, __bundle_register, __bundle_modules)
@@ -65212,7 +61322,8 @@ return function(deps)
                 ..tostring(conversion.attack)..":"..tostring(conversion.ranged)..":"
                 ..tostring(conversion.block)..":"..tostring(conversion.element)
                 ..":"..table.concat(conversion.blockUses or {},",")
-                ..":"..table.concat(conversion.elementUses or {},",")) or "")
+                ..":"..table.concat(conversion.elementUses or {},",")
+                ..":"..tostring(choiceExpandedByGUID[card.guid])) or "")
             ..(special~=nil and (":START:"..tostring(special.interaction)..":"
                 ..tostring(special.recruited)..":"..tostring(special.terrain)) or "")
             ..":RECRUIT_COUNT:"..tostring(recruitmentCount)
@@ -65241,7 +61352,13 @@ return function(deps)
                     or attr.id:find("^AttackAssignmentSource_")~=nil) then table.remove(xml,i) end
         end
         local otherControlCount=#xml
-        if conversionValid then visibleAssets[#visibleAssets+1]="target" end
+        if conversionValid then
+            visibleAssets[#visibleAssets+1]="target"
+            if powered and rule.combatConversion=="diplomacy" then
+                visibleAssets[#visibleAssets+1]="block"
+                visibleAssets[#visibleAssets+1]="influence"
+            end
+        end
         if rule~=nil and rule.dodgeAttackSplit and combatCalcOn
             and posture=="upright" and resources~=nil then
             visibleAssets[#visibleAssets+1]="attackReduction"
@@ -65253,6 +61370,60 @@ return function(deps)
             visibleAssets[#visibleAssets+1]="target"
         end
         local assets,blocked=resourceCardsChoiceAssetsFor(card.UI,visibleAssets)
+        local function optionButton(entry,buttonId,x,buttonY,active,callback)
+            local category=entry.category
+            local icon=resourceCardsChoiceIcon(entry.icon)
+            if icon~=nil and blocked[icon.name] then icon=nil end
+            local button={tag="Button",attributes={
+                id=buttonId,onClick=callback,
+                position=tostring(x).." "..tostring(buttonY).." "..buttonDepth,
+                rotation=uiRotation,width=90,height=90,
+                scale=buttonScale,
+                colors=active and "#387D30|#4CA940|#387D30|#387D30"
+                    or "#454D5D|#69798E|#444C63|#454D5D",
+                fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
+            },value=icon==nil and (choiceLetters[category]
+                or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
+            if icon~=nil then
+                if entry.stackedIcons~=nil then
+                    button.children={}
+                    -- Listed back to front: later icons draw over earlier ones.
+                    for _,stackedIcon in ipairs(entry.stackedIcons) do
+                        local stackedAsset=resourceCardsChoiceIcon(stackedIcon)
+                        if stackedAsset~=nil and not blocked[stackedAsset.name] then
+                            local badge=entry.influenceBadge and stackedIcon=="influence"
+                            button.children[#button.children+1]={tag="Image",attributes={
+                                image=stackedAsset.name,width=badge and 48 or 82,height=badge and 48 or 82,
+                                rectAlignment=badge and "UpperRight" or nil,
+                                preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}
+                        end
+                    end
+                else
+                    button.children={{tag="Image",attributes={
+                        image=icon.name,width=82,height=82,preserveAspect="true",
+                        raycastTarget="false",color="#FFFFFF"}}
+                    }
+                end
+                local mark=entry.iconOverlay
+                if mark==nil and (category=="fireAttack" or category=="fireBlock") then
+                    mark="F" -- Existing Battle Versatility fire icons.
+                end
+                if mark~=nil then
+                    button.children[#button.children+1]={tag="Text",attributes={
+                        text=mark,width=82,height=82,
+                        alignment=entry.iconOverlayAlignment or "MiddleCenter",
+                        fontSize=tonumber(entry.iconOverlaySize) or 62,
+                        fontStyle="Bold",color=entry.iconOverlayColor or "#FF564A",
+                        outline="#1C1514",outlineSize="2 -2",
+                        raycastTarget="false"}}
+                end
+            end
+            if entry.roleBadge~=nil then
+                button.children=button.children or {}
+                button.children[#button.children+1]=moveOptions.badgeNode(entry.roleBadge)
+            end
+            return button
+        end
         local multi=#rows>1
         for rowPosition,row in ipairs(rows) do
             local columns,columnByCategory={},{}
@@ -65292,61 +61463,14 @@ return function(deps)
                     buttonY=0
                 end
                 local active=category==row.selected
-                local icon=resourceCardsChoiceIcon(entry.icon)
-                if icon~=nil and blocked[icon.name] then icon=nil end
                 local buttonId="ResourceCardChoice_"..card.guid.."_"
                     ..(row.index>0 and ("set"..row.index.."_")
                         or row.index<0 and ("rep"..(-row.index).."_") or "")..category
                 -- Fixed copied effects still need a visible icon in each row.
                 -- It is deliberately not clickable: there is no alternative.
                 if #row.entries>1 or (repeatLink~=nil and repeatLink.count>1) then
-                    local button={tag="Button",attributes={
-                        id=buttonId,onClick=#row.entries>1
-                            and "global/resourceCardsChoiceClicked" or nil,
-                        position=tostring(x).." "..tostring(buttonY).." "..buttonDepth,
-                        rotation=uiRotation,width=90,height=90,
-                        scale=buttonScale,
-                        colors=active and "#387D30|#4CA940|#387D30|#387D30"
-                            or "#454D5D|#69798E|#444C63|#454D5D",
-                        fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
-                    },value=icon==nil and (choiceLetters[category]
-                        or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
-                    if icon~=nil then
-                        if entry.stackedIcons~=nil then
-                            button.children={}
-                            -- Listed back to front: later icons draw over earlier ones.
-                            for _,stackedIcon in ipairs(entry.stackedIcons) do
-                                local stackedAsset=resourceCardsChoiceIcon(stackedIcon)
-                                if stackedAsset~=nil and not blocked[stackedAsset.name] then
-                                    button.children[#button.children+1]={tag="Image",attributes={
-                                        image=stackedAsset.name,width=82,height=82,
-                                        preserveAspect="true",raycastTarget="false",color="#FFFFFF"}}
-                                end
-                            end
-                        else
-                            button.children={{tag="Image",attributes={
-                                image=icon.name,width=82,height=82,preserveAspect="true",
-                                raycastTarget="false",color="#FFFFFF"}}
-                            }
-                        end
-                        local mark=entry.iconOverlay
-                        if mark==nil and (category=="fireAttack" or category=="fireBlock") then
-                            mark="F" -- Existing Battle Versatility fire icons.
-                        end
-                        if mark~=nil then
-                            button.children[#button.children+1]={tag="Text",attributes={
-                                text=mark,width=82,height=82,
-                                alignment=entry.iconOverlayAlignment or "MiddleCenter",
-                                fontSize=tonumber(entry.iconOverlaySize) or 62,
-                                fontStyle="Bold",color=entry.iconOverlayColor or "#FF564A",
-                                outline="#1C1514",outlineSize="2 -2",
-                                raycastTarget="false"}}
-                        end
-                    end
-                    if entry.roleBadge~=nil then
-                        button.children=button.children or {}
-                        button.children[#button.children+1]=moveOptions.badgeNode(entry.roleBadge)
-                    end
+                    local button=optionButton(entry,buttonId,x,buttonY,active,
+                        #row.entries>1 and "global/resourceCardsChoiceClicked" or nil)
                     -- Text-only alternatives (e.g. Chivalry's Reputation choice) are
                     -- real buttons even when no custom icon asset exists.
                     xml[#xml+1]=button
@@ -65496,10 +61620,8 @@ return function(deps)
                     children=children}
             end
         end
-        -- Two small pool-allocation counters on Agility (Attack/Ranged), or one
-        -- on Diplomacy (Block). Left click spends; right click returns points.
-        -- Converted points remain independently targetable from the printed Move
-        -- or Influence resource. No other printed card is duplicated.
+        -- Target permissions fill the current deficit automatically. No
+        -- fixed conversion counter is required, even before any pool exists.
         if conversionValid and conversion~=nil then
             local agility=rule.combatConversion=="agility"
             local multiDiplomacy=not agility and repeatLink~=nil
@@ -65508,6 +61630,7 @@ return function(deps)
                 {{part="Attack",value=conversion.attack,label="A",x=-145,y=135},
                  {part="Ranged",value=conversion.ranged,label="R",x=15,y=135}}
                 or {{part="Block",value=conversion.block,label="B",x=-80,y=135}}
+            if agility and not powered then controls={controls[1]} end
             if multiDiplomacy then
                 controls={}
                 for index=1,repeatLink.count do
@@ -65519,15 +61642,31 @@ return function(deps)
                 end
             end
             for _,control in ipairs(controls) do
-                xml[#xml+1]={tag="Button",attributes={
-                    id="ResourceCardChoice_"..card.guid.."_convert"..control.part,
-                    onClick="global/resourceCardsConversionClicked",
-                    position=tostring(control.x).." "..tostring(control.y).." "..buttonDepth,
-                    rotation=uiRotation,width=125,height=90,scale="0.30 0.30",
-                    fontSize=55,colors="#454D5D|#69798E|#444C63|#454D5D",
-                    textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                    value=control.label..tostring(control.value)}
-                if control.value>0 then
+                local suffix=control.index~=nil and tostring(control.index) or ""
+                local elementRow="convertElement"..suffix
+                local elemental=not agility and powered
+                local expanded=elemental and choiceExpandedByGUID[card.guid]==elementRow
+                local optionX=multiDiplomacy and 44 or (#rows>0 and -88 or 0)
+                local targetY=multiDiplomacy and control.y or -12
+                if elemental then
+                    local selected=control.index~=nil and ((conversion.elementUses or {})[control.index] or "F")
+                        or conversion.element
+                    selected=selected=="I" and "I" or "F"
+                    for index,element in ipairs(expanded and {"F","I"} or {selected}) do
+                        local fire=element=="F"
+                        local x=optionX
+                        if expanded then
+                            x=multiDiplomacy and (optionX+(index-1)*buttonSpacing)
+                                or (optionX+(index-1.5)*buttonSpacing)
+                        end
+                        xml[#xml+1]=optionButton({category=fire and "fireBlock" or "iceBlock",
+                            icon="block",stackedIcons={"block","influence"},influenceBadge=true,
+                            iconOverlay=element,iconOverlayColor=fire and "#FF564A" or "#358BFF"},
+                            "ResourceCardChoice_"..card.guid.."_convert"..(fire and "Fire" or "Ice")..suffix,
+                            x,targetY,element==selected,"global/resourceCardsConversionClicked")
+                    end
+                end
+                if not expanded then
                     local targetAsset=resourceCardsChoiceIcon("target")
                     local children={}
                     if targetAsset~=nil and not blocked[targetAsset.name] then
@@ -65535,47 +61674,37 @@ return function(deps)
                             image=targetAsset.name,width=78,height=78,
                             preserveAspect="true",raycastTarget="false"}}
                     end
+                    -- Use the normal card targeting row, not the counter's
+                    -- position in the printed rules text. Keep ordinary Move
+                    -- and Psychic Influence target buttons independently accessible.
+                    local targetX=multiDiplomacy and 66
+                        or (agility and (control.part=="Attack" and -66 or 66)
+                            or (elemental and (#rows>0 and -44 or 22) or (#rows>0 and -44 or 0)))
+                    if agility then
+                        children[#children+1]={tag="Text",attributes={
+                            text=control.label,width=82,height=82,fontSize=42,
+                            alignment="LowerRight",color="#FFFFFF",
+                            outline="#141820",outlineSize="2 -2",raycastTarget="false"}}
+                    end
                     xml[#xml+1]={tag="Button",attributes={
                         id="AttackAssignmentSource_"..card.guid.."_0_"
                             ..string.lower(control.part).."@convert"..control.part,
                         onClick="global/attackAssignmentSourceClicked",
-                        position=tostring(multiDiplomacy and 174 or control.x+73)
-                            .." "..tostring(control.y).." "..buttonDepth,
+                        position=tostring(targetX)
+                            .." "..tostring(targetY).." "..buttonDepth,
                         rotation=uiRotation,width=90,height=90,
                         scale="0.25 0.25",fontSize=60,
                         colors="#454D5D|#69798E|#444C63|#454D5D",
                         textColor="#FFFFFF",textAlignment="MiddleCenter"},
                         value=#children==0 and "T" or "",children=children}
                 end
-                if multiDiplomacy and powered then
-                    xml[#xml+1]={tag="Button",attributes={
-                        id="ResourceCardChoice_"..card.guid.."_convertElement"..control.index,
-                        onClick="global/resourceCardsConversionClicked",
-                        position="103 "..tostring(control.y).." "..buttonDepth,
-                        rotation=uiRotation,width=105,height=90,
-                        scale="0.30 0.30",fontSize=55,
-                        colors="#454D5D|#69798E|#444C63|#454D5D",
-                        textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                        value=conversion.elementUses~=nil
-                            and conversion.elementUses[control.index] or "F"}
-                end
-            end
-            if not agility and powered and not multiDiplomacy then
-                xml[#xml+1]={tag="Button",attributes={
-                    id="ResourceCardChoice_"..card.guid.."_convertElement",
-                    onClick="global/resourceCardsConversionClicked",
-                    position="100 135 "..buttonDepth,rotation=uiRotation,
-                    width=105,height=90,scale="0.30 0.30",fontSize=55,
-                    colors="#454D5D|#69798E|#444C63|#454D5D",
-                    textColor="#FFFFFF",textAlignment="MiddleCenter"},
-                    value=conversion.element}
             end
             xml[#xml+1]={tag="Text",attributes={
                 id="ResourceCardChoice_"..card.guid.."_convertHint",
                 position="0 190 "..buttonDepth,rotation=uiRotation,
                 width=300,height=50,scale="0.25 0.25",fontSize=45,
                 alignment="MiddleCenter",color="#E6E1D7",
-                raycastTarget="false",text="Left + / Right -"}}
+                raycastTarget="false",text="Left: replace / Right: add or remove"}}
         end
         -- A multi-attack target needs an explicit choice of which single Attack
         -- Battle Hardened will mitigate. The cycling button is on the Skill, not
@@ -66102,6 +62231,285 @@ return function(deps)
 end
 
 end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.ResourceChoices", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Resource choice policy: ranking, printed options and initial selection.
+-- The coordinator owns the selection table and may replace it on load/turn reset.
+-- Read it through getSelections rather than retaining an obsolete table reference.
+return function(trackerPrivate,getSelections,choiceLetters,cardPosture)
+    local resourceChoiceOrder={
+        move=1,siege=2,ranged=3,block=4,attack=5,influence=6,healing=7,heal=7,fame=8,
+        fireBlock=4,fireAttack=5,fireSiege=2,iceSiege=2
+    }
+    local resourceChoiceFamilies={"move","siege","ranged","block","attack","influence","healing"}
+    local function resourceChoiceRank(category,choice)
+        local rank=resourceChoiceOrder[category]
+        if rank~=nil then return rank end
+        -- Choices with non-resource keys (e.g. heal, combat, wound) retain
+        -- their unique callback IDs while sorting by what they contribute.
+        for i,family in ipairs(resourceChoiceFamilies) do
+            for resource,value in pairs(choice) do
+                if type(value)=="number" and (resource==family
+                    or (family=="healing" and resource=="healing")
+                    or (family=="siege" or family=="ranged"
+                        or family=="block" or family=="attack")
+                        and resource:sub(1,#family)==family) then
+                    return i
+                end
+            end
+        end
+        return #resourceChoiceFamilies+1
+    end
+    local function resourceChoiceColumn(category)
+        if category=="fireBlock" then return "block" end
+        if category=="fireAttack" then return "attack" end
+        if category=="fireSiege" or category=="iceSiege" then return "siege" end
+        return category
+    end
+    local function sideChoices(rule,powered)
+        if rule==nil then return nil end
+        -- Do not use 'powered and poweredChoices or normalChoices': Lua falls back
+        -- to normal choices when poweredChoices is nil, overriding a fixed powered
+        -- effect (e.g. Rage's Attack 4) with its unpowered Attack/Block 2 options.
+        if powered then return rule.poweredChoices end
+        return rule.normalChoices
+    end
+
+    local function choiceCategory(choice)
+        if type(choice)~="table" then return nil end
+        -- Two choices may provide the same resource at different values (e.g.
+        -- Blood Rage's Attack with/without a Wound). Their explicit key must
+        -- identify the button, rather than the first resource field in pairs().
+        if type(choice.key)=="string" then return choice.key end
+        for category in pairs(choice) do return category end
+        return nil
+    end
+
+    local function choiceAvailable(choices,category)
+        if choices==nil or category==nil then return false end
+        for _,effect in ipairs(choices) do
+            if choiceCategory(effect)==category then return true end
+        end
+        return false
+    end
+
+    -- A selected paid option is not proof of payment. Keep the physical
+    -- delivery receipt separately from reversible resource preferences.
+    -- Application one is shared by the ordinary and repeated card modes.
+    local function woundChoicePaid(guid,category,index)
+        local data=gameCards~=nil and gameCards[guid] or nil
+        local rule=data~=nil and cardResourceDefinitions[data.resourceKey] or nil
+        if rule==nil or rule.woundPaymentChoice==nil
+            or rule.woundPaymentChoice~=category then return true end
+        local receipts=gStates~=nil and gStates.cardWoundPayments or nil
+        local paid=receipts~=nil and receipts[guid] or nil
+        return paid~=nil and paid[tostring(index or 1)]~=nil
+    end
+
+    local pendingWoundPayments={}
+    local function payWoundChoice(guid,category,index,seat,color)
+        if woundChoicePaid(guid,category,index) then return true end
+        if gStates==nil or gStates.preEndTurn==true then return false end
+        local state=gStates
+        local turn=state.turnNumber
+        local row=tostring(index or 1)
+        local key=guid..":"..row
+        if pendingWoundPayments[key] then return false end
+        pendingWoundPayments[key]=true
+        -- A single Wound is acknowledged synchronously by the shared
+        -- delivery service; its settling callback never grants resources.
+        combatDealCalculatedWounds(seat,{{key=key,hand=1}},
+            function(_key,destination,woundGUID)
+                if gStates~=state or state.turnNumber~=turn or destination~="hand"
+                    or woundGUID==nil then return end
+                state.cardWoundPayments=state.cardWoundPayments or {}
+                local paid=state.cardWoundPayments[guid] or {}
+                paid[row]=woundGUID
+                state.cardWoundPayments[guid]=paid
+            end,
+            function(success,reason)
+                pendingWoundPayments[key]=nil
+                if not success then safeBroadcastToColor(reason,color,warningColor) end
+            end)
+        return woundChoicePaid(guid,category,index)
+    end
+
+    -- Use the first option on each card from the outset. A previously selected
+    -- resource is reused on both card sides whenever that side supports it;
+    -- otherwise display its first option without overwriting the preference.
+    local function currentChoice(guid,powered,choices,sideways)
+        if choices==nil or #choices==0 then return nil,nil end
+        local stored=getSelections()[guid]
+        if stored~=nil then
+            -- A separately selected sideways action takes priority while sideways;
+            -- upright/strong effects continue to use the printed-action preference.
+            local preferred=sideways and stored.sideways or nil
+            if not choiceAvailable(choices,preferred) then preferred=stored.effect end
+            if choiceAvailable(choices,preferred)
+                and (sideways or woundChoicePaid(guid,preferred,1)) then
+                for _,effect in ipairs(choices) do
+                    if choiceCategory(effect)==preferred then return effect,preferred end
+                end
+            end
+        end
+        local first=choices[1]
+        return first,choiceCategory(first)
+    end
+
+    local function chosenEffect(guid,powered,choices,sideways)
+        return currentChoice(guid,powered,choices,sideways)
+    end
+
+    -- Guess once for a newly played choice card. Compare the displayed Resource
+    -- Tracker family totals (including manual +/-), excluding this card's previous
+    -- contribution so it cannot vote for its own old selection.
+    local function trackerChoiceScores(guid,seatPos)
+        local tracker=gStates~=nil and gStates.resourceTracker or nil
+        local previous=resourceCardScanBySeat[seatPos]
+        local estimated=previous~=nil and previous.totals or {}
+        local record=previous~=nil and previous.cards[guid] or nil
+        local own=record~=nil and record.resources or {}
+        local scores={}
+        for _,family in ipairs(resourceChoiceFamilies) do
+            local value=0
+            for field,offset in pairs(tracker~=nil and tracker[family] or {}) do
+                -- Reputation and conquered-city shields are valid Interaction
+                -- Influence on their own, but are not a generated resource type
+                -- for guessing which action the player meant to play.
+                if family~="influence" or field=="generated" then
+                    value=value+offset
+                end
+            end
+            for _,totalKey in pairs(trackerPrivate.resourceTotalsKeyByField[family]) do
+                value=value+(estimated[totalKey] or 0)-(own[totalKey] or 0)
+            end
+            scores[family]=math.max(0,value)
+        end
+        return scores
+    end
+
+    -- First try to match a resource already contributed by an overlapping (or
+    -- closely adjacent) played card. Only the first guess uses this spatial hint:
+    -- selecting an option manually, lifting cards and using U/Place Under must
+    -- never reassign a previously chosen option.
+    trackerPrivate.nearbyCardChoice=function(card,choices,seatPos,cards,footprints,records)
+        local own=footprints[card.guid]
+        if own==nil then return nil end
+        local available={}
+        for _,choice in ipairs(choices) do
+            local category=choiceCategory(choice)
+            if category~=nil and choiceLetters[category]~=nil then
+                local rank=resourceChoiceRank(category,choice)
+                if rank<=#resourceChoiceFamilies and available[rank]==nil then
+                    available[rank]=category
+                end
+            end
+        end
+        if next(available)==nil then return nil end
+        local previous=resourceCardScanBySeat[seatPos]
+        local best=nil
+        for _,other in ipairs(cards) do
+            if other.guid~=card.guid and other.is_face_down~=true
+                and cardPosture(other)~="discard" then
+                local area=footprints[other.guid]
+                if area~=nil then
+                    local gapX=math.max(0,math.abs(own.x-area.x)-own.halfX-area.halfX)
+                    local gapZ=math.max(0,math.abs(own.z-area.z)-own.halfZ-area.halfZ)
+                    -- Allow a narrow gap beside a card, not unrelated cards elsewhere
+                    -- on the mat. Actual overlap always takes precedence over a gap.
+                    local reach=math.min(own.halfX,area.halfX)*0.5
+                    local gap=gapX*gapX+gapZ*gapZ
+                    if gap<=reach*reach then
+                        local record=records[other.guid]
+                            or (previous~=nil and previous.cards[other.guid] or nil)
+                        if record~=nil and record.complete==true
+                            and type(record.resources)=="table" then
+                            local overlapX=math.max(0,
+                                math.min(own.x+own.halfX,area.x+area.halfX)
+                                -math.max(own.x-own.halfX,area.x-area.halfX))
+                            local overlapZ=math.max(0,
+                                math.min(own.z+own.halfZ,area.z+area.halfZ)
+                                -math.max(own.z-own.halfZ,area.z-area.halfZ))
+                            local overlap=overlapX*overlapZ
+                            local distance=(own.x-area.x)^2+(own.z-area.z)^2
+                            for rank,category in pairs(available) do
+                                local amount=0
+                                for _,key in pairs(trackerPrivate.resourceTotalsKeyByField[resourceChoiceFamilies[rank]]) do
+                                    amount=amount+math.max(0,tonumber(record.resources[key]) or 0)
+                                end
+                                if amount>0 and (best==nil
+                                    or overlap>best.overlap
+                                    or (overlap==best.overlap and gap<best.gap)
+                                    or (overlap==best.overlap and gap==best.gap
+                                        and distance<best.distance)
+                                    or (overlap==best.overlap and gap==best.gap
+                                        and distance==best.distance and amount>best.amount)
+                                    or (overlap==best.overlap and gap==best.gap
+                                        and distance==best.distance and amount==best.amount
+                                        and (rank<best.rank or (rank==best.rank
+                                            and other.guid<best.guid)))) then
+                                    best={category=category,overlap=overlap,gap=gap,
+                                        distance=distance,amount=amount,rank=rank,guid=other.guid}
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return best~=nil and best.category or nil
+    end
+
+    local function guessInitialCardChoice(card,choices,seatPos,rule,sideways,cards,footprints,records)
+        -- A Wound-paid spell must be confirmed by the player, never guessed.
+        if rule~=nil and rule.woundConfirmation==true and not sideways then return end
+        local selectedResourceByGUID=getSelections()
+        if selectedResourceByGUID[card.guid]~=nil or choices==nil or #choices<2
+            or card.is_face_down==true then return end
+        local nearby=trackerPrivate.nearbyCardChoice(card,choices,seatPos,cards,footprints,records)
+        local best,bestValue,bestRank=nearby,nil,nil
+        if best==nil then
+            local scores=trackerChoiceScores(card.guid,seatPos)
+            for _,choice in ipairs(choices) do
+                local category=choiceCategory(choice)
+                local rank=resourceChoiceRank(category,choice)
+                if category~=nil and choiceLetters[category]~=nil
+                    and rank<=#resourceChoiceFamilies then
+                    local value=scores[resourceChoiceFamilies[rank]]
+                    if best==nil or value>bestValue or (value==bestValue and rank<bestRank) then
+                        best,bestValue,bestRank=category,value,rank
+                    end
+                end
+            end
+        end
+        -- Purely untracked choices (draw/other/etc.) retain their printed default.
+        if best==nil then return end
+        local selected={}
+        if sideways and not choiceAvailable(sideChoices(rule,false),best)
+            and not choiceAvailable(sideChoices(rule,true),best) then
+            selected.sideways=best
+        else
+            selected.effect=best
+        end
+        selectedResourceByGUID[card.guid]=selected
+    end
+
+    return {
+        resourceChoiceFamilies=resourceChoiceFamilies,
+        resourceChoiceRank=resourceChoiceRank,
+        resourceChoiceColumn=resourceChoiceColumn,
+        sideChoices=sideChoices,
+        choiceCategory=choiceCategory,
+        choiceAvailable=choiceAvailable,
+        currentChoice=currentChoice,
+        woundChoicePaid=woundChoicePaid,
+        payWoundChoice=payWoundChoice,
+        chosenEffect=chosenEffect,
+        trackerChoiceScores=trackerChoiceScores,
+        guessInitialCardChoice=guessInitialCardChoice
+    }
+end
+
+end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Cards.MovementEffects", function(require, _LOADED, __bundle_register, __bundle_modules)
 -- Resource Tracker movement effects. Static weather modifier records retain
 -- their identities across scans; live globals are read when calculating costs.
@@ -66217,6 +62625,263 @@ return {
     resourceCardsEffectiveTerrainCost=resourceCardsEffectiveTerrainCost,
     resourceCardsEffectiveExploreCost=resourceCardsEffectiveExploreCost
 }
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.AutomaticPools", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Automatic resource conversions are permissions to target, not fixed counters.
+-- A fresh plan consumes the underlying physical pools exactly once. The caller
+-- supplies the ordinary allocation and the real combat solvers as probes.
+local M={}
+
+local function copy(source)
+    local result={}
+    for key,value in pairs(source) do result[key]=value end
+    return result
+end
+
+function M.portion(source,amount,psychic)
+    local result=psychic and {guid=source.guid,key=source.key,name=source.name,
+        kind=source.kind,phaseLocked=source.phaseLocked,noAttackPhase=source.noAttackPhase}
+        or copy(source)
+    result.autoMovePool,result.autoInfluencePool=nil,nil
+    result.ranged,result.siege,result.block,result.attack,result.move,result.psychicInfluence=0,0,0,0,0,0
+    result.autoAllocations,result.autoPsychicAllocations=nil,nil
+    result.autoConversion,result.autoPsychic=nil,nil
+    result.resources,result.details={},{}
+    if psychic then
+        result.convertedResource,result.convertedFamily,result.convertedAmount=nil,nil,nil
+        result.psychicInfluence,result.psychicInfluenceCounts=amount,true
+        result.details[1]={text="Influence "..amount.." → Psychic Block",amount=amount,
+            key="influence",family="influence",icon="MKChoiceBlock",typeKey="M"}
+    else
+        local key,family=source.convertedResource,source.convertedFamily
+        result[family]=amount
+        result.convertedAmount=amount
+        result.resources[key]=amount
+        local detail=copy(source.details[1])
+        detail.amount=amount
+        detail.text=key.." "..amount
+        result.details[1]=detail
+        result.psychicInfluenceCounts=false
+    end
+    return result
+end
+
+function M.append(allocated,index,source)
+    local row=allocated[index]
+    if row==nil then
+        row={range={},block={},attack={},sources={},details={}}
+        allocated[index]=row
+    end
+    row.sources[#row.sources+1]=source
+    for _,detail in ipairs(source.details) do
+        row.details[#row.details+1]={source=source,detail=detail}
+    end
+    return row
+end
+
+local function positive(value)
+    return math.max(0,math.floor(tonumber(value) or 0))
+end
+
+-- A zero deficit spends nothing. If the available pool cannot close the
+-- deficit, show the maximum provisional allocation. Otherwise find the
+-- smallest successful allocation using the real solver, not printed values.
+function M.minimum(maximum,probe)
+    maximum=positive(maximum)
+    local done,legal,baseline=probe(0)
+    if done or legal==false or maximum==0 then return 0 end
+    local complete,possible,best=probe(maximum)
+    if possible==false then return 0 end
+    -- Level-based enemies supply a monotonic progress score from the real
+    -- boss solver. When full defeat is impossible, buy the best reachable
+    -- result, not the entire remaining pool. Ordinary enemies retain the
+    -- provisional allocation for an incomplete attack/block.
+    local partial=not complete and type(baseline)=="number" and type(best)=="number"
+    if partial then
+        if best<=baseline then return 0 end
+    elseif not complete then
+        return maximum
+    end
+    local lo,hi=1,maximum
+    while lo<hi do
+        local mid=math.floor((lo+hi)/2)
+        local success,allowed,progress=probe(mid)
+        if allowed~=false and (success or (partial and type(progress)=="number" and progress>=best)) then
+            hi=mid
+        else
+            lo=mid+1
+        end
+    end
+    return lo
+end
+
+function M.plan(ctx)
+    local sources,rows=ctx.sources,ctx.allocated
+    local byKey,ordered,move,influence,moveUsed={},{},{},{},{}
+    local summary={diplomacy=0,psychic=0,attack=0,ranged=0,moveSpent=0,influenceSpent=0}
+    local locked=ctx.locked or function(_) return false end
+    for _,source in ipairs(sources) do
+        byKey[source.key]=source
+        ordered[#ordered+1]=source
+        local moveBudget=ctx.poolBudget~=nil and ctx.poolBudget(source,"move") or nil
+        local influenceBudget=ctx.poolBudget~=nil and ctx.poolBudget(source,"influence") or nil
+        if moveBudget~=nil then move[source.key]=positive(moveBudget)
+        elseif not locked(source.key) then
+            local raw=positive(source.autoMovePool or source.move)
+            local reserved=positive((ctx.moveReserved or {})[source.key])
+            move[source.key]=math.max(0,raw-reserved)
+        end
+        if influenceBudget~=nil then influence[source.key]=positive(influenceBudget)
+        elseif not locked(source.key) then influence[source.key]=positive(source.autoInfluencePool) end
+        if source.autoConversion then
+            source.autoAllocations={}
+            source.autoPaymentKeys={}
+            source.autoPaymentAmounts={}
+        end
+        if source.autoPsychic then source.autoPsychicAllocations={} end
+    end
+    table.sort(ordered,function(a,b) return a.key<b.key end)
+    local function available(pool,early)
+        local total=0
+        for _,source in ipairs(ordered) do
+            if not early or not source.damagePhaseWound then total=total+(pool[source.key] or 0) end
+        end
+        return total
+    end
+    local psychicTargeted={}
+    for _,event in ipairs(ctx.targets or {}) do
+        local source=byKey[event.sourceKey]
+        if source~=nil and source.autoPsychic and ctx.rowByGUID[event.targetGUID]~=nil then
+            psychicTargeted[source.key]=true
+        end
+    end
+    local function pay(source,pool,amount,early)
+        -- Prefer cards without a Psychic target, preserving the physical
+        -- source of an independently targeted Psychic Block when possible.
+        local payers=ordered
+        if pool==influence then
+            payers={}
+            for _,payer in ipairs(ordered) do
+                if not psychicTargeted[payer.key] then payers[#payers+1]=payer end
+            end
+            for _,payer in ipairs(ordered) do
+                if psychicTargeted[payer.key] then payers[#payers+1]=payer end
+            end
+        end
+        for _,payer in ipairs(payers) do
+            if amount<=0 then break end
+            if not early or not payer.damagePhaseWound then
+                local spent=math.min(pool[payer.key] or 0,amount)
+                if spent>0 then
+                    pool[payer.key]=pool[payer.key]-spent
+                    source.autoPaymentKeys[payer.key]=true
+                    source.autoPaymentAmounts[payer.key]=(source.autoPaymentAmounts[payer.key] or 0)+spent
+                    if pool==move then moveUsed[payer.key]=(moveUsed[payer.key] or 0)+spent end
+                    amount=amount-spent
+                end
+            end
+        end
+        assert(amount==0,"Automatic conversion exceeded its physical resource pool")
+    end
+    local requests={range={},block={},attack={}}
+    local seen={}
+    for _,event in ipairs(ctx.targets or {}) do
+        local source=byKey[event.sourceKey]
+        local index=ctx.rowByGUID[event.targetGUID]
+        if source~=nil and index~=nil and not locked(source.key) then
+            local family=source.convertedFamily
+            local kind=source.autoConversion and ((family=="ranged" or family=="siege") and "range"
+                or family=="block" and "block" or "attack")
+                or source.autoPsychic and "block" or nil
+            if kind~=nil and not (ctx.committed and kind~="attack") then
+                local id=source.key..":"..event.targetGUID
+                if not seen[id] then
+                    seen[id]=true
+                    requests[kind][#requests[kind]+1]={source=source,index=index,guid=event.targetGUID}
+                end
+            end
+        end
+    end
+    local function allocate(request,kind)
+        local source,index,guid=request.source,request.index,request.guid
+        local psychic=not source.autoConversion
+        if ctx.rangedDead~=nil and kind~="range" and ctx.rangedDead(index) then return end
+        local isMove=kind~="block"
+        local pool=isMove and move or influence
+        local cost=kind=="range" and 2 or 1
+        local early=kind=="range"
+        local capacity=psychic and (pool[source.key] or 0) or available(pool,early)
+        local max=math.floor(capacity/cost)
+        local limit=ctx.limit~=nil and ctx.limit(index,kind,psychic) or nil
+        if limit~=nil then max=math.min(max,positive(limit)) end
+        local row=rows[index]
+        if row==nil then
+            row={range={},block={},attack={},sources={},details={}}
+            rows[index]=row
+        end
+        local function probe(amount)
+            if amount>0 then M.append(rows,index,M.portion(source,amount,psychic)) end
+            local done,legal,progress=ctx[kind](index,psychic,source)
+            if amount>0 then table.remove(row.sources) table.remove(row.details) end
+            return done,legal,progress
+        end
+        local amount=M.minimum(max,probe)
+        if amount==0 then return end
+        if psychic then
+            pool[source.key]=pool[source.key]-amount
+            source.autoPsychicAllocations[guid]=amount
+            summary.psychic=summary.psychic+amount
+        else
+            pay(source,pool,amount*cost,early)
+            source.autoAllocations[guid]=amount
+            local field=kind=="block" and "diplomacy" or kind=="range" and "ranged" or "attack"
+            summary[field]=summary[field]+amount
+        end
+        if isMove then summary.moveSpent=summary.moveSpent+amount*cost
+        else summary.influenceSpent=summary.influenceSpent+amount end
+        M.append(rows,index,M.portion(source,amount,psychic))
+    end
+    -- Respect phase order for Agility, and targeting order within each phase.
+    -- Psychic Block and Diplomacy draw from the same Influence budget.
+    for _,request in ipairs(requests.range) do allocate(request,"range") end
+    if ctx.beforeBlock~=nil then ctx.beforeBlock() end
+    for _,request in ipairs(requests.block) do allocate(request,"block") end
+    if ctx.beforeAttack~=nil then ctx.beforeAttack() end
+    for _,request in ipairs(requests.attack) do allocate(request,"attack") end
+    for _,source in ipairs(sources) do
+        if source.autoConversion then
+            local total=0
+            for _,amount in pairs(source.autoAllocations) do total=total+amount end
+            source.convertedAmount=total
+            source[source.convertedFamily]=total
+            source.resources[source.convertedResource]=total
+            source.details[1].amount=total
+            source.details[1].text=source.convertedResource.." "..total
+        end
+        if source.autoPsychic then
+            local total=0
+            for _,amount in pairs(source.autoPsychicAllocations) do total=total+amount end
+            source.psychicInfluence=total
+            source.psychicInfluenceCounts=false
+        end
+        local spent=moveUsed[source.key] or 0
+        if spent>0 then
+            source.move=math.max(0,(source.move or 0)-spent)
+            source.resources.move=source.move
+            for i=#source.details,1,-1 do
+                local detail=source.details[i]
+                if detail.key=="move" then
+                    if source.move==0 then table.remove(source.details,i)
+                    else detail.amount=source.move detail.text="Move "..source.move end
+                end
+            end
+        end
+    end
+    return summary
+end
+
+return M
 
 end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Interface.CombatPanel", function(require, _LOADED, __bundle_register, __bundle_modules)
@@ -67310,6 +63975,297 @@ return function(combatGroupEntry,combatEnemyHasTrait,combatEnemyFortificationCou
 end
 
 end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.DamageCalculation", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Cohesive DamageCalculation services; preserve original lexical and factory boundaries.
+
+-- DamagePreparation
+local preparation=(function()
+-- Build fresh Damage-phase inputs and selected Hero mitigation records.
+-- Physical assignment synchronization and Damage commitment remain with CardRecognition.
+return function(skillRuleOf)
+    local function build(entries,groups,rowBlock,damageUnits,selfWoundsEarly)
+        -- Block 6 (Utem Swordsmen) causes a Wound during Block, before any enemy
+        -- damage assignment; do not allow that Unit to absorb an enemy attack.
+        for guid in pairs(selfWoundsEarly) do
+            if damageUnits[guid]~=nil then damageUnits[guid].wounded=true end
+        end
+        local damageSpec={attacks={},units={}}
+        local damageItems={}
+        for guid,unit in pairs(damageUnits) do
+            if not unit.wounded then damageSpec.units[guid]=true end
+        end
+        for _,group in ipairs(groups) do
+            if not group.rangeDefeated and not group.destroyed then
+                for _,index in ipairs(group.members) do
+                    local unblocked=rowBlock[index].unblocked
+                    local last=0
+                    for attackIndex in pairs(unblocked) do last=math.max(last,attackIndex) end
+                    for attackIndex=1,last do
+                        local info=unblocked[attackIndex]
+                        if info~=nil and info.attack.owner~=nil
+                            and not entries[index].rangeDead then
+                            local attack=info.attack
+                            local item={key=attack.owner..":"..tostring(attack.slot),owner=attack.owner,type=attack.key,
+                                damage=info.damage,poison=attack.poison,paralyse=attack.paralyse,
+                                assassination=attack.assassination,firstDamageUnit=attack.firstDamageUnit}
+                            damageItems[#damageItems+1]=item
+                            rowBlock[index].damageItems[attackIndex]=item
+                            damageSpec.attacks[#damageSpec.attacks+1]={key=item.key,owner=item.owner,damage=item.damage,
+                                assassination=item.assassination,firstDamageUnit=item.firstDamageUnit}
+                        end
+                    end
+                end
+            end
+        end
+        return damageSpec,damageItems
+    end
+
+    local function mitigationFor(seatScan,damageItems,state)
+        local hardeningRecord=seatScan~=nil and seatScan.cards["0688d8"] or nil
+        local hardenedTarget=hardeningRecord~=nil and hardeningRecord.enemyGUID or nil
+        local mitigation=nil
+        if hardenedTarget~=nil then
+            local selected=state~=nil and state.battleHardenedAttackKey or nil
+            local available={}
+            for _,item in ipairs(damageItems) do
+                if item.owner==hardenedTarget
+                    or (state~=nil and state.attackedMonsters~=nil
+                        and state.attackedMonsters[item.owner]~=nil
+                        and state.attackedMonsters[item.owner][3]=="summoned"
+                        and state.attackedMonsters[item.owner][4]==hardenedTarget) then
+                    available[item.key]=true
+                end
+            end
+            -- An attack that was fully Blocked cannot consume Battle Hardened.
+            if selected~=nil and not available[selected] then selected=nil end
+            local rule=skillRuleOf("0688d8")
+            local spec=rule~=nil and rule.damageMitigation or nil
+            if spec~=nil then
+                mitigation={owner=hardenedTarget,attackKey=selected,
+                    physical=spec.physical or 2,nonphysical=spec.nonphysical or 1}
+            end
+        end
+        local elementRecord=seatScan~=nil and seatScan.cards["ae8673"] or nil
+        local elementTarget=elementRecord~=nil and elementRecord.enemyGUID or nil
+        local elementMitigation=nil
+        if elementTarget~=nil then
+            local selected=state~=nil and state.elementalResistanceAttackKey or nil
+            local available={}
+            for _,item in ipairs(damageItems) do
+                if item.owner==elementTarget
+                    or (state~=nil and state.attackedMonsters~=nil
+                        and state.attackedMonsters[item.owner]~=nil
+                        and state.attackedMonsters[item.owner][3]=="summoned"
+                        and state.attackedMonsters[item.owner][4]==elementTarget) then
+                    available[item.key]=true
+                end
+            end
+            if selected~=nil and not available[selected] then selected=nil end
+            elementMitigation={owner=elementTarget,attackKey=selected}
+        end
+        return mitigation,elementMitigation
+    end
+
+    -- Damage resolution can use at most one attack per mitigation effect.
+    -- Reuse these recorded values rather than resolving mutable live Units again.
+    local function restoreMitigations(results,mitigation,elementMitigation)
+        for key,result in pairs(results or {}) do
+            if mitigation~=nil and (result.prevented or 0)>0 then
+                mitigation.used=true
+                mitigation.appliedKey=key
+            end
+            if elementMitigation~=nil and (result.elementPrevented or 0)>0 then
+                elementMitigation.used=true
+                elementMitigation.appliedKey=key
+            end
+        end
+    end
+
+    -- The incoming damage boundary is independent of the cards used to Block.
+    -- Capture only rule-relevant inputs, not source GUIDs or display strings.
+    -- Keep the order: Unit reservations and one-use Hero mitigation may depend on it.
+    local function defenseOutcome(items)
+        local outcome={}
+        for i,item in ipairs(items or {}) do
+            outcome[i]={key=item.key,owner=item.owner,type=item.type,damage=item.damage,
+                poison=item.poison==true,paralyse=item.paralyse==true,
+                assassination=item.assassination==true,firstDamageUnit=item.firstDamageUnit}
+        end
+        return outcome
+    end
+
+    -- Conservative boundary for the first Flexible Defense implementation:
+    -- even an equal wound total is insufficient if a different attack reaches
+    -- Damage or changes its effective damage/traits. Frozen Damage results and
+    -- assignments can only be reused when these inputs are identical.
+    -- A missing snapshot (older saves) never authorizes a relaxed lock.
+    local function defenseOutcomeMatches(committed,items)
+        if type(committed)~="table" then return false end
+        local live=defenseOutcome(items)
+        if #committed~=#live then return false end
+        for i,expected in ipairs(committed) do
+            local actual=live[i]
+            for _,field in ipairs({"key","owner","type","damage","poison","paralyse",
+                "assassination","firstDamageUnit"}) do
+                if expected[field]~=actual[field] then return false end
+            end
+        end
+        return true
+    end
+
+    return {build=build,mitigationFor=mitigationFor,restoreMitigations=restoreMitigations,
+        defenseOutcome=defenseOutcome,defenseOutcomeMatches=defenseOutcomeMatches}
+end
+end)()
+
+-- DamageResolution
+local resolution=(function()
+-- Resolve damage against caller-supplied Units and Hero Armour in printed Attack order.
+-- The coordinator owns persistent state, physical wounds and assignment choices.
+return function(cardDataOf,summonedBy,fortitudeUses)
+    -- Cold Fire only counts as resisted by a Unit with both Fire and Ice resistance. Psychic has no Unit resistance rule.
+    local function combatUnitResists(unit,attackKey)
+        if attackKey=="IF" then return unit.resist.F==true and unit.resist.I==true end
+        return unit.resist[attackKey]==true
+    end
+
+    -- items: {key,type,damage,poison,paralyse,assassination} in resolution order; targetsOf(key) lists the Unit GUIDs the player chose.
+    local function combatDamageResolve(items,units,heroArmour,targetsOf,mitigation,elementMitigation,ignoreFirstHeroWound,appliedDamage)
+        local used,results={},{}
+        -- Read committed Banner uses, but reserve new uses only within this preview.
+        local reservedFortitude={}
+        -- A boolean is the existing Veil of Mist single-use effect.
+        -- Numeric counts add independent Wound prevention sources (e.g. Cloak).
+        local remainingWoundPrevention=ignoreFirstHeroWound==true and 1
+            or math.max(0,tonumber(ignoreFirstHeroWound) or 0)
+        -- Reserve a Unit required to receive its own protected enemy's damage first.
+        -- An earlier, unrelated enemy must not consume that Unit before its forced assignment.
+        local reserved={}
+        for _,item in ipairs(items) do
+            local guid=item.firstDamageUnit
+            if guid~=nil and units[guid]~=nil and not units[guid].wounded then
+                reserved[guid]=item.key
+            end
+        end
+        for _,item in ipairs(items) do
+            local remaining=item.damage
+            local result={units={},heroWounds=0,discard=0,heroDamage=0,committedDestroyed={}}
+            -- After Apply Wounds removes a Paralyzed Unit from the board, that
+            -- Unit must still absorb its already-resolved share of this attack.
+            -- Otherwise a new scan would incorrectly wound the Hero again.
+            local prior=appliedDamage~=nil and appliedDamage[item.key] or nil
+            for guid,absorbed in pairs(prior~=nil and prior.destroyed or {}) do
+                local value=math.max(0,tonumber(absorbed) or 0)
+                remaining=math.max(0,remaining-value)
+                result.committedDestroyed[guid]=value
+                -- Keep a resolved damage-phase entry for Vampiric Armor, Glory
+                -- and other effects that look at which Units were wounded. This
+                -- is not a live Unit and must never generate a new wound preview.
+                local data=cardDataOf(guid)
+                local name=data~=nil and data.name or nil
+                result.units[#result.units+1]={
+                    unit={guid=guid,name=type(name)=="table" and name[1]
+                        or tostring(name or guid)},
+                    wounded=true,destroyed=true,alreadyApplied=true,
+                    absorbed=value,wounds=1}
+            end
+            local function assign(guid,forced)
+                local unit=units[guid]
+                if unit==nil or unit.wounded or used[guid] or remaining<=0
+                    or (not forced and reserved[guid]~=nil and reserved[guid]~=item.key) then return end
+                used[guid]=true
+                local before=remaining
+                local entry={unit=unit,wounded=true,resisted=combatUnitResists(unit,item.type),forced=forced}
+                local armour=item.type=="M" and unit.level or unit.armour
+                if entry.resisted then
+                    remaining=remaining-armour
+                    if remaining<=0 then entry.wounded,remaining=false,0 end
+                end
+                if entry.wounded then
+                    remaining=math.max(0,remaining-armour)
+                    entry.wounds=item.poison and 2 or 1
+                    entry.destroyed=item.paralyse==true and unit.arcaneImmunity~=true
+                    if unit.fortitudeUsed and unit.fortitudeGUID~=nil then
+                        -- Only the damage commit consumes the once-per-Round use.
+                        -- The frozen damage results retain its protection after commit.
+                        local guid=unit.fortitudeGUID
+                        if fortitudeUses()[guid]==nil and not reservedFortitude[guid] then
+                            reservedFortitude[guid]=true
+                            entry.wounded=false
+                            entry.wounds=nil
+                            entry.destroyed=nil
+                            entry.fortitudePrevented=true
+                        end
+                    end
+                end
+                if entry.destroyed then entry.absorbed=math.max(0,before-remaining) end
+                result.units[#result.units+1]=entry
+            end
+            -- Shocktroops must take damage first, even against Assassination.
+            -- Ordinary voluntary Unit assignments still cannot bypass it.
+            if item.firstDamageUnit~=nil then assign(item.firstDamageUnit,true) end
+            for _,guid in ipairs(item.assassination and {} or targetsOf(item.key)) do
+                if guid~=item.firstDamageUnit then assign(guid,false) end
+            end
+            if remaining>0 then
+                -- Battle Hardened prevents damage to the Hero, not attack points
+                -- or Unit damage. Brutal has already doubled item.damage.
+                -- One use applies to one printed Attack, even on a multi-attack enemy.
+                local sameEnemy=mitigation~=nil and (item.owner==mitigation.owner
+                    or summonedBy(item.owner,mitigation.owner))
+                if sameEnemy and not mitigation.used
+                    and (mitigation.attackKey==nil or mitigation.attackKey==item.key) then
+                    local ignored=item.type=="P" and mitigation.physical or mitigation.nonphysical
+                    result.prevented=math.min(remaining,ignored)
+                    remaining=remaining-result.prevented
+                    mitigation.used=true
+                    mitigation.appliedKey=item.key
+                end
+            end
+            -- Elemental Resistance is a separate once-per-turn Hero safeguard.
+            -- Fire/Ice prevent 2; Cold Fire, Physical and Psychic prevent 1.
+            -- Apply after Brutal doubles damage and after Units absorb their share.
+            if remaining>0 and elementMitigation~=nil and not elementMitigation.used then
+                local sameEnemy=item.owner==elementMitigation.owner
+                    or summonedBy(item.owner,elementMitigation.owner)
+                if sameEnemy and (elementMitigation.attackKey==nil
+                    or elementMitigation.attackKey==item.key) then
+                    local ignored=(item.type=="F" or item.type=="I") and 2 or 1
+                    result.elementPrevented=math.min(remaining,ignored)
+                    remaining=remaining-result.elementPrevented
+                    elementMitigation.used=true
+                    elementMitigation.appliedKey=item.key
+                end
+            end
+            if remaining>0 then
+                result.heroDamage=remaining
+                result.heroWounds=math.ceil(remaining/math.max(1,heroArmour))
+                if remainingWoundPrevention>0 and result.heroWounds>0 then
+                    -- Spend each independent protection once across all attacks.
+                    -- Ignored Wounds never trigger Poison/Paralyse side effects.
+                    local ignored=math.min(remainingWoundPrevention,result.heroWounds)
+                    remainingWoundPrevention=remainingWoundPrevention-ignored
+                    result.heroWounds=result.heroWounds-ignored
+                    if ignoreFirstHeroWound==true then result.veilWoundIgnored=true
+                    else result.heroWoundsIgnored=ignored end
+                end
+                if item.poison then result.discard=result.heroWounds end
+            end
+            result.paralyse=item.paralyse==true and result.heroWounds>0
+            result.unitWounds=0
+            for _,entry in ipairs(result.units) do result.unitWounds=result.unitWounds+(entry.wounded and entry.wounds or 0) end
+            results[item.key]=result
+        end
+        return results
+    end
+
+    return {resolve=combatDamageResolve,unitResists=combatUnitResists}
+end
+end)()
+
+return {preparation=preparation,resolution=resolution}
+
+end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.EarlyCombatPhase", function(require, _LOADED, __bundle_register, __bundle_modules)
 -- Ranged/Siege and Block phase resolution; immutable earlier-phase snapshots.
 return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRangeGroupEntry,
@@ -67319,23 +64275,23 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
         local rowBlock={}
         for _,group in ipairs(groups) do
             local members,blockedAll={},{}
-            local profile
+            local profile=nil
             if tracing then profile=profiler.profileStart() end
             for _,index in ipairs(group.members) do
                 local entry=entries[index]
                 local target=allocated[index] or emptyTarget
                 local lines,damage,count,allBlocked,reductions,wrongBlock,unblocked,_,_,shieldBashExcess,
-                    successfulSourceKeys,spentMoveKeys=combatBlockResult(entry,target.sources)
+                    successfulSourceKeys,spentMoveKeys,sharedSpent=combatBlockResult(entry,target.sources)
                 rowBlock[index]={lines=lines,damage=damage,count=count,allBlocked=allBlocked,reductions=reductions,
                     wrongBlock=wrongBlock,unblocked=unblocked,shieldBashExcess=shieldBashExcess,
-                    successfulSourceKeys=successfulSourceKeys,spentMoveKeys=spentMoveKeys,damageItems={}}
+                    successfulSourceKeys=successfulSourceKeys,spentMoveKeys=spentMoveKeys,sharedSpent=sharedSpent,damageItems={}}
                 blockedAll[entry.guid]=allBlocked
                 members[#members+1]=entry
                 for _,source in ipairs(target.sources) do
                     group.sources[#group.sources+1]=source
                 end
             end
-            if profile~=nil then profile=profiler.profileCheckpoint("early.resolveBlock",profile) end
+            if profiler~=nil and tracing and profile~=nil then profile=profiler.profileCheckpoint("early.resolveBlock",profile) end
             group.entry,group.attackArmour=combatGroupEntry(members,blockedAll)
             group.rangeTotal,group.rangeArmour,group.rangeDefeated,group.fortification=
                 combatRangeResult(combatRangeGroupEntry(members),group.sources)
@@ -67351,7 +64307,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
                     member.rangeDead=plan.killed[member.guid]==true
                 end
             end
-            if profile~=nil then profile=profiler.profileCheckpoint("early.resolveRange",profile) end
+            if profiler~=nil and tracing and profile~=nil then profile=profiler.profileCheckpoint("early.resolveRange",profile) end
             -- Disease resolves after Block, not during Ranged/Siege. Every attack
             -- of the actual enemy must be blocked; an immune enemy gets no effect.
             if not group.rangeDefeated then
@@ -67421,7 +64377,7 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
             -- the damage assignments establish which Units survive into Attack.
             group.destroyed=not members[1].attackOnly and #group.members==1
                 and entries[group.members[1]].destroyed==true
-            if profile~=nil then profiler.profileFinish("early.postBlockEffects",profile) end
+            if profiler~=nil and tracing and profile~=nil then profiler.profileFinish("early.postBlockEffects",profile) end
         end
         return rowBlock
     end
@@ -67488,9 +64444,12 @@ return function(combatBlockResult,combatGroupEntry,combatRangeResult,combatRange
             end
             local function commitEarlySource(key)
                 local source=sourcesByKey[key]
-                if source==nil then return end
+                if source==nil or preview.sourceKeys[key] then return end
                 preview.sourceKeys[key]=true
                 preview.objectKeys[source.guid]=true
+                for paymentKey in pairs(source.autoPaymentKeys or {}) do
+                    commitEarlySource(paymentKey)
+                end
             end
             for _,group in ipairs(groups) do
                 if group.rangeDefeated or group.rangeSpent then
@@ -67803,11 +64762,28 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     local function resolveTarget(source,entries,rowByGUID,combatAssignmentState,combatCumbersomeActive,observation)
         local cumbersome=observation~=nil and observation.cumbersome or combatGUIDHasCumbersome
         local moveOnly=source.ranged+source.siege+source.block+source.attack==0
-            and source.psychicInfluence==0
+            and source.psychicInfluence==0 and not source.autoPsychic
         local influenceOnly=source.ranged+source.siege+source.block+source.attack==0
-            and source.psychicInfluence>0 and source.move==0
+            and (source.psychicInfluence>0 or source.autoPsychic or source.autoInfluencePool~=nil)
+            and source.move==0
         local targetGUID=recoverTarget(source,rowByGUID,combatAssignmentState)
         local targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
+        if source.autoConversion then
+            if targetIndex==nil then
+                local saved=attackAssignmentsTargetGUIDs(source.key)
+                for guid in pairs(saved) do
+                    if rowByGUID[guid]~=nil and (targetGUID==nil or rowByGUID[targetGUID]==nil or guid<targetGUID) then
+                        targetGUID=guid
+                    end
+                end
+                targetIndex=targetGUID~=nil and rowByGUID[targetGUID] or nil
+            end
+            if targetIndex==nil then
+                combatAssignmentState.targets[source.key]=nil
+                combatAssignmentState.explicit[source.key]=nil
+            end
+            return targetGUID,targetIndex
+        end
         if targetIndex~=nil and source.possessExclude==targetGUID then
             combatAssignmentState.targets[source.key]=nil
             combatAssignmentState.explicit[source.key]=nil
@@ -67889,7 +64865,7 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
     end
 
     local function allocatePass(entries,sources,rowByGUID,combatAssignmentState,combatCumbersomeActive,report,profiler)
-        local profile
+        local profile=nil
         if profiler~=nil and profiler.traceEnabled then profile=profiler.profileStart() end
         local allocated,activeSources={},{}
         -- These observations are valid only during this allocation pass.
@@ -67914,19 +64890,19 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
         if original~=nil then
             for _,source in ipairs(sources) do addBudget(original,source) end
         end
-        if profile~=nil then profile=profiler.profileCheckpoint("allocation.setup",profile) end
+        if profiler~=nil and profile~=nil then profile=profiler.profileCheckpoint("allocation.setup",profile) end
         for _,source in ipairs(sources) do
-            local targetProfile
-            if profile~=nil then targetProfile=profiler.profileStart() end
+            local targetProfile=nil
+            if profiler~=nil and profile~=nil then targetProfile=profiler.profileStart() end
             activeSources[source.key]=true
             local targetGUID,targetIndex=resolveTarget(source,entries,rowByGUID,combatAssignmentState,combatCumbersomeActive,observation)
-            if targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.resolve",targetProfile) end
+            if profiler~=nil and targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.resolve",targetProfile) end
             if targetIndex~=nil then
                 -- The arrow follows the lock, and returns if a cancelled retarget removed it.
                 if not attackAssignmentsIsTargeting(source.key) then
                     attackAssignmentsEnsureTarget(source.key,targetGUID,combatSourceArrowKind(source))
                 end
-                if targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.arrows",targetProfile) end
+                if profiler~=nil and targetProfile~=nil then targetProfile=profiler.profileCheckpoint("targets.arrows",targetProfile) end
                 local manuallyTargeted=combatAssignmentState.explicit[source.key]==true
                 local explicit=manuallyTargeted and observation.cumbersome(targetGUID)
                 source.moveCounts=explicit
@@ -67950,10 +64926,10 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
                     end
                 end
                 divisibleResources(source,target,targetGUID,explicit,rowByGUID,entries,allocated,observation)
-                if targetProfile~=nil then profiler.profileFinish("targets.distribute",targetProfile) end
+                if profiler~=nil and targetProfile~=nil then profiler.profileFinish("targets.distribute",targetProfile) end
             end
         end
-        if profile~=nil then profile=profiler.profileCheckpoint("allocation.targets",profile) end
+        if profiler~=nil and profile~=nil then profile=profiler.profileCheckpoint("allocation.targets",profile) end
         local effectOnly
         for key in pairs(combatAssignmentState.targets) do
             if activeSources[key]~=true then
@@ -67972,9 +64948,9 @@ return function(attackAssignmentsTargetGUIDs,attackAssignmentsClearForObject,
                 end
             end
         end
-        if profile~=nil then profile=profiler.profileCheckpoint("allocation.cleanup",profile) end
+        if profiler~=nil and profile~=nil then profile=profiler.profileCheckpoint("allocation.cleanup",profile) end
         if original~=nil then checkBudget(original,allocated,report) end
-        if profile~=nil then profiler.profileFinish("allocation.audit",profile) end
+        if profiler~=nil and profile~=nil then profiler.profileFinish("allocation.audit",profile) end
         return allocated
     end
 
@@ -67993,6 +64969,7 @@ end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.DivisibleResources", function(require, _LOADED, __bundle_register, __bundle_modules)
 -- Distribute one physical resource source across its assigned enemy targets.
 -- The coordinator owns arrows; only fresh allocation records are changed.
+local automatic=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.AutomaticPools")
 return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnemyAttacks)
     local function append(allocated,index,portion)
         local extra=allocated[index]
@@ -68039,6 +65016,23 @@ return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnem
     end
 
     local function allocate(source,target,targetGUID,explicit,rowByGUID,entries,allocated,observation)
+        if source.autoConversion then
+            for guid,amount in pairs(source.autoAllocations or {}) do
+                if rowByGUID[guid]~=nil and amount>0 then
+                    automatic.append(allocated,rowByGUID[guid],automatic.portion(source,amount,false))
+                end
+            end
+            return
+        end
+        if source.autoPsychic then
+            for guid,amount in pairs(source.autoPsychicAllocations or {}) do
+                if rowByGUID[guid]~=nil and amount>0 then
+                    automatic.append(allocated,rowByGUID[guid],automatic.portion(source,amount,true))
+                end
+            end
+            source.psychicInfluence=0
+            source.psychicInfluenceCounts=false
+        end
         local cumbersome=observation~=nil and observation.cumbersome or combatGUIDHasCumbersome
         local attacks=observation~=nil and observation.attacks or combatEnemyAttacks
         local counts,other
@@ -68057,6 +65051,9 @@ return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnem
             local remaining=distribute(other,counts,source.convertedAmount,rowByGUID,allocated,nil,function(amount)
                 local part=portion(source)
                 part[family]=amount
+                part.convertedResource,part.convertedFamily,part.convertedAmount=key,family,amount
+                part.damagePhaseWound=source.damagePhaseWound
+                part.phaseLocked=source.phaseLocked
                 part.resources[key]=amount
                 part.details[1]={text=key.." "..amount,amount=amount,key=key,
                     icon=detail~=nil and detail.icon or "MKChoiceAttack",family=family,
@@ -68064,6 +65061,7 @@ return function(attackAssignmentsTargetCounts,combatGUIDHasCumbersome,combatEnem
                 return part
             end)
             source[family]=remaining
+            source.convertedAmount=remaining
             source.resources[key]=remaining
             if remaining>0 and detail~=nil then
                 detail.amount=remaining
@@ -69126,134 +66124,1031 @@ return function(combatConfig,combatRich,combatEnemyTraitsText)
 end
 
 end)
-__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation", function(require, _LOADED, __bundle_register, __bundle_modules)
--- Pure confirmation validation. All calculator inputs are supplied by the
--- caller; never read active-player globals or switch the live calculator.
-local M={}
-function M.phaseFor(ledger,context)
-    if type(ledger)~="table" or type(context)~="table"
-        or type(context.seat)~="number" or type(context.turn)~="number"
-        or ledger.seat~=context.seat then return nil end
-    local phase=ledger.phaseLock or context.phasePreview
-    if type(phase)~="table" or phase.seat~=context.seat
-        or phase.turn~=context.turn then return nil end
-    return phase
-end
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockCalculation", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Cohesive BlockCalculation services; preserve original lexical and factory boundaries.
 
--- Deterministic, unambiguous plain-data fingerprint. The saved phase preview
--- already contains scalar snapshots; sorting keys avoids pairs() traversal order
--- making unchanged decisions look different.
-function M.decisionFingerprint(value)
-    local function encode(item)
-        if type(item)~="table" then
-            local kind=type(item)
-            local valueText=tostring(item)
-            return kind..":"..#valueText..":"..valueText
+-- BlockSolver
+local solver=(function()
+-- Exact Block/Move allocation over caller-supplied attacks and resources.
+-- The caller owns source collection, caching, result rendering and phase commitments.
+return function(combatConfig)
+    -- Chooses which Block resources and Move reductions stop which attacks of one enemy so the least damage
+    -- is taken. Every Block resource is used by at most one attack. Move only reduces Cumbersome attacks,
+    -- one point each, and the reduction stands even when the rest of the attack cannot be blocked.
+    -- Equal-damage plans prefer successful conditional Blocks, then fewer
+    -- committed Block resources and less Move. Ordinary allocation is unchanged.
+    -- Exact Block allocation without the old 12-item/bitmask limit.
+    -- States track each attack's useful contribution in half-points, so inefficient
+    -- Blocks round down only once per attack. Matching states keep the fewest spent
+    -- resources; a point above an attack's threshold has no additional value.
+    local function combatBlockLegal(attack,item)
+        return item.key~="blockPsychic" or attack.key=="M"
+    end
+
+    -- Share one efficiency rule between the optimiser, displayed Block totals,
+    -- and the colour assigned to an inefficient Block icon.
+    local function combatBlockEfficient(attack,item)
+        return (combatConfig.COMBAT_EFFICIENT_BLOCKS[attack.key] or {})[item.key]==true
+            or (attack.key=="M" and item.source.heroPsychicBlock==true
+                and item.key~="blockPsychic")
+    end
+
+    local function itemAmount(attack,item)
+        local bonus=item.wallType==attack.key and item.wallOwner==attack.owner
+            and (item.wallBonus or 0) or 0
+        return (item.value+bonus)*(attack.swift and item.swiftDouble and 2 or 1)
+    end
+
+    local function conditionalItem(item)
+        return (tonumber(item.source.conditionalFireAttack) or 0)>0
+            or item.conditionalDestroyOwners~=nil
+    end
+
+    local function conditionalOnAttack(item,attack)
+        return not attack.pending and attack.value>0
+            and ((tonumber(item.source.conditionalFireAttack) or 0)>0
+                or (item.conditionalDestroyOwners~=nil
+                    and item.conditionalDestroyOwners[attack.owner]==true))
+    end
+
+    local function sortItems(items)
+        table.sort(items,function(a,b)
+            -- Consider special Blocks before ordinary ones so they may take
+            -- part in a successful Block even when ordinary Block alone suffices.
+            local ap,bp=conditionalItem(a),conditionalItem(b)
+            if ap~=bp then return ap end
+            if a.value~=b.value then return a.value>b.value end
+            if a.source.key~=b.source.key then return a.source.key<b.source.key end
+            if a.key~=b.key then return a.key<b.key end
+            return (a.part or 0)<(b.part or 0)
+        end)
+    end
+
+    local function solveVariant(attacks,items,movePool,anchorIndex)
+        sortItems(items)
+        local targets={}
+        local initial={}
+        for index,attack in ipairs(attacks) do
+            targets[index]=2*attack.value*(attack.swift and 2 or 1)
+            initial[index]=0
         end
-        local keys={}
-        for key in pairs(item) do
-            if type(key)=="string" or type(key)=="number" then
-                keys[#keys+1]=key
+        local hasConditional=false
+        for _,item in ipairs(items) do
+            if conditionalItem(item) then hasConditional=true break end
+        end
+        -- Capped totals alone would merge paths that used different conditional
+        -- Blocks. Keep their per-attack contributions in the state key.
+        local states={["0"]={points=initial,conditional=hasConditional and initial or nil,spent=0,route=""}}
+        for _,item in ipairs(items) do
+            -- Type efficiency and Swiftness are constant for this item, not per DP state.
+            local options={}
+            for index,attack in ipairs(attacks) do
+                if targets[index]>0 and combatBlockLegal(attack,item)
+                    and (item.fixedAttack==nil or item.fixedAttack==index) then
+                    local amount=itemAmount(attack,item)
+                    local efficient=combatBlockEfficient(attack,item)
+                    local contribution=amount*(efficient and 2 or 1)
+                    if contribution>0 then
+                        options[#options+1]={index=index,points=contribution,
+                            conditional=hasConditional and conditionalOnAttack(item,attack)}
+                    end
+                end
+            end
+            local nextStates={}
+            local function retain(points,conditional,spent,route)
+                local key=table.concat(points,",")
+                if hasConditional then key=key..":"..table.concat(conditional,",") end
+                local prior=nextStates[key]
+                if prior==nil or spent<prior.spent
+                    or (spent==prior.spent and route<prior.route) then
+                    nextStates[key]={points=points,conditional=conditional,spent=spent,route=route}
+                end
+            end
+            for _,state in pairs(states) do
+                if item.fixedAttack==nil then
+                    retain(state.points,state.conditional,state.spent,state.route..string.char(64))
+                end
+                for _,option in ipairs(options) do
+                    local index=option.index
+                    if state.points[index]<targets[index] or item.fixedAttack==index then
+                        local points={}
+                        for j=1,#attacks do points[j]=state.points[j] end
+                        points[index]=math.min(targets[index],points[index]+option.points)
+                        local conditional=state.conditional
+                        if option.conditional then
+                            conditional={}
+                            for j=1,#attacks do conditional[j]=state.conditional[j] end
+                            conditional[index]=conditional[index]+1
+                        end
+                        retain(points,conditional,state.spent+1,state.route..string.char(64+index))
+                    end
+                end
+            end
+            states=nextStates
+        end
+        local bestScore,bestState,bestReductions=nil,nil,nil
+        -- Move allocation is independent of which individual Block cards supplied
+        -- the totals. Evaluate it with a small memoized knapsack for each state.
+        local usefulMove=0
+        for _,attack in ipairs(attacks) do
+            if attack.cumbersome then usefulMove=usefulMove+attack.value end
+        end
+        local cap=math.min(math.max(0,movePool),usefulMove)
+        -- Bounded weights enforce the same priority at every input size:
+        -- one point of damage outweighs all conditional rewards, and one
+        -- successful special Block outweighs all ordinary resource costs.
+        local conditionalWeight=#items*100+cap+1
+        local damageWeight=(#items+1)*conditionalWeight
+        local noReductions={}
+        for _,state in pairs(states) do
+            local function reward(index,remaining,blocked)
+                return hasConditional and blocked and remaining>0
+                    and state.conditional[index]*conditionalWeight or 0
+            end
+            local score,reductions
+            if cap==0 then
+                -- No Move allocated: score Block totals directly without a per-state knapsack.
+                local damage,earned=0,0
+                for index,attack in ipairs(attacks) do
+                    local blocked=state.points[index]>=targets[index]
+                    if not blocked then
+                        damage=damage+(attack.damageValue or attack.value)*(attack.brutal and 2 or 1)
+                    else
+                        earned=earned+reward(index,attack.value,true)
+                    end
+                end
+                score=anchorIndex~=nil and state.points[anchorIndex]<targets[anchorIndex]
+                    and math.huge or damage*damageWeight-earned
+                reductions=noReductions
+            else
+                local memo,chosen={},{}
+                local function scoreMoves(index,remaining)
+                    if index>#attacks then return 0 end
+                    local key=index..":"..remaining
+                    if memo[key]~=nil then return memo[key] end
+                    local attack=attacks[index]
+                    local maxReduction=attack.cumbersome and math.min(remaining,attack.value) or 0
+                    local best,bestReduction=math.huge,0
+                    for reduction=0,maxReduction do
+                        local leftover=attack.value-reduction
+                        local threshold=2*leftover*(attack.swift and 2 or 1)
+                        local blocked=leftover<=0 or state.points[index]>=threshold
+                        local damage=blocked and 0 or math.max(0,(attack.damageValue or attack.value)-reduction)*(attack.brutal and 2 or 1)
+                        local optionScore=(index==anchorIndex and not blocked) and math.huge
+                            or damage*damageWeight+reduction-reward(index,leftover,blocked)
+                                +scoreMoves(index+1,remaining-reduction)
+                        if optionScore<best then best,bestReduction=optionScore,reduction end
+                    end
+                    memo[key]=best
+                    chosen[key]=bestReduction
+                    return best
+                end
+                score=scoreMoves(1,cap)
+                reductions={}
+                local remaining=cap
+                for index=1,#attacks do
+                    local reduction=chosen[index..":"..remaining] or 0
+                    reductions[index]=reduction
+                    remaining=remaining-reduction
+                end
+            end
+            score=score+state.spent*100
+            -- Equal-cost routes must not depend on Lua hash iteration order.
+            if score<math.huge and (bestScore==nil or score<bestScore
+                or (score==bestScore and bestState~=nil and state.route<bestState.route)) then
+                bestScore,bestState,bestReductions=score,state,reductions
             end
         end
-        table.sort(keys,function(a,b)
-            if type(a)==type(b) then return a<b end
-            return type(a)<type(b)
+        -- Every DP state keeps an unused-item transition, so a winner should always
+        -- exist. If none survives, conservatively report no Block/Move allocation.
+        if anchorIndex~=nil and bestState==nil then return nil end
+        local planState=bestState or {points=initial,route=string.rep("@",#items)}
+        local planReductions=bestReductions or {}
+        local plan,used={},{}
+        for index,attack in ipairs(attacks) do
+            local reduction=planReductions[index] or 0
+            local required=2*(attack.value-reduction)*(attack.swift and 2 or 1)
+            plan[index]={used={},reduction=reduction,
+                blocked=attack.value-reduction<=0 or planState.points[index]>=required}
+        end
+        for index=1,#items do
+            local attackIndex=string.byte(planState.route,index)-64
+            if attackIndex>0 then
+                plan[attackIndex].used[index]=true
+                used[index]=true
+            end
+        end
+        local leftover={}
+        for index=1,#items do if not used[index] then leftover[#leftover+1]=index end end
+        return plan,items,leftover,bestScore or math.huge
+    end
+
+    local function combatSolveBlocks(attacks,items,movePool)
+        local plan,solved,leftover,best=solveVariant(attacks,items,movePool)
+        local wall
+        for _,item in ipairs(items) do
+            if item.source.shieldWallBonus~=nil then wall=item break end
+        end
+        if wall==nil then return plan,solved,leftover end
+        -- Try each legal Shield Wall anchor. A bonus is only valid when
+        -- the Wall participates in a successful Block against the same
+        -- physical attack owner and element as the qualifying other Block.
+        for index,attack in ipairs(attacks) do
+            if not attack.pending and attack.value>0 and combatBlockLegal(attack,wall) then
+                local candidate={}
+                for i,item in ipairs(items) do
+                    local copy={}
+                    for key,value in pairs(item) do copy[key]=value end
+                    if item==wall then copy.fixedAttack=index
+                    elseif item.value>=2 and item.source~=wall.source
+                        and item.source.key~=wall.source.key then
+                        copy.wallType=attack.key
+                        copy.wallOwner=attack.owner
+                        copy.wallBonus=wall.source.shieldWallBonus
+                    end
+                    candidate[i]=copy
+                end
+                local p,s,l,score=solveVariant(attacks,candidate,movePool,index)
+                if p~=nil and score<best then plan,solved,leftover,best=p,s,l,score end
+            end
+        end
+        return plan,solved,leftover
+    end
+
+    local function combatBlockSpent(attack,items,used)
+        local full,wrong=0,0
+        for index,item in ipairs(items) do
+            if used[index] and combatBlockLegal(attack,item) then
+                local amount=itemAmount(attack,item)
+                if combatBlockEfficient(attack,item) then full=full+amount else wrong=wrong+amount end
+            end
+        end
+        return full+math.floor(wrong/2)
+    end
+
+    return {legal=combatBlockLegal,efficient=combatBlockEfficient,
+        sortItems=sortItems,solve=combatSolveBlocks,spent=combatBlockSpent}
+end
+end)()
+
+-- BlockResults
+local results=(function()
+-- Assemble the Block phase result and cache from fresh enemy attacks and source records.
+-- Caller owns the cache lifetime, attack discovery, targeting and committed phase state.
+return function(combatConfig,solver,combatEnemyAttacks,combatNatureVengeanceBlockBonus,combatRich)
+    local combatBlockLegal=solver.legal
+    local combatBlockEfficient=solver.efficient
+    local combatSolveBlocks=solver.solve
+    local combatBlockSpent=solver.spent
+
+    local function combatBlockResult(entry,sources,cache,profileCount)
+        local items={}
+        local movePool=0
+        for _,source in ipairs(sources) do
+            if source.moveCounts==true then movePool=movePool+source.move end
+            if source.psychicInfluenceCounts==true and source.psychicInfluence>0 then
+                -- Influence may be divided between attacks; individual points are
+                -- independent legal Psychic Block resources, never generic Block.
+                for point=1,source.psychicInfluence do
+                    items[#items+1]={source=source,key="blockPsychic",value=1,part=point}
+                end
+            end
+            if source.block>0 then
+                for _,field in ipairs(combatConfig.sourceFields) do
+                    local value=tonumber(source.resources[field.key]) or 0
+                    if field.family=="block" and value>0 then
+                        -- Repeated Block icons (Shield of the Fallen Kings) are separate, equal effects.
+                        -- Converted Block is a pool of individual points,
+                        -- including portions sent to secondary enemy targets.
+                        local repeats=source.convertedResource==field.key
+                            and math.max(1,math.floor(value)) or tonumber(source.repeatBlocks) or 1
+                        local firstBonus=tonumber(source.ambushFirstBlockBonus) or 0
+                        local unboosted=value-firstBonus
+                        if repeats<2 or unboosted%repeats~=0 then
+                            repeats,firstBonus,unboosted=1,0,value
+                        end
+                        for part=1,repeats do
+                            items[#items+1]={source=source,key=field.key,
+                                value=unboosted/repeats+(part==1 and firstBonus or 0),
+                                swiftDouble=source.swiftDouble,part=part}
+                        end
+                    end
+                end
+            end
+        end
+        local attacks=combatEnemyAttacks(entry)
+        local blockBonus=combatNatureVengeanceBlockBonus()
+        if blockBonus>0 then
+            for _,attack in ipairs(attacks) do
+                if not attack.pending then
+                    attack.damageValue=attack.value
+                    attack.value=attack.value+blockBonus
+                end
+            end
+        end
+        -- Exploding Shield only earns its effect on a successful Block of an
+        -- actual non-immune attack owner. Match the applied effect to its source;
+        -- never promote ordinary Block or a cancelled/pending attack.
+        local destroySources={}
+        for _,applied in ipairs(entry.effect~=nil and entry.effect.applied or {}) do
+            if applied.source~=nil and applied.effective~=nil
+                and applied.effective.destroyIfBlocked==true then
+                destroySources[applied.source]=true
+            end
+        end
+        if next(destroySources)~=nil then
+            local eligible={}
+            local function consider(guid,data,perks)
+                if guid~=nil and data~=nil and not data.arcaneImmunity and not data.fResist
+                    and not (perks~=nil and (perks.arcaneImmunity or perks.fResist)) then
+                    eligible[guid]=true
+                end
+            end
+            consider(entry.guid,entry.data,entry.perks)
+            for _,summoned in ipairs(entry.summoned or {}) do
+                consider(summoned.guid,summoned.data,summoned.perks)
+            end
+            if next(eligible)~=nil then
+                for _,item in ipairs(items) do
+                    if destroySources[item.source.guid] then item.conditionalDestroyOwners=eligible end
+                end
+            end
+        end
+        -- Canonicalize the same resource set before keying the exact solver.
+        solver.sortItems(items)
+        local parts={tostring(movePool),tostring(#attacks),tostring(#items)}
+        for _,attack in ipairs(attacks) do
+            parts[#parts+1]=table.concat({
+                tostring(attack.key),tostring(attack.value),tostring(attack.damageValue),tostring(attack.owner),
+                tostring(attack.slot),tostring(attack.pending),tostring(attack.swift),
+                tostring(attack.brutal),tostring(attack.cumbersome),tostring(attack.poison),
+                tostring(attack.paralyse),tostring(attack.assassination),
+                tostring(attack.firstDamageUnit),tostring(attack.label),
+                tostring(attack.block),tostring(attack.abilitiesStripped)},":")
+        end
+        for _,item in ipairs(items) do
+            local conditionalOwners={}
+            for owner in pairs(item.conditionalDestroyOwners or {}) do
+                conditionalOwners[#conditionalOwners+1]=owner
+            end
+            table.sort(conditionalOwners)
+            parts[#parts+1]=table.concat({
+                tostring(item.source.key),tostring(item.source.guid),tostring(item.key),tostring(item.value),
+                tostring(item.swiftDouble),tostring(item.part),
+                tostring(item.source.heroPsychicBlock),
+                tostring(item.source.excessBlockArmour),tostring(item.source.shieldWallBonus),
+                tostring(item.source.conditionalFireAttack),table.concat(conditionalOwners,",")},":")
+        end
+        -- Move-source identity matters to the committed phase even when its
+        -- total reduction is unchanged (e.g. swapping Move 2 cards).
+        local moveSignature={}
+        for _,source in ipairs(sources) do
+            if source.moveCounts==true and (source.move or 0)>0 then
+                moveSignature[#moveSignature+1]=source.key..":"..tostring(source.move)
+            end
+        end
+        table.sort(moveSignature)
+        for _,piece in ipairs(moveSignature) do parts[#parts+1]="move:"..piece end
+        local key=table.concat(parts,";")
+        -- Conditional effects can alternate between a few valid attack/source
+        -- variants in a single refresh. Retain the four most recent exact
+        -- solutions per enemy rather than evicting one on every phase pass.
+        local variants=entry.guid~=nil and cache[entry.guid] or nil
+        if variants~=nil then
+            for index,cached in ipairs(variants) do
+                if cached.key==key then
+                    if index>1 then
+                        table.remove(variants,index)
+                        table.insert(variants,1,cached)
+                    end
+                    if profileCount~=nil then profileCount("block.cache.hit") end
+                    return table.unpack(cached.result,1,13)
+                end
+            end
+        end
+        if profileCount~=nil then profileCount("block.cache.miss") end
+        local plan,solved,leftover=combatSolveBlocks(attacks,items,movePool)
+        -- Capture only the resources assigned to a successful Block. The later
+        -- display of spare/failed Block icons must never commit their sources.
+        local successfulSources,successfulOwners,successfulSourceKeys={},{},{}
+        local sharedSpent={move={},influence={}}
+        for index,attack in ipairs(attacks) do
+            if plan[index]~=nil and plan[index].blocked and not attack.pending then
+                for j,item in ipairs(solved) do
+                    if plan[index].used[j] and item.key:sub(1,5)=="block" then
+                        successfulSources[item.source.guid]=true
+                        successfulSourceKeys[item.source.key]=true
+                        if item.key=="blockPsychic" then
+                            local key=item.source.key
+                            sharedSpent.influence[key]=(sharedSpent.influence[key] or 0)+item.value
+                        end
+                        local owners=successfulOwners[item.source.guid] or {}
+                        owners[attack.owner or entry.guid]=true
+                        successfulOwners[item.source.guid]=owners
+                    end
+                end
+            end
+        end
+        -- Resources that could not complete any block are shown against the heaviest unblocked attack, once each.
+        -- When every attack is blocked, spare Block is shown as over-blocking the heaviest attack.
+        local attempted=nil
+        for index,attack in ipairs(attacks) do
+            if not plan[index].blocked then
+                local damage=math.max(0,(attack.damageValue or attack.value)-plan[index].reduction)*(attack.brutal and 2 or 1)
+                if attempted==nil or damage>attempted.damage then attempted={index=index,damage=damage} end
+            end
+        end
+        if attempted==nil then
+            for index,attack in ipairs(attacks) do
+                if not attack.pending and attack.value>0 and (attempted==nil or attack.value>attempted.damage) then
+                    attempted={index=index,damage=attack.value}
+                end
+            end
+        end
+        if attempted~=nil then
+            for _,itemIndex in ipairs(leftover) do
+                if combatBlockLegal(attacks[attempted.index],solved[itemIndex]) then
+                    plan[attempted.index].used[itemIndex]=true
+                end
+            end
+        end
+        -- Shield Bash is one Block effect against one attack. Its powered Armour
+        -- reduction uses excess Block on THAT attack (including other cards),
+        -- not surplus Block from the enemy's other attacks. Calculate this after
+        -- spare resources have been assigned, without affecting Ranged/Siege.
+        local shieldBashExcess={}
+        for index,attack in ipairs(attacks) do
+            local step=plan[index]
+            if step~=nil and step.blocked and not attack.pending and attack.value>0 then
+                local bashCount=0
+                for itemIndex,item in ipairs(solved) do
+                    if step.used[itemIndex] and item.source.excessBlockArmour then
+                        bashCount=bashCount+1
+                    end
+                end
+                if bashCount>0 then
+                    local needed=math.max(0,attack.value-step.reduction)
+                        *(attack.swift and 2 or 1)
+                    local excess=math.max(0,combatBlockSpent(attack,solved,step.used)-needed)
+                    local owner=attack.owner or entry.guid
+                    if excess>0 then
+                        shieldBashExcess[owner]=(shieldBashExcess[owner] or 0)+excess*bashCount
+                            -- Every point used to generate the frozen Armour reduction
+                            -- was spent, including surplus Block assigned after solving.
+                            for itemIndex,item in ipairs(solved) do
+                                if step.used[itemIndex] then
+                                    successfulSourceKeys[item.source.key]=true
+                                end
+                            end
+                    end
+                end
+            end
+        end
+        -- Cumbersome Move is effective even when damage is not fully blocked.
+        -- Commit only enough physical Move sources to cover the actual reductions;
+        -- unused sources remain free to supply Attack-phase alternatives.
+        local spentMoveKeys={}
+        local remainingMove=0
+        for _,step in ipairs(plan) do remainingMove=remainingMove+(step.reduction or 0) end
+        if remainingMove>0 then
+            local moveSources={}
+            for _,source in ipairs(sources) do
+                if source.moveCounts==true and (source.move or 0)>0 then
+                    moveSources[#moveSources+1]=source
+                end
+            end
+            table.sort(moveSources,function(a,b) return a.key<b.key end)
+            for _,source in ipairs(moveSources) do
+                if remainingMove<=0 then break end
+                spentMoveKeys[source.key]=true
+                local spent=math.min(remainingMove,source.move)
+                sharedSpent.move[source.key]=(sharedSpent.move[source.key] or 0)+spent
+                remainingMove=remainingMove-spent
+            end
+        end
+        local lines,reductions,totalDamage,damageCount,allBlocked={},{},0,0,#attacks>0
+        local unblocked={}
+        -- Block items applied at the wrong element (halved) against their attack, keyed source.key..field.key.
+        local wrongBlock={}
+        for index,attack in ipairs(attacks) do
+            for j,item in ipairs(solved) do
+                if plan[index].used[j] and not combatBlockEfficient(attack,item) then
+                    wrongBlock[item.source.key..item.key]=true
+                end
+            end
+        end
+        for index,attack in ipairs(attacks) do
+            local step=plan[index]
+            local remaining=attack.value-step.reduction
+            local required=remaining*(attack.swift and 2 or 1)
+            local spent=combatBlockSpent(attack,solved,step.used)
+            reductions[index]=step.reduction
+            if attack.pending then allBlocked=false end
+            if step.blocked then
+                lines[index]=attack.pending and "Summon pending" or (attack.value<=0 and "No attack"
+                    or (tostring(math.max(spent,required)).."/"..tostring(required).." Blocked"))
+            else
+                allBlocked=false
+                local damage=math.max(0,(attack.damageValue or attack.value)-step.reduction)*(attack.brutal and 2 or 1)
+                totalDamage=totalDamage+damage
+                if damage>0 then damageCount=damageCount+1 end
+                local prefix=spent>0 and (tostring(spent).."/"..tostring(required).." Block, ") or "Not blocked, "
+                unblocked[index]={prefix=prefix,damage=damage,attack=attack}
+                lines[index]=prefix..combatRich(tostring(damage).." Damage",combatConfig.COMBAT_RED)
+            end
+        end
+        if entry.guid~=nil then
+            if variants==nil then variants={} cache[entry.guid]=variants end
+            table.insert(variants,1,{key=key,result={
+                lines,totalDamage,damageCount,allBlocked,reductions,wrongBlock,unblocked,
+                successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys,sharedSpent}})
+            if #variants>4 then table.remove(variants) end
+        end
+        return lines,totalDamage,damageCount,allBlocked,reductions,wrongBlock,unblocked,
+            successfulSources,successfulOwners,shieldBashExcess,successfulSourceKeys,spentMoveKeys,sharedSpent
+    end
+
+    return combatBlockResult
+end
+end)()
+
+return {solver=solver,results=results}
+
+end)
+__bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Combat.EnemyProperties", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Cohesive EnemyProperties services; preserve original lexical and factory boundaries.
+
+-- EnemyAttacks
+local attacks=(function()
+-- Build fresh attack records and apply printed/perk/effect changes.
+-- The caller supplies summoned records and the current per-source attack choices.
+return function(attackTypes,combatEnemyHasTrait,combatEnemyFortificationCount)
+    -- owner/slot identify the physical token carrying each attack, so its damage button can find it again.
+    local function combatEnemyPrintedAttacks(data,perks,stripAbilities,ownerGUID)
+        local attacks={}
+        local base=type(data.attack)=="table" and data.attack or {}
+        local override=perks~=nil and type(perks.attack)=="table" and perks.attack or {}
+        local elemental=perks~=nil and perks.elemental==true
+        local boost=perks~=nil and tonumber(perks.boost) or 0
+        local boostUsed=false
+        local swift=not stripAbilities and combatEnemyHasTrait(data,perks,"swiftness")
+        local brutal=not stripAbilities and combatEnemyHasTrait(data,perks,"brutal")
+        local cumbersome=not stripAbilities and combatEnemyHasTrait(data,perks,"cumbersome")
+        local poison=not stripAbilities and combatEnemyHasTrait(data,perks,"poison")
+        local paralyse=not stripAbilities and combatEnemyHasTrait(data,perks,"paralyse")
+        local assassination=not stripAbilities and combatEnemyHasTrait(data,perks,"assassination")
+        for _,attackType in ipairs(attackTypes) do
+            local values=override[attackType.key] or base[attackType.key]
+            for _,printedValue in ipairs(type(values)=="table" and values or {}) do
+                local bonus=elemental and (attackType.key=="IF" and 1 or 2) or 0
+                if not boostUsed and boost~=0 then bonus=bonus+boost boostUsed=true end
+                -- Psychic Attacks never inherit offensive abilities (Apocalypse Dragon).
+                local psychic=attackType.key=="M"
+                attacks[#attacks+1]={key=attackType.key,label=attackType.label,
+                    value=math.max(0,printedValue+bonus),block=attackType.block,
+                    swift=not psychic and swift,brutal=not psychic and brutal,
+                    cumbersome=not psychic and cumbersome,poison=not psychic and poison,
+                    paralyse=not psychic and paralyse,assassination=not psychic and assassination,
+                    owner=ownerGUID,slot=#attacks+1}
+            end
+        end
+        return attacks
+    end
+
+    -- Know Your Prey changes exactly one printed attack's element. This does not
+    -- affect other attacks (including ones belonging to a separate summoned token).
+    local function convertPreyAttacks(attacks,effect)
+        for _,conversion in ipairs(effect~=nil and effect.attackConversions or {}) do
+            local attack=attacks[conversion.slot]
+            if attack~=nil and attack.key==conversion.from then
+                for _,kind in ipairs(attackTypes) do
+                    if kind.key==conversion.to then
+                        attack.key=kind.key
+                        attack.label=kind.label
+                        attack.block=kind.block
+                        break
+                    end
+                end
+            end
+        end
+    end
+
+    -- A summoner with no token out yet counts as one 0 attack with no abilities per token still to come.
+    -- Effects stored against a summoned token apply to that token's attacks while it replaces its summoner.
+    local function combatSummonedAttackPrevented(summoned)
+        local effect=summoned.effect
+        -- Destruction (e.g. Nature's Vengeance) is distinct from cancelling an
+        -- already revealed summon attack.
+        return effect~=nil and effect.destroy==true
+    end
+
+    -- An Attack reduction modifies one printed Attack, not every Attack on a multi-attack enemy.
+    -- When several Attacks exist, use the currently strongest one, with stable order on ties.
+    -- All reductions are rebuilt from the original printed values on every scan (never cumulative).
+    local function combatOrderedReductions(effect)
+        local ordered={}
+        for _,reduction in ipairs(effect~=nil and effect.attackReductions or {}) do
+            ordered[#ordered+1]=reduction
+        end
+        table.sort(ordered,function(a,b)
+            if a.amount~=b.amount then return a.amount>b.amount end
+            -- A card can reduce two attacks on the same enemy. Keep its
+            -- separate -2 effects in a predictable order so each one can be
+            -- selected independently with the calculator's attack-cycle control.
+            if a.source~=b.source then return tostring(a.source)<tostring(b.source) end
+            return tostring(a.id or a.source)<tostring(b.id or b.source)
         end)
-        local parts={"{"}
-        for _,key in ipairs(keys) do
-            parts[#parts+1]=encode(key)
-            parts[#parts+1]=encode(item[key])
-        end
-        parts[#parts+1]="}"
-        return table.concat(parts,"|")
+        return ordered
     end
-    return encode(value)
-end
 
--- A Damage commit is a deliberate phase boundary: record a stable
--- fingerprint of the planned Wounds, Paralysis, and assigned enemy targets.
--- The latest preview is checked after the dialog and again after TTS
--- records its rewind point; a changed plan must not use stale counts.
-function M.signature(ledger,context)
-    if type(context)~="table" or context.scanAwaitingRescan
-        or type(ledger)~="table" or ledger.hasPreview~=true
-        or ledger.seat~=context.seat then return nil end
-    local phase=M.phaseFor(ledger,context)
-    if phase==nil or phase.damageResults==nil then return nil end
-    local parts={tostring(ledger.seat),tostring(context.turn),tostring(ledger.previewKnockout==true),
-        tostring(ledger.previewOtherWounds or 0),
-        tostring(ledger.handDiscardApplied==true),
-        tostring(ledger.previewUnitAssignments or 0),
-        tostring(ledger.damageAssignmentsCommitted==true),
-        M.decisionFingerprint(ledger.previewFortitude or {})}
-    local keys,seen={},{}
-    for key in pairs(ledger.preview or {}) do
-        keys[#keys+1]=key
-        seen[key]=true
-    end
-    for key in pairs(ledger.applied or {}) do
-        if not seen[key] then keys[#keys+1]=key end
-    end
-    table.sort(keys)
-    for _,key in ipairs(keys) do
-        local expected=ledger.preview[key] or {}
-        local applied=ledger.applied[key] or {}
-        parts[#parts+1]=table.concat({key,tostring(expected.hand or 0),
-            tostring(expected.discard or 0),tostring(expected.paralyse==true),
-            tostring(applied.hand or 0),tostring(applied.discard or 0),
-            tostring(applied.paralyse==true)},":")
-        local guids,seenGUIDs={},{}
-        for guid in pairs(expected.destroyed or {}) do
-            guids[#guids+1]=guid seenGUIDs[guid]=true
+    local function stripEligible(attack,reduction)
+        if reduction.stripOwner~=nil and attack.owner~=reduction.stripOwner then return false end
+        if reduction.stripTrait~=nil then return attack[reduction.stripTrait]==true end
+        if reduction.stripColor~=nil then
+            return attack.key==reduction.stripColor or attack.key=="IF"
         end
-        for guid in pairs(applied.destroyed or {}) do
-            if not seenGUIDs[guid] then guids[#guids+1]=guid end
-        end
-        table.sort(guids)
-        for _,guid in ipairs(guids) do
-            parts[#parts+1]=key..":"..guid..":"
-                ..tostring((expected.destroyed or {})[guid])..":"
-                ..tostring((applied.destroyed or {})[guid])
-        end
+        return true
     end
-    -- Fingerprint staged physical discards so a changed selection cannot
-    -- use a stale confirmation or its rewind snapshot.
-    for _,guid in ipairs(ledger.previewStagedDiscards or {}) do
-        parts[#parts+1]="staged:"..guid..":"
-            ..tostring((ledger.playDiscardApplied or {})[guid]==true)
-    end
-    local targets={}
-    local assignments=context.assignments or {}
-    for source,target in pairs(assignments.targets or {}) do
-        targets[#targets+1]=tostring(source)..":"..tostring(target)
-            ..":"..tostring((assignments.explicit or {})[source]==true)
-    end
-    table.sort(targets)
-    for _,target in ipairs(targets) do parts[#parts+1]=target end
-    -- Equal Wound totals do not mean equal decisions: a different Unit can
-    -- receive the same damage, or a Block/Attack option can be changed while
-    -- leaving the pending consequence counts unchanged. Reject that dialog.
-    do
-        parts[#parts+1]="phase:"..M.decisionFingerprint({
-            entries=phase.entries,sources=phase.sources,
-            enemyEffects=phase.enemyEffects,joined=phase.joined,
-            targets=phase.targets,explicit=phase.explicit,
-            earlyGroups=phase.earlyGroups,rowBlock=phase.rowBlock,
-            spentRange=phase.spentRange,damage=phase.damage,
-            damageResults=phase.damageResults,attackDiscards=phase.attackDiscards,
-            defenseOutcome=phase.defenseOutcome,
-            rangeSourceKeys=phase.rangeSourceKeys,rangeObjectKeys=phase.rangeObjectKeys,
-            defenseSourceKeys=phase.defenseSourceKeys,defenseObjectKeys=phase.defenseObjectKeys
-        })
-    end
-    if ledger.phaseLock==nil then
-        parts[#parts+1]="choices:"..M.decisionFingerprint(context.choices or {})
-    end
-    return table.concat(parts,"|")
-end
 
-return M
+    local function combatApplyAttackReductions(attacks,effect,ownerGUID,chosenAttacks)
+        for _,reduction in ipairs(combatOrderedReductions(effect)) do
+            local sourceKey=reduction.id or tostring(reduction.source)
+            local choice=chosenAttacks~=nil and chosenAttacks[sourceKey] or nil
+            local target=choice~=nil and attacks[choice] or nil
+            if target~=nil and ((target.trap and reduction.cancelAttack)
+                or (target.pending and not reduction.cancelAttack)
+                or (target.summoned and reduction.cancelAttack) or target.cancelled
+                or (ownerGUID~=nil and target.owner~=ownerGUID)
+                or not stripEligible(target,reduction)) then
+                target=nil
+            end
+            -- Stale selections fall back to the strongest currently legal attack.
+            if target==nil then
+                for _,attack in ipairs(attacks) do
+                    if (not attack.pending or reduction.cancelAttack)
+                        and not (attack.trap and reduction.cancelAttack)
+                        and not (attack.summoned and reduction.cancelAttack) and not attack.cancelled
+                        and (ownerGUID==nil or attack.owner==ownerGUID)
+                        and stripEligible(attack,reduction)
+                        and (attack.value>0 or reduction.amount<0
+                            or reduction.stripAbilities or reduction.cancelAttack
+                            or reduction.stripTrait~=nil or reduction.stripColor~=nil)
+                        and (target==nil or attack.value>target.value) then
+                        target=attack
+                    end
+                end
+            end
+            if target~=nil then
+                if reduction.cancelAttack then
+                    target.cancelled=true
+                    target.cancelSource=sourceKey
+                end
+                target.value=math.max(0,target.value-reduction.amount)
+                if reduction.stripAbilities then
+                    for _,trait in ipairs({"swift","brutal","cumbersome","poison",
+                        "paralyse","assassination"}) do target[trait]=false end
+                    target.abilitiesStripped=true
+                end
+                if reduction.stripTrait~=nil then
+                    target[reduction.stripTrait]=false
+                    target.strippedTraits=target.strippedTraits or {}
+                    target.strippedTraits[reduction.stripTrait]=true
+                end
+                if reduction.stripColor~=nil then
+                    local to=target.key=="IF" and (reduction.stripColor=="F" and "I" or "F") or "P"
+                    for _,kind in ipairs(attackTypes) do
+                        if kind.key==to then
+                            target.key,target.label,target.block=kind.key,kind.label,kind.block
+                            break
+                        end
+                    end
+                end
+                if reduction.firstDamageUnit~=nil then target.firstDamageUnit=reduction.firstDamageUnit end
+            end
+        end
+    end
+
+    local function combatEnemyAttacks(entry,includeCancelled,chosenAttacks)
+        if entry.noAttack or entry.destroyed then return {} end
+        local attacks=combatEnemyPrintedAttacks(entry.data,entry.perks,entry.removeAbilities,entry.guid)
+        if entry.data.trap then for _,attack in ipairs(attacks) do attack.trap=true end end
+        if entry.data.monsters~=nil then
+            for _,summoned in ipairs(entry.summoned or {}) do
+                if not combatSummonedAttackPrevented(summoned)
+                    and not (entry.summonedDestroyed~=nil
+                        and entry.summonedDestroyed[summoned.guid]==true) then
+                    local strip=summoned.effect~=nil and summoned.effect.removeAbilities==true
+                    local summonedAttacks=combatEnemyPrintedAttacks(summoned.data,summoned.perks,strip,summoned.guid)
+                    for _,attack in ipairs(summonedAttacks) do attack.summoned=true end
+                    convertPreyAttacks(summonedAttacks,summoned.effect)
+                    combatApplyAttackReductions(summonedAttacks,summoned.effect,summoned.guid)
+                    if summoned.effect~=nil and summoned.effect.grantCumbersome==true then
+                        for _,attack in ipairs(summonedAttacks) do
+                            if attack.key~="M" and not attack.abilitiesStripped
+                                and not (attack.strippedTraits or {}).cumbersome then attack.cumbersome=true end
+                        end
+                    end
+                    for _,attack in ipairs(summonedAttacks) do attacks[#attacks+1]=attack end
+                end
+            end
+            if not entry.summonDone then
+                for slot=#(entry.summoned or {})+1,#entry.data.monsters do
+                    attacks[#attacks+1]={key="P",label="Summon",value=0,block="block",
+                        pending=true,owner=entry.guid,summonSlot=slot}
+                end
+            else
+                -- The physical draw is asynchronous. These placeholders cannot
+                -- be cancelled because the draw has already been committed.
+                for _=1,(entry.summonPending or 0) do
+                    attacks[#attacks+1]={key="P",label="Summon",value=0,block="block",
+                        pending=true,summoned=true,owner=entry.guid}
+                end
+            end
+        end
+        -- Apply the summoner's changes only to its own printed attacks. Changes
+        -- aimed at a summoned monster were already applied to that token above.
+        if entry.effect~=nil and #attacks>0 then
+            local ownAttacks={}
+            for _,attack in ipairs(attacks) do
+                if attack.owner==entry.guid then ownAttacks[#ownAttacks+1]=attack end
+            end
+            convertPreyAttacks(ownAttacks,entry.effect)
+        end
+        combatApplyAttackReductions(attacks,entry.effect,nil,chosenAttacks)
+        if entry.effect~=nil and entry.effect.grantCumbersome==true then
+            for _,attack in ipairs(attacks) do
+                if attack.owner==entry.guid and attack.key~="M"
+                    and not attack.abilitiesStripped
+                                and not (attack.strippedTraits or {}).cumbersome then attack.cumbersome=true end
+            end
+        end
+        -- Keep original attack positions for the attack-cycle selector; actual
+        -- combat omits precisely the cancelled attack and all its abilities.
+        if not includeCancelled then
+            for i=#attacks,1,-1 do
+                if attacks[i].cancelled then table.remove(attacks,i) end
+            end
+        end
+        return attacks
+    end
+
+    return {printed=combatEnemyPrintedAttacks,convertPreyAttacks=convertPreyAttacks,
+        orderedReductions=combatOrderedReductions,applyReductions=combatApplyAttackReductions,
+        enemyAttacks=combatEnemyAttacks}
+end
+end)()
+
+-- EnemyDefences
+local defences=(function()
+-- Enemy defensive traits, effective Attack and grouped Armour calculations.
+-- The coordinator retains physical enemy records, effects, phase state and targeting.
+-- Read the live configuration so Artifact mode changes apply on every calculation.
+return function(combatConfig)
+    local function combatEnemyHasTrait(data,perks,key)
+        return data[key]==true or (perks~=nil and perks[key]==true)
+    end
+
+    local function combatEnemyFortificationCount(data,perks)
+        if combatEnemyHasTrait(data,perks,"unfortified") then return 0 end
+        return (data.fortified==true and 1 or 0)
+            +(perks~=nil and perks.fortified==true and 1 or 0)
+            +(perks~=nil and perks.wallFortified==true and 1 or 0)
+    end
+
+    local function combatEnemyResists(data,perks,attackType)
+        if attackType=="P" then return combatEnemyHasTrait(data,perks,"pResist") end
+        if attackType=="F" then return combatEnemyHasTrait(data,perks,"fResist") end
+        if attackType=="I" then return combatEnemyHasTrait(data,perks,"iResist") end
+        -- Cold Fire is only resisted by an enemy with both Fire and Ice Resistance.
+        if attackType=="IF" then
+            -- A group resists Cold Fire only if one individual member has both traits.
+            -- The ordinary group resistance flags are merged independently.
+            if data~=nil and data.coldFireResist~=nil then return data.coldFireResist==true end
+            return combatEnemyHasTrait(data,perks,"fResist")
+                and combatEnemyHasTrait(data,perks,"iResist")
+        end
+        return combatEnemyHasTrait(data,perks,"mResist")
+    end
+
+    -- Groups are {sources=,category=}. The resisted part of one phase's attack is
+    -- totalled first and halved once, rounding down.
+    local function combatAttackTotal(groups,data,perks,phase)
+        local normal,resisted=0,0
+        local operations=combatConfig.resourceOperations
+        local function phaseValue(source,field,asFamily)
+            local value=tonumber(source.resources[field]) or 0
+            return value+(operations~=nil and
+                operations.phaseAttackBonus(source,field,phase,asFamily) or 0)
+        end
+        for _,group in ipairs(groups) do
+            for _,source in ipairs(group.sources) do
+                if not (source.dueling and source.duelingEligible==false
+                    and group.category~="block") then
+                    for _,attackType in ipairs(combatConfig.attackTypes) do
+                        local value=phaseValue(source,attackType[group.category],group.category)
+                        if phase=="range" and combatConfig.artifactCombat.bow then
+                            local modeR=combatConfig.bowSourceModes[source.key.."#ranged"] or "double"
+                            local modeS=combatConfig.bowSourceModes[source.key.."#siege"] or "none"
+                            if group.category=="ranged" then
+                                if modeR=="siege" then value=0
+                                else value=value*2 end
+                                if modeS=="ranged" then
+                                    value=value+2*phaseValue(source,attackType.siege,"ranged")
+                                end
+                            elseif group.category=="siege" then
+                                if modeS=="ranged" then value=0 end
+                                if modeR=="siege" then
+                                    value=value+phaseValue(source,attackType.ranged,"siege")
+                                end
+                            end
+                        end
+                        if value>0 then
+                            -- Sword doubles every physical contribution in the
+                            -- Attack phase, including physical Unit and Skill effects.
+                            -- An Arcane Immune enemy keeps its printed Resistance.
+                            if phase=="attack" and combatConfig.artifactCombat.sword
+                                and attackType.key=="P" then
+                                value=value*2
+                            end
+                            -- Bow's Ranged double only applies in the Ranged/Siege
+                            -- phase. The later Attack phase is ordinary Attack.
+                            local resistant=combatEnemyResists(data,perks,attackType.key)
+                            if resistant and attackType.key=="P"
+                                and combatConfig.artifactCombat.sword
+                                and not combatEnemyHasTrait(data,perks,"arcaneImmunity") then
+                                resistant=false
+                            end
+                            if resistant then resisted=resisted+value
+                            else normal=normal+value end
+                        end
+                    end
+                end
+            end
+        end
+        return normal+math.floor(resisted/2)
+    end
+
+    -- A group is attacked as one: fortification and resistance of any member apply to all of
+    -- them and the armours add together. Elusive members only use their higher armour in the
+    -- Attack phase while one of their attacks is unblocked.
+    local function combatGroupEntry(members,blockedAll,rangePhase)
+        local data={fortified=false,elusive=true,coldFireResist=false}
+        local perks={}
+        local fortification=0
+        local armour,elusiveArmour,attackArmour=0,0,0
+        for _,member in ipairs(members) do
+            if not member.stripFortify then
+                fortification=math.max(fortification,combatEnemyFortificationCount(member.data,member.perks))
+            end
+            for _,key in ipairs({"pResist","fResist","iResist","mResist"}) do
+                if not member.stripResist and not (key=="fResist" and member.stripFireResist)
+                    and combatEnemyHasTrait(member.data,member.perks,key) then data[key]=true end
+            end
+            if not member.stripResist
+                and not member.stripFireResist
+                and combatEnemyHasTrait(member.data,member.perks,"fResist")
+                and combatEnemyHasTrait(member.data,member.perks,"iResist") then
+                data.coldFireResist=true
+            end
+            local elusive=combatEnemyHasTrait(member.data,member.perks,"elusive")
+            local baseArmour=(rangePhase and member.rangeBaseArmour) or member.baseArmour
+            local elusiveValue=(rangePhase and member.rangeElusiveArmour) or member.elusiveArmour
+            local rangeArmour=elusive and elusiveValue or baseArmour
+            armour=armour+baseArmour
+            elusiveArmour=elusiveArmour+rangeArmour
+            attackArmour=attackArmour+((elusive and not blockedAll[member.guid]) and elusiveValue or baseArmour)
+        end
+        data.fortified=fortification>=1
+        perks.wallFortified=fortification>=2
+        return {data=data,perks=perks,baseArmour=armour,elusiveArmour=elusiveArmour},attackArmour
+    end
+
+    -- Bonuses first assigned in the regular Attack phase must not retrospectively
+    -- make an earlier Ranged/Siege attack fail.
+    local function combatRangeGroupEntry(members)
+        local result=combatGroupEntry(members,{},true)
+        local lateBonus=0
+        for _,member in ipairs(members) do lateBonus=lateBonus+(member.defendMeleeBonus or 0) end
+        if lateBonus>0 then
+            result.baseArmour=result.baseArmour-lateBonus
+            result.elusiveArmour=result.elusiveArmour-lateBonus
+        end
+        local extra=0
+        for _,member in ipairs(members) do
+            if (member.bossLevel or 0)>1 then
+                local armour=combatEnemyHasTrait(member.data,member.perks,"elusive")
+                    and (member.rangeElusiveArmour or member.elusiveArmour)
+                    or (member.rangeBaseArmour or member.baseArmour)
+                extra=extra+((member.bossLevel-1)*math.max(1,
+                    armour-(member.defendMeleeBonus or 0)))
+            end
+        end
+        result.fullLevelArmour=(combatEnemyHasTrait(result.data,result.perks,"elusive")
+            and result.elusiveArmour or result.baseArmour)+extra
+        return result
+    end
+
+    -- Mutates only fresh calculator entries; never changes printed or saved perk data.
+    local function prepareFortifications(entries,ignoreSiteFortifications)
+        -- Preserve the printed/site Fortification before Demolish/Expose strips it.
+        for _,entry in ipairs(entries) do
+            entry.originalFortification=combatEnemyFortificationCount(entry.data,entry.perks)
+        end
+        -- Ignore site/wall Fortified, but preserve the monster's printed Fortified.
+        if ignoreSiteFortifications==true then
+            for _,entry in ipairs(entries) do
+                local perks=entry.perks
+                if perks~=nil and (perks.fortified==true or perks.wallFortified==true) then
+                    local adjusted={}
+                    for key,value in pairs(perks) do adjusted[key]=value end
+                    adjusted.fortified=false
+                    adjusted.wallFortified=false
+                    entry.perks=adjusted
+                end
+            end
+        end
+    end
+
+    -- Attack discovery is supplied by the coordinator, preserving the existing
+    -- Taunt timing and ordering of effect application before phase flags.
+    local function applyEffects(entry,effect,combatEnemyAttacks)
+        if effect~=nil then
+            -- Remove only the trait PRINTED on the selected enemy token. A
+            -- separate fortification/resistance granted by its site remains.
+            if next(effect.removedPrinted or {})~=nil then
+                local copy={}
+                for key,value in pairs(entry.data) do copy[key]=value end
+                for trait in pairs(effect.removedPrinted) do
+                    if trait=="defend" then copy[trait]=0
+                    else copy[trait]=false end
+                end
+                entry.data=copy
+            end
+            local currentlyFortified=combatEnemyFortificationCount(entry.data,entry.perks)>0
+                and effect.removeFortify~=true
+            local reduction=currentlyFortified and effect.armourReduceFortified
+                or effect.armourReduce
+            if not currentlyFortified and entry.originalFortification>0 then
+                reduction=reduction+(effect.armourBeforeFortificationRemoval or 0)
+            end
+            if effect.armourReduceByResist>0 then
+                local resistances=0
+                for _,key in ipairs({"pResist","fResist","iResist"}) do
+                    if combatEnemyHasTrait(entry.data,entry.perks,key) then resistances=resistances+1 end
+                end
+                reduction=reduction+effect.armourReduceByResist*resistances
+            end
+            -- Taunt's provoke option grants its Armour discount only if the
+            -- enemy actually attacks; it can NEVER help in Ranged/Siege.
+            local lateReduction=effect.armourReduceAttackOnly or 0
+            if lateReduction>0 then
+                local attacks=combatEnemyAttacks(entry)
+                local attacksNow=false
+                for _,attack in ipairs(attacks) do
+                    if not attack.pending then attacksNow=true break end
+                end
+                local noAttack=effect.noAttack==true or effect.destroy==true
+                    or (effect.noAttackUnfortified==true
+                        and (combatEnemyFortificationCount(entry.data,entry.perks)==0
+                            or effect.removeFortify==true))
+                if noAttack or not attacksNow then
+                    reduction=math.max(0,reduction-lateReduction)
+                    lateReduction=0
+                end
+            end
+            entry.effectArmourReduction=reduction
+            if reduction>0 then
+                -- Curse applies to fortified enemies only in the later Attack
+                -- phase. Preserve independent Ranged/Siege Armour, including
+                -- reductions from other sources and the minimum of 1.
+                local fortified=combatEnemyFortificationCount(entry.data,entry.perks)>0
+                    and effect.removeFortify~=true
+                local rangedReduction=math.max(0,reduction-lateReduction)
+                if fortified then
+                    rangedReduction=math.max(0,reduction
+                        -(effect.armourReduceRangedUnfortifiedOnly or 0))
+                end
+                if rangedReduction~=reduction then
+                    entry.rangeBaseArmour=math.max(1,entry.baseArmour-rangedReduction)
+                    entry.rangeElusiveArmour=math.max(1,entry.elusiveArmour-rangedReduction)
+                end
+                entry.baseArmour=math.max(1,entry.baseArmour-reduction)
+                entry.elusiveArmour=math.max(1,entry.elusiveArmour-reduction)
+            end
+            entry.stripFortify=effect.removeFortify
+            entry.stripResist=effect.removeResist
+            entry.stripFireResist=effect.removeFireResist
+        end
+    end
+
+    return {hasTrait=combatEnemyHasTrait,fortificationCount=combatEnemyFortificationCount,
+        resists=combatEnemyResists,attackTotal=combatAttackTotal,
+        groupEntry=combatGroupEntry,rangeGroupEntry=combatRangeGroupEntry,
+        prepareFortifications=prepareFortifications,applyEffects=applyEffects}
+end
+end)()
+
+return {attacks=attacks,defences=defences}
 
 end)
 __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.ResourceOperations", function(require, _LOADED, __bundle_register, __bundle_modules)
@@ -70291,8 +68186,12 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
             -- Only Move leaves combat. Preserve Boot's independent Attack.
             sourceKey=roleGUID.."#block"
         end
-        combatForgetPhysicalSourceTargets(sourceKey)
-        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(sourceKey) end
+        -- Agility's Move role changes the available payment, not its independent
+        -- Attack/Ranged permission. Only remove its ordinary Move target.
+        local exactSource=not sideways and rule~=nil and rule.combatConversion=="agility"
+            and requestedMoveRole~=nil
+        combatForgetPhysicalSourceTargets(sourceKey,exactSource)
+        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(sourceKey,exactSource) end
     end
     if data~=nil and rule~=nil and rule.unitReadyLevels~=nil
         and not rule.simultaneousReady and not rule.staffDualChoices then
@@ -71179,11 +69078,6 @@ __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ScanPublicat
 local M={}
 
 function M.publish(context)
-    -- Publication includes actual game actions (Unit history, Fame/Rep,
-    -- movement and offer UI). Fail closed before any effects for an off-turn
-    -- or stale scan. A future planning publisher must be a separate path.
-    local active=gStates~=nil and turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
-    if active==nil or active.seatPos~=context.seatPos then return false end
     local seatPos, records, resourceCardsMoveRole = context.seatPos, context.records, context.resourceCardsMoveRole
     local trackerPrivate, combatEnemyInPlay, terrainModifiers = context.trackerPrivate, context.combatEnemyInPlay, context.terrainModifiers
     local terrainModifierPrecedes, totals, movementEffects = context.terrainModifierPrecedes, context.totals, context.movementEffects
@@ -75355,17 +73249,17 @@ function M.forgetSource(sourceGUID,replacementTargetGUID,combatConfig,combatAssi
     combatAssignmentState.explicit[sourceGUID]=replacementTargetGUID~=nil or nil
 end
 
-function M.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState)
+function M.forgetPhysicalSourceTargets(unitGUID,combatAssignmentState,exactSource)
     local prefix=unitGUID.."#"
     for key in pairs(combatAssignmentState.targets) do
-        if key==unitGUID or key:sub(1,#prefix)==prefix then
+        if key==unitGUID or (not exactSource and key:sub(1,#prefix)==prefix) then
             combatAssignmentState.targets[key]=nil
             combatAssignmentState.explicit[key]=nil
         end
     end
     local selected=combatAssignmentState.selected
     if type(selected)=="string"
-        and (selected==unitGUID or selected:sub(1,#prefix)==prefix) then
+        and (selected==unitGUID or (not exactSource and selected:sub(1,#prefix)==prefix)) then
         combatAssignmentState.selected=nil
     end
 end
@@ -75428,7 +73322,7 @@ function M.assignmentClick(id,mouseButton,combatAssignmentSlotSources,combatConf
             combatAssignmentState.selected=nil
             attackAssignmentsSetSourceTarget(moved,targetGUID,
                 effectSource~=nil and effectSource.arrow
-                or movedSource~=nil and combatSourceArrowKind(movedSource) or nil)
+                or movedSource~=nil and combatSourceArrowKind(movedSource) or nil,true)
             resourceCardsSourceChanged()
         end
         resourceCardsRefreshCombatEnemies()
@@ -75461,7 +73355,7 @@ function M.battleHardenedAttackClicked(player,value,id,combatAssignmentState,com
     resourceCardsSourceChanged()
 end
 
-function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig)
+function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatConfig,choiceExpandedByGUID)
     if not resourceCardsPanelOpen()
         or not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
     local guid,part,useIndex=nil,nil,nil
@@ -75469,37 +73363,32 @@ function M.conversionClicked(player,value,id,combatAssignmentActiveSeat,combatCo
         guid,part,useIndex=id:match(
             "^ResourceCardChoice_([0-9a-f]+)_convert([%a]+)(%d*)$")
     end
-    -- The match above uses two captures; do not mistake a missing part for an action.
-    if guid~="878d92" and guid~="8c3de6" then return end
+    if guid~="8c3de6" or (part~="Fire" and part~="Ice") then return end
+    if combatConfig.phaseObjectLocked~=nil and combatConfig.phaseObjectLocked(guid) then return end
     local seat=combatAssignmentActiveSeat()
-    local kind=guid=="878d92" and "agility" or "diplomacy"
-    local conversion,available,valid,record=combatConfig.conversionFor(seat,kind)
+    local conversion,_,valid,record=combatConfig.conversionFor(seat,"diplomacy")
     if not valid or record==nil or conversion==nil then return end
     local index=useIndex~="" and tonumber(useIndex) or nil
-    if index~=nil and (kind~="diplomacy" or record.repeatLink==nil
+    if index~=nil and (record.repeatLink==nil
         or index<1 or index>record.repeatLink.count) then return end
-    if part=="Element" then
-        if kind~="diplomacy" or record.powered~=true then return end
-        if index~=nil then
-            conversion.elementUses[index]=conversion.elementUses[index]=="F" and "I" or "F"
-        else
-            conversion.element=conversion.element=="F" and "I" or "F"
-        end
+    if record.powered~=true or choiceExpandedByGUID==nil then return end
+    local repeated=record.repeatLink~=nil and record.repeatLink.count>1
+    if repeated~=(index~=nil) then return end
+    local row="convertElement"..(index~=nil and tostring(index) or "")
+    local selected=index~=nil and ((conversion.elementUses or {})[index] or "F") or conversion.element
+    local element=part=="Ice" and "I" or "F"
+    if choiceExpandedByGUID[guid]~=row then
+        -- As with ordinary card options, the first click only opens the row.
+        if element~=(selected=="I" and "I" or "F") then return end
+        choiceExpandedByGUID[guid]=row
     else
-        local delta=tostring(value)=="-2" and -1 or 1
-        if kind=="agility" and part=="Attack" and index==nil then
-            conversion.attack=math.max(0,math.min(available-2*conversion.ranged,
-                conversion.attack+delta))
-        elseif kind=="agility" and part=="Ranged" and index==nil then
-            conversion.ranged=math.max(0,math.min(
-                math.floor((available-conversion.attack)/2),conversion.ranged+delta))
-        elseif kind=="diplomacy" and part=="Block" and index~=nil then
-            local current=conversion.blockUses[index] or 0
-            local unspent=available-conversion.block+current
-            conversion.blockUses[index]=math.max(0,math.min(unspent,current+delta))
-        elseif kind=="diplomacy" and part=="Block" and index==nil then
-            conversion.block=math.max(0,math.min(available,conversion.block+delta))
-        else return end
+        if index~=nil then
+            conversion.elementUses=conversion.elementUses or {}
+            conversion.elementUses[index]=element
+        else
+            conversion.element=element
+        end
+        choiceExpandedByGUID[guid]=nil
     end
     resourceCardsSourceChanged()
 end
@@ -75567,7 +73456,7 @@ end
 function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatEnemyData,combatConfig,combatAssignmentSources,combatAssignmentState,selectedResourceByGUID)
     -- Committed pre-Damage Unit resources are historical. Keep the enemy
     -- originally attacked, but never let a destroyed Unit retarget them.
-    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,combatAssignmentActiveSeat())
+    local ledger=gStates~=nil and gStates.combatWoundApplication or nil
     for _,sources in pairs(ledger~=nil and ledger.retiredUnitSources or {}) do
         for _,source in ipairs(sources) do
             if source.key==sourceKey then
@@ -75577,6 +73466,10 @@ function M.acceptsSource(sourceKey,targetGUID,combatAssignmentActiveSeat,combatE
     end
     local data=combatEnemyData(targetGUID)
     if data==nil then return false end
+    if type(sourceKey)=="string" and (sourceKey:match("#convertAttack$") or sourceKey:match("#convertRanged$")) then
+        if data.attackOnly==true or (apocalypseDragonGroundHeadNameForGUID~=nil
+            and apocalypseDragonGroundHeadNameForGUID(targetGUID)=="Control") then return false end
+    end
     -- Post-Damage companion sources are Attack-only. Their generated keys do
     -- not appear in the ordinary live source list, so reject attack-only
     -- reminder tokens explicitly (including the Dragon's Control head).
@@ -75764,6 +73657,8 @@ function M.additionalTargetLimit(sourceKey,combatAssignmentActiveSeat,combatAssi
     end
     for _,source in ipairs(combatAssignmentSources(seat)) do
         if source.key==sourceKey then
+            if source.autoConversion then return math.huge,"auto" end
+            if source.autoPsychic and (source.move or 0)==0 then return math.huge,"auto" end
             local converted=tonumber(source.convertedAmount) or 0
             if converted>1 then return converted,"points" end
             local influence=tonumber(source.psychicInfluence) or 0
@@ -75785,107 +73680,6 @@ __bundle_register("PlayingGame.PlayerBoard.ResourceTracker.Core.State", function
 -- observations in gStates. Lifecycle resets remain in CardRecognition.
 return function()
     local trackerPrivate={}
-    -- Seat-owned draft/visual state. The legacy coordinator binds one seat at
-    -- a time; this factory never reads turnOrder, UI or the saved game.
-    -- Game-action transactions and the physical arrow/UI registry remain shared.
-    -- Calculation cache fields have seat owners; the live coordinator retains
-    -- raw aliases so ordinary Lua field access has no proxy/metatable overhead.
-    trackerPrivate.runtimeBySeat={}
-    -- Draft offsets are deliberately not stored in gStates. The active hero's
-    -- live pool remains the existing save-compatible authoritative table.
-    -- Planning must never alias another hero's actual spending or terrain state.
-    trackerPrivate.resourceDraftBySeat={}
-    trackerPrivate.resourceTrackerForSeat=function(seat)
-        local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-        if active~=nil and active.seatPos==seat then
-            return gStates.resourceTracker
-        end
-        if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4 then return nil end
-        local draft=trackerPrivate.resourceDraftBySeat[seat]
-        if draft==nil then
-            -- No map movement spending, terrain costs, Reputation or city
-            -- modifiers in a combat-planning pool.
-            draft={move={move=0},influence={generated=0},healing={healing=0}}
-            trackerPrivate.resourceDraftBySeat[seat]=draft
-        end
-        return draft
-    end
-    -- Include nullable cache keys in these explicit lists. pairs() alone
-    -- would fail to clear a previous seat's nil/default cache on activation.
-    trackerPrivate.seatCalculationConfigKeys={"amuletMana","artifactCombat","bowSourceModes",
-        "slotBowFamilies","effectSources","blockedEnemyCounts","resultRowCache",
-        "slotSelection","lastSimpleScanKey","scanAwaitingRescan","phasePreview"}
-    trackerPrivate.seatCalculationPrivateKeys={"combatBlockResultCache","singleAutoEnemyGUID","renderCombatNight"}
-    trackerPrivate.captureSeatCalculation=function(runtime,config)
-        if runtime==nil then return end
-        for _,key in ipairs(trackerPrivate.seatCalculationConfigKeys) do runtime.calculation.config[key]=config[key] end
-        for _,key in ipairs(trackerPrivate.seatCalculationPrivateKeys) do runtime.calculation.private[key]=trackerPrivate[key] end
-    end
-    trackerPrivate.activateSeatCalculation=function(runtime,config)
-        for _,key in ipairs(trackerPrivate.seatCalculationConfigKeys) do config[key]=runtime.calculation.config[key] end
-        for _,key in ipairs(trackerPrivate.seatCalculationPrivateKeys) do trackerPrivate[key]=runtime.calculation.private[key] end
-    end
-    trackerPrivate.newSeatRuntime=function()
-        return {
-            shown={},
-            selectedResourceByGUID={},
-            choiceExpandedByGUID={},
-            choiceButtonShown={},
-            combatAssignmentState={seat=nil,selected=nil,targets={},explicit={}},
-            combatAssignmentJoined={},
-            combatAssignmentSlotSources={},
-            combatAssignmentRowTargets={},
-            combatEnemyPage=1,
-            combatAssignmentRowIndices={},
-            combatExpandedResults={},
-            combatReductionAttackChoice={},
-            combatReductionActiveSource={},
-            combatAttackChoiceByRow={},
-            combatTrackedSeat=nil,
-            combatTrackedEnemies={},
-            combatCalcOn=false,
-            combatEnemyInPlay=false,
-            combatCumbersomeActive=false,
-            combatPsychicActive=false,
-            combatDefeatFameRep={fame=0,rep=0},
-            calculation={
-                config={amuletMana={gold=false,black=false},
-                    artifactCombat={sword=false,bow=false,bowMode="double",swordFame=false,bowFame=false},
-                    bowSourceModes={},slotBowFamilies={},effectSources={},blockedEnemyCounts={},
-                    resultRowCache={},slotSelection={},lastSimpleScanKey=nil,scanAwaitingRescan=false},
-                private={combatBlockResultCache={},singleAutoEnemyGUID=nil,renderCombatNight=nil},
-            },
-        }
-    end
-    trackerPrivate.seatRuntimeAt=function(seat)
-        if type(seat)~="number" or seat%1~=0 or seat<1 or seat>4 then
-            return trackerPrivate.newSeatRuntime()
-        end
-        local runtime=trackerPrivate.runtimeBySeat[seat]
-        if runtime==nil then
-            runtime=trackerPrivate.newSeatRuntime()
-            trackerPrivate.runtimeBySeat[seat]=runtime
-        end
-        return runtime
-    end
-    -- Read without allocating a draft for absent or dummy seats. A phase
-    -- from an earlier turn must not become a new combat confirmation.
-    trackerPrivate.seatPhasePreview=function(seat,turn)
-        local runtime=trackerPrivate.runtimeBySeat[seat]
-        local phase=runtime~=nil and runtime.calculation.config.phasePreview or nil
-        if type(phase)~="table" or phase.seat~=seat or phase.turn~=turn then return nil end
-        return phase
-    end
-    trackerPrivate.clearSeatPhasePreview=function(seat)
-        local runtime=trackerPrivate.runtimeBySeat[seat]
-        if runtime~=nil then runtime.calculation.config.phasePreview=nil end
-    end
-    trackerPrivate.retireSeatRuntime=function(seat)
-        if type(seat)=="number" and seat>=1 and seat<=4 then
-            trackerPrivate.runtimeBySeat[seat]=nil
-            trackerPrivate.resourceDraftBySeat[seat]=nil
-        end
-    end
     -- Small module-private state tables live here to keep sufficient headroom
     -- beneath Lua 5.2's 200-active-local limit when this module is bundled.
     trackerPrivate.generation={}
@@ -85431,7 +83225,7 @@ local automaticLuaErrorSignatures={}
 local automaticLuaErrorBreadcrumbs={}
 local automaticLuaErrorBreadcrumbLimit=10
 local automaticLuaErrorURL="https://script.google.com/macros/s/AKfycbzU1dSg2mafsUbUTNqOHce0cdWId2I8fkYiNO1JUgG73wtV9E2DCvm7uZ02bXviO-vnFw/exec"
-local automaticLuaErrorReporterVersion="475"
+local automaticLuaErrorReporterVersion="476"
 
 -- Per-script-session wall-clock timestamps. They are deliberately not saved:
 -- onLoad / rewind creates a new TTS script session. Keep these helpers together

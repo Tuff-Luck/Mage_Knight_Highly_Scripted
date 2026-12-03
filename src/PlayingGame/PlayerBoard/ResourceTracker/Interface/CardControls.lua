@@ -277,7 +277,8 @@ return function(deps)
                     or "#454D5D|#69798E|#444C63|#454D5D",
                 fontSize=77,textColor="#FFFFFF",textAlignment="MiddleCenter"
             },value=icon==nil and (choiceLetters[category]
-                or (category:sub(1,10)=="combatMove" and "C") or "") or ""}
+                or (category:sub(1,10)=="combatMove" and "C")
+                or (category:sub(1,15)=="combatInfluence" and "C") or "") or ""}
             if icon~=nil then
                 if entry.stackedIcons~=nil then
                     button.children={}

@@ -74,6 +74,7 @@ function M.publish(context)
     -- The prior candidate may have been withheld while reconciling Unit history.
     local totalsChanged=previousScan==nil or combatConfig.scanAwaitingRescan==true
         or (previousScan.totals.recruitDiscount or 0)~=(totals.recruitDiscount or 0)
+        or (previousScan.totals.combatInfluence or 0)~=(totals.combatInfluence or 0)
     if not totalsChanged then
         for category in pairs(trackerPrivate.totalsKeys) do
             if (previousScan.totals[category] or 0)~=(totals[category] or 0)
@@ -166,7 +167,8 @@ function M.publish(context)
     -- Refresh conversion counters against the just-published shared budget,
     -- not the preceding scan used during the initial card UI pass.
     for guid,record in pairs(records) do
-        if (record.combatConversion~=nil or record.influenceAction) and context.objects[guid]~=nil then
+        if (record.combatConversion~=nil or record.influenceAction
+            or (record.kind~="unit" and record.influenceRole~=nil)) and context.objects[guid]~=nil then
             context.showChoiceButtons(context.objects[guid],record.choices,record.powered,
                 nil,nil,record.resources,record.repeatLink,record.shapeshiftField)
         end

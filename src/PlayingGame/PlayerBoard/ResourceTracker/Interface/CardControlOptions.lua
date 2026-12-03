@@ -52,6 +52,13 @@ return function(deps)
             and (tonumber(resources.move) or 0)>0 then
             choices={{move=resources.move}}
         end
+        -- Fixed Influence also needs the role choice, including Diplomacy
+        -- against an enemy without Psychic attacks.
+        if (choices==nil or #choices==0) and type(resources)=="table"
+            and (tonumber(resources.influence) or 0)>0
+            and moveOptions.influenceAvailable(combatConfig,card.guid) then
+            choices={{influence=resources.influence}}
+        end
         -- A fixed effect (no alternatives) still needs a Target button for its combat resource.
         if (choices==nil or #choices==0) and type(resources)=="table" then
             local bestKey,bestRank
@@ -93,6 +100,9 @@ return function(deps)
         return table.concat({tostring(selected),tostring(expandedRow),tostring(combat),
             tostring(psychic),tostring(cumbersome),tostring(combatConfig.moveRoleAvailable(card.guid)),
             tostring(resourceCardsMoveRole(card.guid,false)),
+            tostring(moveOptions.influenceAvailable(combatConfig,card.guid)),
+            tostring(moveOptions.influenceRole(combatConfig,card.guid)),
+            tostring(resourceCardsHideAutomaticEnemyTarget(card.guid,"influence",false)),
             tostring(resourceCardsHideAutomaticEnemyTarget(card.guid,"block",false)),
             tostring(resourceCardsHideAutomaticEnemyTarget(card.guid,"attack",false))},"|")
     end
@@ -180,6 +190,11 @@ return function(deps)
                         and resourceCardsMoveRole(roleGUID,false)=="combat" then
                         row.selected=moveOptions.cardCategory(selected,"combat")
                         break
+                    elseif choiceCategory(option)==selected and moveOptions.producesInfluence(option)
+                        and moveOptions.influenceAvailable(combatConfig,roleGUID)
+                        and moveOptions.influenceRole(combatConfig,roleGUID)=="combat" then
+                        row.selected=moveOptions.influenceCategory(selected,"combat")
+                        break
                     end
                 end
             end
@@ -202,12 +217,9 @@ return function(deps)
                         iconOverlayAlignment=choice.iconOverlayAlignment,
                         iconOverlaySize=choice.iconOverlaySize,
                         roleBadge=producesMove and moveOptions.badge("movement") or nil}
-                    -- In combat, Influence can be committed to Psychic Block.
-                    -- Show its function with shield beneath the Influence symbol.
-                    if category=="influence" and combatPsychicActive
-                        and (tonumber(choice.influence) or 0)>0 then
-                        entry.icon="block"
-                        entry.stackedIcons={"block","influence"}
+                    local producesInfluence=shapeshiftField==nil and moveOptions.producesInfluence(choice)
+                    if producesInfluence and entry.targetResource=="influence" then
+                        entry.targetResource=nil -- interaction Influence never targets an enemy
                     end
                     if producesMove then
                         -- Two cells, one printed Move effect. Never duplicate points.
@@ -246,6 +258,24 @@ return function(deps)
                             else
                                 combatEntry.targetResource=combatCalcOn and combatCumbersomeActive
                                     and choice.shapeshiftTargetGUID==nil and "move" or nil
+                            end
+                            row.entries[#row.entries+1]=combatEntry
+                        end
+                    elseif producesInfluence then
+                        local dual=moveOptions.influenceAvailable(combatConfig,card.guid)
+                        if dual then entry.roleBadge=moveOptions.badge("interaction") end
+                        row.entries[#row.entries+1]=entry
+                        if dual then
+                            local combatEntry={}
+                            for key,value in pairs(entry) do combatEntry[key]=value end
+                            combatEntry.category=moveOptions.influenceCategory(category,"combat")
+                            combatEntry.originalIndex=j+0.5
+                            combatEntry.icon="block"
+                            combatEntry.stackedIcons={"block","influence"}
+                            combatEntry.influenceBadge=true
+                            combatEntry.roleBadge=moveOptions.badge("combat")
+                            if combatEntry.targetResource==nil and combatCalcOn and combatPsychicActive then
+                                combatEntry.targetResource="influence"
                             end
                             row.entries[#row.entries+1]=combatEntry
                         end

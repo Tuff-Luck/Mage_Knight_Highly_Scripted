@@ -19,15 +19,16 @@ local cardOptions=read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/Ca
 
 assert(reader:find('if moveAmount>0 and resourceCardsMoveRole(guid,true)=="combat" then',1,true),
     "Only combat-role Move can become a Calculator source")
-assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/SourceTargetAllocation.lua"):find('combatAssignmentState.explicit[source.key]=autoCombatMove and targetGUID~=nil or nil',
+assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/SourceTargetAllocation.lua"):find('combatAssignmentState.explicit[source.key]=autoRole and targetGUID~=nil or nil',
     1,true),"Default Cumbersome target must reserve the Move pool")
 assert(cardOptions:find('combatEntry.icon="move"',1,true)
     and cardOptions:find('combatEntry.roleBadge=moveOptions.badge("combat")',1,true)
     and not cardOptions:find('combatEntry.stackedIcons={"block","move"}',1,true),
     "Combat Move always uses the Move icon and C badge")
-assert(cardOptions:find('entry.stackedIcons={"block","influence"}',1,true)
-    and cardOptions:find('if category=="influence" and combatPsychicActive',1,true),
-    "Psychic Block option must use full-size shield + Influence icons")
+assert(cardOptions:find('combatEntry.stackedIcons={"block","influence"}',1,true)
+    and cardOptions:find('moveOptions.influenceAvailable(combatConfig,card.guid)',1,true)
+    and cardOptions:find('combatEntry.influenceBadge=true',1,true),
+    "Combat Influence must use a shield with overlapping Influence icon")
 assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('image=stackedAsset.name,width=badge and 48 or 82,height=badge and 48 or 82',1,true)
     and read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('for _,stackedIcon in ipairs(entry.stackedIcons)',1,true),
     "Composite icons must reuse Tempered Steel's full-size stacked rendering")
@@ -37,9 +38,9 @@ assert(unitControls:find('combatConfig.moveRoleAvailable',1,true),
     "Units share the Combat Move availability policy")
 assert(read("src/PlayingGame/PlayerBoard/ResourceTracker/Interface/CardControls.lua"):find('..":PSY:"..tostring(combatPsychicActive)',1,true),
     "Card icons must refresh when the last Psychic attacker disappears")
-assert(unitControls:find('local shield=resourceCardsChoiceIcon("block")',1,true)
-    and unitControls:find('local movement=resourceCardsChoiceIcon("move")',1,true),
-    "Unit combat Move needs the same layered icon")
+assert(unitControls:find('local movement=resourceCardsChoiceIcon(influenceChoice and "block" or "move")',1,true)
+    and unitControls:find('local influence=resourceCardsChoiceIcon("influence")',1,true),
+    "Unit Combat Move and Influence use the same role-specific icons")
 assert(assets:find('move={name="MKChoiceMove"',1,true)
     and assets:find('block={name="MKChoiceBlock"',1,true)
     and assets:find('influence={name="MKChoiceInfluence"',1,true),
@@ -53,11 +54,16 @@ local positions={
     moving={0,0,0},
     normal={1,0,0},
     farCumbersome={7,0,0},
-    nearCumbersome={3,0,0}
+    nearCumbersome={3,0,0},
+    nearPsychic={2,0,0},
+    farPsychic={8,0,0}
 }
 local cumbersome={farCumbersome=true,nearCumbersome=true}
 local state={targets={},explicit={}}
 local clears=0
+local psychic={nearPsychic=true,farPsychic=true}
+local pending=false
+local arrows={}
 local env={
     combatAssignmentState=state,
     combatCumbersomeActive=true,
@@ -66,16 +72,21 @@ local env={
         return {getPosition=function() return positions[guid] end}
     end,
     combatGUIDHasCumbersome=function(guid) return cumbersome[guid]==true end,
-    attackAssignmentsTargetGUIDs=function() return {} end,
-    attackAssignmentsClearForObject=function() clears=clears+1 end,
-    resourceCardsCombatTargetAcceptsSource=function() return true end
+    attackAssignmentsTargetGUIDs=function(key) return arrows[key] or {} end,
+    attackAssignmentsClearForObject=function(key) clears=clears+1 arrows[key]=nil end,
+    resourceCardsCombatTargetAcceptsSource=function(_,guid,item)
+        return not item.autoPsychic or psychic[guid]==true
+    end
 }
 setmetatable(env,{__index=_G})
 local nearest=assert(load(nearestCode.."\nreturn combatNearestEnemyGUID","Nearest enemy","t",env))()
-local evaluator=dofile("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/SourceTargetAllocation.lua")(
+local engine=dofile("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/SourceTargetAllocation.lua")(
     env.attackAssignmentsTargetGUIDs,env.attackAssignmentsClearForObject,
     env.resourceCardsCombatTargetAcceptsSource,env.combatGUIDHasCumbersome,nearest,
-    function() return false end).resolveTarget
+    function() return pending end,
+    function(key,guid,kind) assert(kind=="attack") arrows[key]={[guid]=true} end,
+    function() return "attack" end)
+local evaluator=engine.resolveTarget
 local entries={
     {guid="normal",attackOnly=false},
     {guid="farCumbersome",attackOnly=false},
@@ -123,6 +134,42 @@ assert(state.targets.combatMove==nil and state.explicit.combatMove==nil,
 scan({source("attack",0,3)})
 assert(state.targets.attack=="normal" and state.explicit.attack==nil,
     "Ordinary combat Attack nearest-target behaviour must stay unchanged")
+
+-- Combat Influence is automatically assigned before the pool solver reads
+-- target requests, even with zero numeric Psychic Block on the source.
+entries[#entries+1]={guid="nearPsychic"}
+entries[#entries+1]={guid="farPsychic"}
+rowByGUID.nearPsychic=4 rowByGUID.farPsychic=5
+local influence=source("combatInfluence")
+influence.autoPsychic=true influence.autoInfluencePool=4
+engine.ensureAutomaticRoleTargets(entries,{influence},rowByGUID,state,false)
+assert(state.targets.combatInfluence=="nearPsychic" and state.explicit.combatInfluence,
+    "Combat Influence skips closer non-Psychic enemies")
+assert(arrows.combatInfluence.nearPsychic,"Initial Psychic arrow exists before allocation")
+state.targets.combatInfluence="farPsychic"
+arrows.combatInfluence={farPsychic=true}
+engine.ensureAutomaticRoleTargets(entries,{influence},rowByGUID,state,false)
+assert(state.targets.combatInfluence=="farPsychic","Manual Psychic target is preserved")
+psychic.farPsychic=nil
+engine.ensureAutomaticRoleTargets(entries,{influence},rowByGUID,state,false)
+assert(state.targets.combatInfluence=="nearPsychic" and arrows.combatInfluence.nearPsychic,
+    "Lost Psychic eligibility reassigns to the nearest legal enemy")
+psychic.nearPsychic=nil
+engine.ensureAutomaticRoleTargets(entries,{influence},rowByGUID,state,false)
+assert(state.targets.combatInfluence==nil and arrows.combatInfluence==nil,
+    "No Psychic target leaves Influence unassigned")
+psychic.nearPsychic=true
+pending=true
+engine.ensureAutomaticRoleTargets(entries,{influence},rowByGUID,state,false)
+assert(state.targets.combatInfluence==nil,"An in-progress manual retarget suppresses the default")
+pending=false
+local payment=source("diplomacyPayment")
+payment.autoInfluencePool=4
+engine.ensureAutomaticRoleTargets(entries,{payment},rowByGUID,state,false)
+assert(state.targets.diplomacyPayment==nil,"Diplomacy payment-only pool does not create a Psychic arrow")
+influence.phaseLocked=true
+engine.ensureAutomaticRoleTargets(entries,{influence},rowByGUID,state,false)
+assert(state.targets.combatInfluence==nil,"Committed source is not automatically retargeted")
 
 -- The saved primary is not necessarily the nearest or lexically first
 -- target. Restoring a split pool must keep the original allocation.

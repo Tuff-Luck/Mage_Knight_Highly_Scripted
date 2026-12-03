@@ -21,7 +21,7 @@ return function(combatConfig,scanOf,cardDataOf,cardRuleOf,objectOf)
     -- cards before Attack. Backwards-planned card Attacks therefore cannot count
     -- while earlier Range/Siege/Block and surviving Unit/Skill actions still do.
     -- Cards genuinely played *after* committed Damage remain legal.
-    local function paralysisAttackCards(sources,results,lock,knockout)
+    local function paralysisAttackCards(sources,results,lock,knockout,phasePreview)
         local heroParalyzed=knockout==true
         for _,result in pairs(results or {}) do
             if result.paralyse==true and (tonumber(result.heroWounds) or 0)>0 then
@@ -36,7 +36,7 @@ return function(combatConfig,scanOf,cardDataOf,cardRuleOf,objectOf)
         end
         -- Cards actually played in earlier phases survive Knockout/Paralysis.
         -- This includes Burning Shield's Attack earned from a successful Block.
-        local previous=lock or combatConfig.phasePreview
+        local previous=lock or phasePreview or combatConfig.phasePreview
         local alreadyPlayed={}
         for guid in pairs(previous~=nil and previous.objectKeys or {}) do
             alreadyPlayed[guid]=true

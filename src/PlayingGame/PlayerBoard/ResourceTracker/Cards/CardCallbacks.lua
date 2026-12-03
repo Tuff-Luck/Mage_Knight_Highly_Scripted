@@ -256,7 +256,7 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
     local mainChoices
     if record~=nil and record.copiedBasicField~=nil then
         -- A copied Basic effect is fixed; never offer the generic sideways menu.
-        if record.copiedBasicField~="move" then return end
+        if record.copiedBasicField~="move" and record.copiedBasicField~="influence" then return end
         mainChoices=record.choices
     elseif isSkill or isPuppet or isReward then
         mainChoices=record~=nil and record.choices or (rule~=nil and rule.choices or nil)
@@ -270,6 +270,9 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
     if (mainChoices==nil or #mainChoices==0) and record~=nil
         and (tonumber(record.resources~=nil and record.resources.move) or 0)>0 then
         mainChoices={{move=record.resources.move}}
+    elseif (mainChoices==nil or #mainChoices==0) and record~=nil
+        and (tonumber(record.resources~=nil and record.resources.influence) or 0)>0 then
+        mainChoices={{influence=record.resources.influence}}
     end
     local choices=mainChoices
     if repeatIndex~=nil then
@@ -296,7 +299,8 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
         choices=inventorySpec.choices
     end
     local decodedCategory,requestedMoveRole=moveOptions.decodeCardCategory(category)
-    category=decodedCategory
+    local requestedInfluenceRole
+    category,requestedInfluenceRole=moveOptions.decodeInfluenceCategory(decodedCategory)
     if data~=nil and data.resourceKey=="artifactDruidicStaff"
         and combatEnemyInPlay and category~="blue" then
         safeBroadcastToColor("Druidic Staff: only the two-crystal option is usable in combat.",
@@ -321,6 +325,21 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
         requestedMoveRole=="combat" and combatConfig.moveRoleAvailable(shapeshiftTarget or guid),
         requestedMoveRole)
     if not validMoveRole then return end
+    local producesInfluence,selectedInfluenceOnly=false,false
+    for _,option in ipairs(choices or {}) do
+        if choiceCategory(option)==category and moveOptions.producesInfluence(option) then
+            producesInfluence,selectedInfluenceOnly=true,true
+            for _,field in ipairs(combatConfig.sourceFields) do
+                if (tonumber(option[field.key]) or 0)>0 then selectedInfluenceOnly=false break end
+            end
+            if (tonumber(option.move) or 0)>0 then selectedInfluenceOnly=false end
+            break
+        end
+    end
+    local validInfluenceRole
+    requestedInfluenceRole,validInfluenceRole=moveOptions.resolveInfluence(producesInfluence,
+        moveOptions.influenceAvailable(combatConfig,guid),requestedInfluenceRole)
+    if not validInfluenceRole then return end
     -- Any card whose newly selected effect is Move-only must start without
     -- an enemy assignment. Move can Block Cumbersome, but only when the
     -- player explicitly targets it; never carry an old Attack/Block arrow.
@@ -395,6 +414,19 @@ function M.choiceClicked(player,value,id,combatConfig,resourceCardsDetailsOpen,f
         and resourceCardsMoveRole(roleGUID,true) or nil
     if requestedMoveRole~=nil then
         gStates.resourceCardMoveRoles[roleGUID]=requestedMoveRole
+    end
+    local previousInfluenceRole=moveOptions.influenceRole(combatConfig,guid)
+    if requestedInfluenceRole~=nil then
+        gStates.resourceCardInfluenceRoles=gStates.resourceCardInfluenceRoles or {}
+        gStates.resourceCardInfluenceRoles[guid]=requestedInfluenceRole
+    end
+    if selectedInfluenceOnly and (previousCategory~=category
+        or previousInfluenceRole~=requestedInfluenceRole) then
+        -- Keep Diplomacy's independent conversion permission/element target.
+        local key=record~=nil and record.splitTargets~=nil and guid.."#block" or guid
+        local exact=rule~=nil and rule.combatConversion=="diplomacy"
+        combatForgetPhysicalSourceTargets(key,exact)
+        if attackAssignmentsClearForObject~=nil then attackAssignmentsClearForObject(key,exact) end
     end
     if repeatIndex~=nil and record~=nil and record.repeatLink~=nil
         and not combatConfig.compositePhasesMatch(

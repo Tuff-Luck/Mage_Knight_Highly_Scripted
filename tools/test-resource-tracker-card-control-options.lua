@@ -2,6 +2,8 @@
 package.path="src/?.lua;"..package.path
 local combat,psychic,cumbersome=true,false,false
 local moveRole="movement"
+local influenceRole="interaction"
+local diplomacyActive=false
 local hideTarget=false
 local selected="move"
 local function category(choice)
@@ -16,6 +18,8 @@ end
 local config={sourceFields={{key="attack"},{key="block"},{key="ranged"}}}
 config.repeatChoiceFor=choose
 config.moveRoleAvailable=function() return combat or moveRole=="combat" end
+config.influenceRoleAvailable=function() return (combat and (psychic or diplomacyActive)) or influenceRole=="combat" end
+config.influenceRole=function() return influenceRole end
 local options=require("PlayingGame.PlayerBoard.ResourceTracker.Interface.CardControlOptions")({
     choiceLetters={move="M",influence="I",attack="A",block="B",healing="H",ready="R",
         other="?",guide="G",hardened="H",ranged="R"},
@@ -90,9 +94,23 @@ cumbersome=false
 moveRole="movement"
 selected="influence"
 psychic=true
+influenceRole="combat"
 rows=build({{influence=3}})
+eq(rows[1].selected,"combatInfluenceinfluence","Combat Influence selected")
 eq(rows[1].visible[1].stackedIcons[2],"influence","Psychic composite icon")
 eq(rows[1].visible[1].targetResource,"influence","Psychic target")
+influenceRole="interaction"
+rows=build({{influence=3}},nil,true)
+eq(#rows[1].entries,2,"Influence has two roles")
+eq(rows[1].entries[1].targetResource,nil,"Ordinary Influence has no enemy target")
+psychic=false
+diplomacyActive=true
+influenceRole="combat"
+rows=build({{influence=3}})
+eq(rows[1].selected,"combatInfluenceinfluence","Diplomacy enables Combat Influence")
+eq(rows[1].visible[1].targetResource,nil,"Diplomacy targets through its own conversion")
+diplomacyActive=false
+influenceRole="interaction"
 selected="attack"
 hideTarget=true
 rows=build({{attack=4}})

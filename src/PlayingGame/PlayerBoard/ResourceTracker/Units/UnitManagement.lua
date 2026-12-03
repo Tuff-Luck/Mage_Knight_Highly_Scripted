@@ -206,15 +206,18 @@ function M.reconcileChoiceTargets(unit,abilities,activation,unitManaDecision,com
         local combatBlocked=combatConfig.unitCombatBlocked(unit,abilities,useIndex)
         local key=unitHistoryKey(unit.guid,useIndex)
         local moveRole=combatConfig.unitMoveRole(key,false)
-        local denied=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole)
+        local influenceRole=moveOptions.influenceRole(combatConfig,key)
+        local denied=combatBlocked and unitHistoryDecisionHasCombat(abilities,decision,moveRole,influenceRole)
         local function allow(index)
             local ability=abilities[index]
             if ability==nil or denied then return end
             local category=unitAbilityTargetCategory(ability)
             if category=="move" and moveRole~="combat" then category=nil end
+            if category=="influence" and influenceRole~="combat" then category=nil end
             -- Do not retire committed Move just because a Cumbersome enemy
             -- disappeared. The target solver owns enemy eligibility.
-            if category~=nil or (moveRole=="combat" and (tonumber(ability.move) or 0)>0) then
+            if category~=nil or (moveRole=="combat" and (tonumber(ability.move) or 0)>0)
+                or (influenceRole=="combat" and moveOptions.producesInfluence(ability)) then
                 allowed[key]=true
             end
             if ability.enemyEffect~=nil or ability.targetableEnemy==true then
@@ -256,11 +259,16 @@ function M.pruneHistoricalTargets(unitGUID,trackerPrivate)
     end
 end
 
-function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat)
+function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitManaDecision,choiceExpandedByGUID,showUnitAbilityButtons,unitManaCounts,resourceCardsMoveRole,renderSeat,combatConfig)
     if not resourceCardsPanelOpen() or type(id)~="string"
         or not resourceCardsPlayerCanEdit(player~=nil and player.color or nil) then return end
     local unitGUID,index=id:match("^ResourceCardChoice_([0-9a-f]+)_unit(%d+)Combat$")
     local combatMoveChoice=unitGUID~=nil
+    local combatInfluenceChoice=false
+    if unitGUID==nil then
+        unitGUID,index=id:match("^ResourceCardChoice_([0-9a-f]+)_unit(%d+)InfluenceCombat$")
+        combatInfluenceChoice=unitGUID~=nil
+    end
     if unitGUID==nil then
         unitGUID,index=id:match("^ResourceCardChoice_([0-9a-f]+)_unit(%d+)$")
     end
@@ -278,6 +286,13 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
         combatMoveChoice and moveRoleAvailable(unitHistoryKey(unitGUID,useIndex)),
         combatMoveChoice and "combat" or nil)
     if not validRole then return end
+    local influenceKey=unitHistoryKey(unitGUID,useIndex)
+    local producesInfluence=moveOptions.producesInfluence(abilities[index])
+    local influenceAvailable=moveOptions.influenceAvailable(combatConfig,influenceKey)
+    local requestedInfluenceRole,validInfluenceRole=moveOptions.resolveInfluence(producesInfluence,
+        influenceAvailable,combatInfluenceChoice and "combat" or nil)
+    if not validInfluenceRole then return end
+    local previousInfluenceRole=moveOptions.influenceRole(combatConfig,influenceKey)
     local unit=getObjectFromGUID(unitGUID)
     if unit==nil then return end
     resourceCardsCombatSelectOneUnit(unitGUID)
@@ -296,7 +311,8 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
     local dualMove=moveOptions.hasAlternative(producesMove,
         producesMove and moveRoleAvailable(unitHistoryKey(unitGUID,useIndex)))
     if (not decision.ambiguous or abilities.paidChoiceExpandable or decision.index~=nil)
-        and choiceExpandedByGUID[unitGUID]~=true and (#decision.display>1 or dualMove) then
+        and choiceExpandedByGUID[unitGUID]~=true and (#decision.display>1 or dualMove
+            or (producesInfluence and influenceAvailable)) then
         -- Clicking the collapsed option (including either Move role) opens
         -- the menu. Selecting an expanded alternative commits and collapses it.
         choiceExpandedByGUID[unitGUID]=true
@@ -319,7 +335,10 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
         if activation.manaSignature~=decision.signature then activation.selected={} end
         activation.manaSignature=decision.signature
         if decision.selected[index]==true then
-            activation.selected[index]=nil
+            -- A role change does not deselect the already paid ability.
+            if requestedInfluenceRole==nil or previousInfluenceRole==requestedInfluenceRole then
+                activation.selected[index]=nil
+            end
         else
             local goldCount=decision.wildcardCount or ((activation.frozenCounts
                 or unitManaCounts(unit,current.seatPos)).Gold or 0)
@@ -357,6 +376,10 @@ function M.choiceClicked(player,value,id,moveRoleAvailable,trackerPrivate,unitMa
         -- Reconcile exact activation keys below; clearing the bare GUID
         -- would also remove every later use of this same physical Unit.
     end
+    if requestedInfluenceRole~=nil then
+        gStates.resourceCardInfluenceRoles=gStates.resourceCardInfluenceRoles or {}
+        gStates.resourceCardInfluenceRoles[influenceKey]=requestedInfluenceRole
+    end
     resourceUnitsReconcileChoiceTargets(unit,abilities,activation)
     unitHistoryValidSources(current.seatPos)
     showUnitAbilityButtons(unit,abilities,activation,true,nil,useIndex)
@@ -372,6 +395,7 @@ function M.borrowedUnitEnded(guid,combatForgetPhysicalSourceTargets,removeChoice
     if activation~=nil and activation.callOffer==true then
         gStates.unitResourceActivations[guid]=nil
         if gStates.resourceCardMoveRoles~=nil then gStates.resourceCardMoveRoles[guid]=nil end
+        if gStates.resourceCardInfluenceRoles~=nil then gStates.resourceCardInfluenceRoles[guid]=nil end
     end
     -- Retire the old Unit's combat source first. A failed Object UI update
     -- must never leave its target arrow behind when Call to Arms cycles.

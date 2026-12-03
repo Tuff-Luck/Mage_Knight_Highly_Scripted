@@ -90,8 +90,8 @@ local resourceCardsMoveRole=function(guid) return moveRoles[guid] or "combat" en
 local resourceCardScanBySeat={[1]={cards={
     ["878d92"]={combatConversion="agility",resources={move=4}},
     ["9757b3"]={resources={move=2}},
-    ["8c3de6"]={combatConversion="diplomacy",powered=true,resources={influence=4}},
-    ["878d90"]={resources={influence=3}}
+    ["8c3de6"]={combatConversion="diplomacy",powered=true,influenceRole="combat",resources={influence=4}},
+    ["878d90"]={influenceRole="combat",resources={influence=3}}
 }}}
 ]=]
 local run=assert(load(setup..conversion..[=[

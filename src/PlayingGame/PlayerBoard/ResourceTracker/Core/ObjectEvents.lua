@@ -14,6 +14,9 @@ function M.resetDepartedCard(guid,seatPos,getChoices,getExpanded)
     if gStates~=nil and gStates.resourceCardMoveRoles~=nil then
         gStates.resourceCardMoveRoles[guid]=nil
     end
+    if gStates~=nil and gStates.resourceCardInfluenceRoles~=nil then
+        gStates.resourceCardInfluenceRoles[guid]=nil
+    end
     -- A genuinely departed conversion card starts fresh on replay.
     local kind=guid=="878d92" and "agility" or guid=="8c3de6" and "diplomacy" or nil
     local conversions=gStates~=nil and gStates.resourceCardConversions or nil
@@ -41,6 +44,8 @@ function M.scheduleChoiceReset(guid,seatPos,getChoices,getExpanded,trackerPrivat
                 or gStates.resourceCardPlayOrder[guid]==nil)
             and (gStates.resourceCardMoveRoles==nil
                 or gStates.resourceCardMoveRoles[guid]==nil)
+            and (gStates.resourceCardInfluenceRoles==nil
+                or gStates.resourceCardInfluenceRoles[guid]==nil)
             and (gStates.resourceCardWoundSnapshots==nil
                 or gStates.resourceCardWoundSnapshots[guid]==nil))) then return end
     trackerPrivate.choiceResetGenerationByGUID[guid]=(trackerPrivate.choiceResetGenerationByGUID[guid] or 0)+1

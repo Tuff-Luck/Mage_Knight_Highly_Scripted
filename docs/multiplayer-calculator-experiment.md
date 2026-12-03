@@ -245,3 +245,7 @@ Solo remains a single active context and one scan queue. No per-frame polling or
 ## Validation status
 
 The branch contains a mocked Lua regression test (`tools/test-multiplayer-calculator-probe.lua`) and the Main-WIP observer test. Neither proves the TTS UI capacity or per-client render behaviour. Run them and the existing tracker suite locally; live multiplayer UI testing is required before implementing independent calculation. No live combat, save or rewind behaviour is changed by the probe until explicitly started.
+
+## Main-WIP reconciliation — 2026-12-03
+
+Merged production through 4317884, including separate Combat Influence, automatic nearest eligible targeting, shared Damage/Attack preparation, corrected Agility/Cumbersome spending, and regression coverage. The shared Damage resolver reads the explicit seat's WoundLedger rather than the active-only ledger. Experimental off-turn planning remains non-authoritative; these production changes do not enable independent wound delivery or turn progression. The generated bundle is inherited from Main-WIP and must be regenerated from merged source before TTS testing.
