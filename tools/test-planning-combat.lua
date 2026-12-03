@@ -85,13 +85,29 @@ local sources={observed={{guid="aa11",resources={attack=3}},{guid="bb22",resourc
 local liveDraft={assignments={}}
 local single=M.calculate({enemies[1]},sources,liveDraft,live)
 assert(single.rows and #single.rows==3 and #visual.specs(single)==3,"Single-enemy live preview must supply targets and arrows")
-assert(single.range==1 and single.attack==3 and single.damage==0,"Ranged must not be counted twice")
+assert(single.range==1 and single.attack==4 and single.damage==0,"Unspent Ranged must fall back to Attack")
+assert(single.rows[3] and single.rows[3].resolvedPhase=="attack")
 local context={combatPreview=single,combatDraft=liveDraft}
 assert(controls.target(context,"aa11","attack") and controls.target(context,"bb22","block"))
 assert(controls.beginTarget(context,"cc33","ranged","-2"))
 assert(controls.finishTarget(context,"a",false))
 single=M.calculate({enemies[1]},sources,liveDraft,live)
 assert(single.range==0 and single.attack==4,"Ranged retargeted into regular Attack")
+local sufficient={observed={{guid="cc33",resources={ranged=3}}},unsupported=0}
+local automatic=M.calculate({enemies[1]},sufficient,{assignments={}},live)
+assert(automatic.rangeDefeat and automatic.attack==0 and automatic.damage==0)
+local reserved=M.calculate({enemies[1]},sufficient,liveDraft,live)
+assert(not reserved.rangeDefeat and reserved.attack==3 and reserved.damage==4)
+local fortified=M.calculate({{guid="a",data=plain,settled=true,perks={fortified=true}}},sufficient,{assignments={}},live)
+assert(fortified.range==0 and fortified.attack==3 and not fortified.rangeDefeat)
+local groupFallback=M.calculate(enemies,{observed={{guid="cc33",resources={siege=4}}},unsupported=0},
+    {assignments={["cc33#siege"]="group:a,b#range"},group={a=true,b=true}},live)
+assert(groupFallback.group.range==4 and groupFallback.group.attack==4 and not groupFallback.group.rangeDefeat)
+local combined=M.calculate({{guid="a",data=plain,settled=true,perks={pResist=true}}},
+    {observed={{guid="aa11",resources={attack=3}},{guid="cc33",resources={ranged=3}}},unsupported=0},
+    {assignments={}},live)
+assert(combined.range==1 and combined.attack==3 and combined.attackSufficient,
+    "Combined resisted Attack must be rounded once")
 liveDraft={assignments={}}
 local multiLive=M.calculate(enemies,sources,liveDraft,live)
 assert(liveDraft.assignments["aa11#attack"]=="a#attack" and liveDraft.assignments["bb22#block"]=="b#block")

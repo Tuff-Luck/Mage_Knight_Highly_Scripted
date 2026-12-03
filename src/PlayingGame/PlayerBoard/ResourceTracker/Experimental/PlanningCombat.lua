@@ -54,7 +54,7 @@ local function supported(entry)
     if perks and perks.cumbersome then return false,"Cumbersome Move deferred" end
     return true
 end
-local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefeat)
+local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefeat,live)
     local ok,reason=supported(e)
     if not ok then return {text=reason,deferred=true} end
     local data,perks=e.data,e.perks
@@ -74,12 +74,14 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
             end
         end
     end
-    local function total(families,phase)
+    local function total(families,phase,fallback)
         local groups={}
         for _,category in ipairs(families) do
             local eligible={}
             for _,source in ipairs(sources) do
-                if source.phase==nil or source.phase==phase then eligible[#eligible+1]=source end
+                if source.phase==nil or source.phase==phase or (fallback and source.phase=="range") then
+                    eligible[#eligible+1]=source
+                end
             end
             groups[#groups+1]={category=category,sources=eligible}
         end
@@ -88,8 +90,10 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     local forts=defence.fortificationCount(data,perks)
     local range=forts==0 and total({"ranged","siege"},"range")
         or forts==1 and total({"siege"},"range") or 0
-    local attack=total({"attack","ranged","siege"},"attack")
     local killed=groupRangeDefeat==true or range>=armour
+    -- Match the production fallback: unspent R/S can be used in Attack.
+    -- Recompute combined resistance rather than adding rounded phase totals.
+    local attack=total({"attack","ranged","siege"},"attack",live and not killed)
     local damage,blocked,lines,damageItems,printedAttacks,blockAmounts=0,true,{},{},{},{}
     if not killed then
         local plan,solved=solver.solve(enemyAttacks,items,0)
@@ -138,8 +142,9 @@ local function defaultTargetFor(live)
         if not best then return nil end
         local family=row.family
         if family=="ranged" or family=="siege" then
-            local forts=defence.fortificationCount(best.data,best.perks)
-            family=(live.locked or forts>=2 or (family=="ranged" and forts>0)) and "attack" or "range"
+            -- Store early intent even against fortifications. Resolve the
+            -- current fortification and automatic Attack fallback each scan.
+            family=live.locked and "attack" or "range"
         end
         return best.guid.."#"..family
     end
@@ -194,14 +199,14 @@ function M.calculate(entries,result,draft,live)
         local rangeEntry=defence.rangeGroupEntry(groupEntries)
         local fort=defence.fortificationCount(rangeEntry.data,rangeEntry.perks)
         local groupRecords=recordsByEnemy[groupKey] or {}
-        local function phaseGroups(phase)
+        local function phaseGroups(phase,fallback)
             local groups={}
             local categories=phase=="range" and {"ranged","siege"} or {"attack","ranged","siege"}
             for _,category in ipairs(categories) do
                 if phase~="range" or (fort<2 and (category~="ranged" or fort==0)) then
                     local sources={}
                     for _,record in ipairs(groupRecords) do
-                        if record.phase==phase then
+                        if record.phase==phase or (fallback and record.phase=="range") then
                             sources[#sources+1]={key=record.guid,resources=record.resources}
                         end
                     end
@@ -223,14 +228,27 @@ function M.calculate(entries,result,draft,live)
             end
         end
         group.range=defence.attackTotal(phaseGroups("range"),rangeEntry.data,rangeEntry.perks,"range")
-        group.attack=defence.attackTotal(phaseGroups("attack"),shared.data,shared.perks,"attack")
         group.rangeDefeat=group.rangeAssigned and not group.rangeConflict and group.range>=group.rangeArmour
+        local fallback=live and group.rangeAssigned and not group.rangeDefeat and not group.rangeConflict
+        if fallback then group.attackAssigned=true end
+        if live and group.attackAssigned and not group.rangeDefeat then
+            for _,e in ipairs(members) do
+                local records=recordsByEnemy[e.guid] or {}
+                local individual=calculateEnemy(e,result,records,nil,nil,live)
+                for _,record in ipairs(records) do
+                    if record.phase=="attack" or (record.phase=="range" and not individual.rangeDefeat) then
+                        group.attackConflict=true
+                    end
+                end
+            end
+        end
+        group.attack=defence.attackTotal(phaseGroups("attack",fallback),shared.data,shared.perks,"attack")
         -- If a member is defeated in range, a later group attack containing
         -- that member is stale. Do not silently shrink the declared group.
         if group.attackAssigned and group.rangeDefeat then group.attackConflict=true end
         if group.attackAssigned and not group.rangeDefeat then
             for _,e in ipairs(members) do
-                local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {})
+                local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},nil,nil,live)
                 if r.rangeDefeat then group.attackConflict=true end
             end
         end
@@ -240,11 +258,23 @@ function M.calculate(entries,result,draft,live)
     for _,e in ipairs(entries) do
         local member=group and group.members[e.guid]
         local r=calculateEnemy(e,result,recordsByEnemy[e.guid] or {},
-            member and group.rangeDefeat,member and group.attackDefeat)
+            member and group.rangeDefeat,member and group.attackDefeat,live)
         r.groupRange=member and group.rangeDefeat or false
         r.groupAttack=member and group.attackDefeat or false
         results[#results+1]=r
         totalDamage=totalDamage+r.damage
+    end
+    if live then
+        local byGUID={}
+        for _,enemy in ipairs(results) do byGUID[enemy.guid]=enemy end
+        for _,row in ipairs(rows) do
+            if row.target and row.target.phase=="range" then
+                local target=row.target.enemy
+                local defeated=target==groupKey and group and group.rangeDefeat
+                    or byGUID[target] and byGUID[target].rangeDefeat
+                row.resolvedPhase=defeated and "range" or "attack"
+            elseif row.target then row.resolvedPhase=row.target.phase end
+        end
     end
     local focus=1
     for i,r in ipairs(results) do if r.guid==draft.enemy then focus=i break end end
