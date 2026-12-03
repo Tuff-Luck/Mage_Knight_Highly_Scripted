@@ -17,8 +17,6 @@ require("PlayingGame.PlayerBoard.Events")
 require("PlayingGame.Interface.UIAssets")
 require("PlayingGame.PlayerBoard.CombatEffects")
 require("PlayingGame.PlayerBoard.CardRecognition")
--- Experimental branch only: static off-turn planning views and manual disposable probe.
-require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Probe")
 require("PlayingGame.PlayerBoard.Units.UnitReplacement")
 require("SetupGame.Components")
 require("SetupGame.Players")

@@ -1150,6 +1150,7 @@ Einheiten</Text></Cell>
 <Panel id="AttacAmountPsychRow" active="false" preferredHeight="22" outlineSize="0 0" color="rgba(0,0,0,0)"><HorizontalLayout childForceExpandWidth="false" padding="32 6 0 0"><Text id="AttacAmountPsychText" fontSize="14" color="#C9C9C9" alignment="MiddleLeft" preferredWidth="182">Psychic : 0</Text></HorizontalLayout></Panel>
 <Panel id="InfluAmountPlainRow" active="false" preferredHeight="34" outlineSize="0 0" color="rgba(0,0,0,0)"><Button id="InfluAmountPlainAdjust" rectAlignment="MiddleCenter" width="225" height="34" onClick="resourceTracker" colors="#FFFFFF00|#FFFFFF00|#FFFFFF00|#FFFFFF00"/><Text id="InfluAmountPlainText" fontSize="18" fontStyle="Normal" color="#F4EDE2" alignment="MiddleLeft" rectAlignment="MiddleLeft" offsetXY="16 0" width="196" raycastTarget="false">Influence : 0</Text></Panel>
 <Panel id="InfluAmountPhysiRow" active="false" preferredHeight="22" outlineSize="0 0" color="rgba(0,0,0,0)"><HorizontalLayout childForceExpandWidth="false" padding="32 6 0 0"><Text id="InfluAmountPhysiText" fontSize="14" color="#C9C9C9" alignment="MiddleLeft" preferredWidth="182">Generated : 0</Text></HorizontalLayout></Panel>
+<Panel id="CombatInfluenceRow" active="false" preferredHeight="22" outlineSize="0 0" color="rgba(0,0,0,0)"><HorizontalLayout childForceExpandWidth="false" padding="32 6 0 0"><Text id="CombatInfluenceText" fontSize="14" resizeTextForBestFit="true" resizeTextMinSize="10" resizeTextMaxSize="14" color="#C9C9C9" alignment="MiddleLeft" preferredWidth="182">Combat Influence : 0</Text></HorizontalLayout></Panel>
 <Panel id="InfluDiplomacyBlockRow" active="false" preferredHeight="22" outlineSize="0 0" color="rgba(0,0,0,0)"><HorizontalLayout childForceExpandWidth="false" padding="32 6 0 0"><Text id="InfluDiplomacyBlockText" fontSize="14" resizeTextForBestFit="true" resizeTextMinSize="10" resizeTextMaxSize="14" color="#C9C9C9" alignment="MiddleLeft" preferredWidth="182">Diplomacy Block : 0</Text></HorizontalLayout></Panel>
 <Panel id="InfluPsychicPoolRow" active="false" preferredHeight="22" outlineSize="0 0" color="rgba(0,0,0,0)"><HorizontalLayout childForceExpandWidth="false" padding="32 6 0 0"><Text id="InfluPsychicPoolText" fontSize="14" resizeTextForBestFit="true" resizeTextMinSize="10" resizeTextMaxSize="14" color="#C9C9C9" alignment="MiddleLeft" preferredWidth="182">Psychic Block pool : 0</Text></HorizontalLayout></Panel>
 <Panel id="InfluAmountReputRow" active="false" preferredHeight="22" outlineSize="0 0" color="rgba(0,0,0,0)"><HorizontalLayout childForceExpandWidth="false" padding="32 6 0 0"><Text id="InfluAmountReputText" fontSize="14" color="#C9C9C9" alignment="MiddleLeft" preferredWidth="182">Reputation : 0</Text></HorizontalLayout></Panel>
@@ -1894,6 +1895,90 @@ Einheiten</Text></Cell>
 </Panel>
 
 <!-- include UI/CombatEnemyPanel.xml -->
+<!-- include UI/MultiplayerCalculator.xml -->
+<!-- Prebuilt off-turn planning panels; initially hidden. No runtime Global XML rebuild. -->
+<Button id="MKMultiLive_1_ViewSwitch" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -54" width="225" height="23" fontSize="13" text="View Current Turn" onClick="resourceTrackerExperimentViewClick" />
+<Panel id="MKMultiLive_1_ResourceTracker" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -80" width="225" height="140" color="rgb(0.24,0.2,0.15)">
+    <Button id="MKMultiLive_1_DisplayResourceTrackerDetails" visibility="Black" rectAlignment="UpperCenter" width="225" height="30" onClick="resourceTrackerExperimentClick" colors="#444444|#555555|#333333|#444444" />
+    <Text id="MKMultiLive_1_resourceTrackerText" visibility="Black" rectAlignment="UpperCenter" width="215" height="30" color="White" fontSize="15" text="My Board - Planning" raycastTarget="false" />
+    <Panel id="MKMultiLive_1_ResourceTrackerDetail" visibility="Black" rectAlignment="LowerCenter" width="225" height="105" color="rgba(0,0,0,0)">
+        <Panel id="MKMultiLive_1_MovemAmountPlainRow" visibility="Black" rectAlignment="UpperCenter" width="220" height="26" color="rgba(0,0,0,0)">
+            <Button id="MKMultiLive_1_MovemAmountPlainAdjust" visibility="Black" rectAlignment="MiddleRight" width="72" height="23" fontSize="12" text="Refresh" onClick="resourceTrackerExperimentClick" />
+            <Text id="MKMultiLive_1_MovemAmountPlainText" visibility="Black" rectAlignment="MiddleLeft" width="144" height="26" fontSize="16" color="White" text="Move : 0" raycastTarget="false" />
+        </Panel>
+        <Button id="MKMultiLive_1_ProbeChoice" visibility="Black" active="false" rectAlignment="UpperCenter" offsetXY="0 -28" width="215" height="23" fontSize="12" text="No resource choices" onClick="resourceTrackerExperimentClick" />
+        <Text id="MKMultiLive_1_Canary" visibility="Black" rectAlignment="LowerCenter" width="215" height="48" color="White" fontSize="12" text="Planning only" raycastTarget="false" />
+    </Panel>
+</Panel>
+<Panel id="MKMultiLive_1_CombatEnemyPanel" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="430 -80" width="360" height="130" color="rgb(0.2,0.2,0.2)">
+    <Text id="MKMultiLive_1_ProbeCombatText" visibility="Black" rectAlignment="MiddleCenter" color="White" fontSize="14" alignment="MiddleLeft" width="340" height="120" raycastTarget="false" />
+    <Button id="MKMultiLive_1_ProbeTarget" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 3" width="340" height="23" fontSize="12" onClick="resourceTrackerExperimentClick" text="Target" />
+    <Button id="MKMultiLive_1_ProbeEnemy" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="-114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Next enemy" />
+    <Button id="MKMultiLive_1_ProbeGroup" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="+ Group" />
+    <Button id="MKMultiLive_1_ProbeDamage" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Damage" />
+</Panel>
+<Button id="MKMultiLive_2_ViewSwitch" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -54" width="225" height="23" fontSize="13" text="View Current Turn" onClick="resourceTrackerExperimentViewClick" />
+<Panel id="MKMultiLive_2_ResourceTracker" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -80" width="225" height="140" color="rgb(0.24,0.2,0.15)">
+    <Button id="MKMultiLive_2_DisplayResourceTrackerDetails" visibility="Black" rectAlignment="UpperCenter" width="225" height="30" onClick="resourceTrackerExperimentClick" colors="#444444|#555555|#333333|#444444" />
+    <Text id="MKMultiLive_2_resourceTrackerText" visibility="Black" rectAlignment="UpperCenter" width="215" height="30" color="White" fontSize="15" text="My Board - Planning" raycastTarget="false" />
+    <Panel id="MKMultiLive_2_ResourceTrackerDetail" visibility="Black" rectAlignment="LowerCenter" width="225" height="105" color="rgba(0,0,0,0)">
+        <Panel id="MKMultiLive_2_MovemAmountPlainRow" visibility="Black" rectAlignment="UpperCenter" width="220" height="26" color="rgba(0,0,0,0)">
+            <Button id="MKMultiLive_2_MovemAmountPlainAdjust" visibility="Black" rectAlignment="MiddleRight" width="72" height="23" fontSize="12" text="Refresh" onClick="resourceTrackerExperimentClick" />
+            <Text id="MKMultiLive_2_MovemAmountPlainText" visibility="Black" rectAlignment="MiddleLeft" width="144" height="26" fontSize="16" color="White" text="Move : 0" raycastTarget="false" />
+        </Panel>
+        <Button id="MKMultiLive_2_ProbeChoice" visibility="Black" active="false" rectAlignment="UpperCenter" offsetXY="0 -28" width="215" height="23" fontSize="12" text="No resource choices" onClick="resourceTrackerExperimentClick" />
+        <Text id="MKMultiLive_2_Canary" visibility="Black" rectAlignment="LowerCenter" width="215" height="48" color="White" fontSize="12" text="Planning only" raycastTarget="false" />
+    </Panel>
+</Panel>
+<Panel id="MKMultiLive_2_CombatEnemyPanel" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="430 -80" width="360" height="130" color="rgb(0.2,0.2,0.2)">
+    <Text id="MKMultiLive_2_ProbeCombatText" visibility="Black" rectAlignment="MiddleCenter" color="White" fontSize="14" alignment="MiddleLeft" width="340" height="120" raycastTarget="false" />
+    <Button id="MKMultiLive_2_ProbeTarget" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 3" width="340" height="23" fontSize="12" onClick="resourceTrackerExperimentClick" text="Target" />
+    <Button id="MKMultiLive_2_ProbeEnemy" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="-114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Next enemy" />
+    <Button id="MKMultiLive_2_ProbeGroup" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="+ Group" />
+    <Button id="MKMultiLive_2_ProbeDamage" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Damage" />
+</Panel>
+<Button id="MKMultiLive_3_ViewSwitch" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -54" width="225" height="23" fontSize="13" text="View Current Turn" onClick="resourceTrackerExperimentViewClick" />
+<Panel id="MKMultiLive_3_ResourceTracker" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -80" width="225" height="140" color="rgb(0.24,0.2,0.15)">
+    <Button id="MKMultiLive_3_DisplayResourceTrackerDetails" visibility="Black" rectAlignment="UpperCenter" width="225" height="30" onClick="resourceTrackerExperimentClick" colors="#444444|#555555|#333333|#444444" />
+    <Text id="MKMultiLive_3_resourceTrackerText" visibility="Black" rectAlignment="UpperCenter" width="215" height="30" color="White" fontSize="15" text="My Board - Planning" raycastTarget="false" />
+    <Panel id="MKMultiLive_3_ResourceTrackerDetail" visibility="Black" rectAlignment="LowerCenter" width="225" height="105" color="rgba(0,0,0,0)">
+        <Panel id="MKMultiLive_3_MovemAmountPlainRow" visibility="Black" rectAlignment="UpperCenter" width="220" height="26" color="rgba(0,0,0,0)">
+            <Button id="MKMultiLive_3_MovemAmountPlainAdjust" visibility="Black" rectAlignment="MiddleRight" width="72" height="23" fontSize="12" text="Refresh" onClick="resourceTrackerExperimentClick" />
+            <Text id="MKMultiLive_3_MovemAmountPlainText" visibility="Black" rectAlignment="MiddleLeft" width="144" height="26" fontSize="16" color="White" text="Move : 0" raycastTarget="false" />
+        </Panel>
+        <Button id="MKMultiLive_3_ProbeChoice" visibility="Black" active="false" rectAlignment="UpperCenter" offsetXY="0 -28" width="215" height="23" fontSize="12" text="No resource choices" onClick="resourceTrackerExperimentClick" />
+        <Text id="MKMultiLive_3_Canary" visibility="Black" rectAlignment="LowerCenter" width="215" height="48" color="White" fontSize="12" text="Planning only" raycastTarget="false" />
+    </Panel>
+</Panel>
+<Panel id="MKMultiLive_3_CombatEnemyPanel" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="430 -80" width="360" height="130" color="rgb(0.2,0.2,0.2)">
+    <Text id="MKMultiLive_3_ProbeCombatText" visibility="Black" rectAlignment="MiddleCenter" color="White" fontSize="14" alignment="MiddleLeft" width="340" height="120" raycastTarget="false" />
+    <Button id="MKMultiLive_3_ProbeTarget" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 3" width="340" height="23" fontSize="12" onClick="resourceTrackerExperimentClick" text="Target" />
+    <Button id="MKMultiLive_3_ProbeEnemy" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="-114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Next enemy" />
+    <Button id="MKMultiLive_3_ProbeGroup" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="+ Group" />
+    <Button id="MKMultiLive_3_ProbeDamage" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Damage" />
+</Panel>
+<Button id="MKMultiLive_4_ViewSwitch" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -54" width="225" height="23" fontSize="13" text="View Current Turn" onClick="resourceTrackerExperimentViewClick" />
+<Panel id="MKMultiLive_4_ResourceTracker" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="135 -80" width="225" height="140" color="rgb(0.24,0.2,0.15)">
+    <Button id="MKMultiLive_4_DisplayResourceTrackerDetails" visibility="Black" rectAlignment="UpperCenter" width="225" height="30" onClick="resourceTrackerExperimentClick" colors="#444444|#555555|#333333|#444444" />
+    <Text id="MKMultiLive_4_resourceTrackerText" visibility="Black" rectAlignment="UpperCenter" width="215" height="30" color="White" fontSize="15" text="My Board - Planning" raycastTarget="false" />
+    <Panel id="MKMultiLive_4_ResourceTrackerDetail" visibility="Black" rectAlignment="LowerCenter" width="225" height="105" color="rgba(0,0,0,0)">
+        <Panel id="MKMultiLive_4_MovemAmountPlainRow" visibility="Black" rectAlignment="UpperCenter" width="220" height="26" color="rgba(0,0,0,0)">
+            <Button id="MKMultiLive_4_MovemAmountPlainAdjust" visibility="Black" rectAlignment="MiddleRight" width="72" height="23" fontSize="12" text="Refresh" onClick="resourceTrackerExperimentClick" />
+            <Text id="MKMultiLive_4_MovemAmountPlainText" visibility="Black" rectAlignment="MiddleLeft" width="144" height="26" fontSize="16" color="White" text="Move : 0" raycastTarget="false" />
+        </Panel>
+        <Button id="MKMultiLive_4_ProbeChoice" visibility="Black" active="false" rectAlignment="UpperCenter" offsetXY="0 -28" width="215" height="23" fontSize="12" text="No resource choices" onClick="resourceTrackerExperimentClick" />
+        <Text id="MKMultiLive_4_Canary" visibility="Black" rectAlignment="LowerCenter" width="215" height="48" color="White" fontSize="12" text="Planning only" raycastTarget="false" />
+    </Panel>
+</Panel>
+<Panel id="MKMultiLive_4_CombatEnemyPanel" visibility="Black" active="false" rectAlignment="UpperLeft" offsetXY="430 -80" width="360" height="130" color="rgb(0.2,0.2,0.2)">
+    <Text id="MKMultiLive_4_ProbeCombatText" visibility="Black" rectAlignment="MiddleCenter" color="White" fontSize="14" alignment="MiddleLeft" width="340" height="120" raycastTarget="false" />
+    <Button id="MKMultiLive_4_ProbeTarget" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 3" width="340" height="23" fontSize="12" onClick="resourceTrackerExperimentClick" text="Target" />
+    <Button id="MKMultiLive_4_ProbeEnemy" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="-114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Next enemy" />
+    <Button id="MKMultiLive_4_ProbeGroup" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="0 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="+ Group" />
+    <Button id="MKMultiLive_4_ProbeDamage" visibility="Black" active="false" rectAlignment="LowerCenter" offsetXY="114 29" width="110" height="22" fontSize="12" onClick="resourceTrackerExperimentClick" text="Damage" />
+</Panel>
+
+<!-- include UI/MultiplayerCalculator.xml -->
 <!-- include UI/CombatDamageConfirm.xml -->
 <!-- Confirmation is a separate root, never a child of the fixed-width Wound
      row or the calculator. It stays hidden until the active player commits. -->
