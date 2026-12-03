@@ -22,6 +22,7 @@ local objectControls=require("PlayingGame.PlayerBoard.ResourceTracker.Experiment
 local highlights=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHighlights")
 local observation=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningObservation")
 local handoff=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHandoff")
+local participants=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CombatParticipants")
 local originalXml,contexts=nil,nil
 local liveMode,liveWaiting,liveXmlKnown=false,false,false
 local objectDeps={getObject=function(guid) return getObjectFromGUID(guid) end,
@@ -68,8 +69,16 @@ end
 local observationDeps={getObject=objectDeps.getObject,kind=physical.resourceObjectKind,
     ready=physical.readyForXZ,inside=physical.zoneFootprintContainsXZ,
     enemy=function(obj) return combatRead.isEnemy(obj,monsterPugs or {},resourceTrackerExperimentBossObservation) end}
+local function coopIndex(context)
+    if not context.live or not context.offturn or not context.visible
+        or type(resourceCardsCoopPlanningIndex)~="function" then return nil end
+    return resourceCardsCoopPlanningIndex(context.seat,context.color)
+end
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
+    context.coopIndex=coopIndex(context)
+    context.coopScope=nil
+    context.coopScopeReason=nil
     context.readCount=(context.readCount or 0)+1
     local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.currentRound)..":"..tostring(gStates.dayRound)
     if context.phaseEpoch~=epoch then
@@ -198,6 +207,9 @@ local function readBasic(context)
         if context.combatRead then
             local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,physical.readyForXZ,gStates,
                 resourceTrackerExperimentBossObservation)
+            if context.coopIndex then
+                context.coopScope,context.coopScopeReason=participants.cityScope(gStates,turnOrder,context.coopIndex,enemies)
+            end
             if context.live then
                 result.totals.move,result.totals.combatMove=movement.update(context,result.observed,enemies)
                 result.totals.influence,result.totals.combatInfluence=influence.update(context,result.observed,enemies)
@@ -299,6 +311,8 @@ local function refreshBasic(context)
     if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
     local ok,result=pcall(readBasic,context)
     if ok then return result end
+    context.coopScope=nil
+    context.coopScopeReason="Read failed"
     context.move=0
     context.readingText=context.live and "Read failed; see multiplayer status" or "Read failed; see console"
     context.phaseCandidate=nil
@@ -566,6 +580,13 @@ function resourceTrackerExperimentSyncLive()
             local created=context==nil
             if created then context=liveContext(entry) contexts[seat]=context end
             local changed=liveViews.update(context,entry)
+            local currentCoop=coopIndex(context)
+            if context.coopIndex~=currentCoop then
+                context.coopIndex=currentCoop
+                context.coopScope=nil
+                context.coopScopeReason=nil
+                changed=true
+            end
             panels.liveVisibility(UI,seat,context)
             if context.visible then
                 if created or changed or context.liveEpoch~=epoch then
@@ -621,6 +642,9 @@ function resourceTrackerExperimentStatus()
             eligible=registered~=nil,view=context and context.view or "none",
             switch=attr("ViewSwitch","active"),panel=attr("ResourceTracker","active"),
             visibility=attr("ResourceTracker","visibility"),
+            coopIndex=context and coopIndex(context) or nil,
+            coopScope=context and context.coopIndex==coopIndex(context) and context.coopScope or nil,
+            coopScopeReason=context and context.coopScopeReason or nil,
             lastRead=context and context.lastRead or nil}
     end
     status.xml=not status.loading and staticXmlAvailable() or false
@@ -649,6 +673,9 @@ function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
         outgoing.damageDraft={targets={}}
         outgoing.phaseLock=nil
         outgoing.phaseCandidate=nil
+        outgoing.coopIndex=nil
+        outgoing.coopScope=nil
+        outgoing.coopScopeReason=nil
         outgoing.combatPreview=nil
         outgoing.choiceRows={}
         outgoing.playCandidates={}

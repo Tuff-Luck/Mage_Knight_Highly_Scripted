@@ -61,3 +61,42 @@ assert(edit(1,"Blue",true)==nil)
 state.turnNumber=2
 assert(M.activeIndex(state,order,1)==nil)
 print("Combat participant permissions passed")
+
+-- Verified city assignment is a separate boundary from roster permissions.
+state.positionMageKnight=nil
+state.turnNumber=1
+state.currentRound=2
+state.dayRound=true
+state.coopAssaultInitiator=1
+local assigned={joined=true,primary={"a"},secondary={"b"}}
+local scope=assert(M.captureCityScope(state,2,order[2],assigned))
+state.coopAssaultParticipants[2].planningCityScope=scope
+assigned.primary[1]="changed"
+assert(scope.defenders.a and not scope.defenders.changed)
+local entries={{guid="a",settled=true,data={}}, {guid="b",settled=true,data={}}}
+local verified=assert(M.cityScope(state,order,2,entries))
+assert(verified.index==2 and verified.seat==1 and verified.hero=="Krang" and #verified.enemies==2)
+assert(edit(1,"Blue",true)==2)
+assert(not M.cityScope(state,order,2,{entries[1]}))
+assert(not M.cityScope(state,order,2,{entries[1],entries[2],{guid="test",settled=true,data={}}}))
+entries[2].settled=false
+assert(not M.cityScope(state,order,2,entries))
+entries[2].settled=true entries[2].hidden=true
+assert(not M.cityScope(state,order,2,entries))
+entries[2].hidden=false entries[2].data.monsters={"green"}
+assert(not M.cityScope(state,order,2,entries))
+entries[2].data.monsters=nil
+state.coopAssaultParticipants[1].planningCityScope={defenders={a=true}}
+assert(not M.cityScope(state,order,2,entries))
+state.coopAssaultParticipants[1].planningCityScope=nil
+state.coopAssaultCityGUID="different"
+assert(not M.cityScope(state,order,2,entries))
+state.coopAssaultCityGUID="city"
+state.preEndTurn=true
+assert(not M.cityScope(state,order,2,entries))
+state.preEndTurn=false
+assert(M.cityScope(state,order,2,entries))
+state.coopAssaultParticipants[2].planningCityScope=nil
+assert(not M.cityScope(state,order,2,entries),"Old saves fail closed")
+assert(not M.captureCityScope(state,2,order[2],{joined=true,primary={"a","a"}}))
+print("Verified distributed city assignment scope passed")

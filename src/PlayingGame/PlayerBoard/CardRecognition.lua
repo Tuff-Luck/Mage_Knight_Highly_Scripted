@@ -2342,6 +2342,14 @@ combatConfig.woundParticipantIndex=function(seat,color,allowCoop)
         end)
 end
 
+-- Read-only access for the private planning coordinator. Never authorize
+-- a normal off-turn editor or the active calculator through this path.
+function resourceCardsCoopPlanningIndex(seat,color)
+    local active=turnOrder and gStates and turnOrder[gStates.turnNumber]
+    if not active or active.seatPos==seat then return nil end
+    return combatConfig.woundParticipantIndex(seat,color,true)
+end
+
 -- The pure fingerprint service accepts explicit seat-owned inputs.
 -- Only the live active calculator is authorized to supply them for now.
 combatConfig.decisionFingerprint=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint

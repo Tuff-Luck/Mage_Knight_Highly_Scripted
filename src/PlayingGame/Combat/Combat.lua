@@ -2612,6 +2612,12 @@ function attackCity(player, mouseButton, id)
 							original.position=saved.position or original.position
 							original.assaultFromPosition=saved.position or original.assaultFromPosition
 						end
+						-- Preserve distributed city defender identity before assaultData
+						-- is cleared. No combat result or commitment is recorded here.
+						if cityAssault and isStandardCityGUID(gStates.coopAssaultCityGUID)==true then
+							original.planningCityScope=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CombatParticipants").captureCityScope(
+								gStates,playerIndex,playerData,assigned)
+						end
 						gStates.coopAssaultParticipants[playerIndex]=original
 						if playerData.mage~=leadMage and gStates.coopAssaultLocation~=nil then playerData.avatarLocation=gStates.coopAssaultLocation end
 					end

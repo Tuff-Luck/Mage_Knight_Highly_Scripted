@@ -53,4 +53,65 @@ function M.editorIndex(state,order,seat,color,allowCoop,activeEditor,observe,off
     if pending~=nil and offTurnEditor(color,seat)==true then return pending end
     return nil
 end
+-- Persist only the original assignment identity on the existing saved
+-- participant record. The staging lists are cleared after deployment.
+function M.captureCityScope(state,index,hero,assigned)
+    if state.coopAssaultType~="city" or not heroAt(state,{[index]=hero},index,hero.seatPos)
+        or not state.coopAssaultCityGUID or type(assigned)~="table" or assigned.joined~=true then return nil end
+    local defenders={}
+    for _,army in ipairs({"primary","secondary"}) do
+        for _,guid in pairs(assigned[army] or {}) do
+            if type(guid)~="string" or guid=="" or defenders[guid] then return nil end
+            defenders[guid]=true
+        end
+    end
+    if next(defenders)==nil then return nil end
+    return {index=index,seat=hero.seatPos,hero=hero.mage,city=state.coopAssaultCityGUID,
+        round=state.currentRound,day=state.dayRound,initiator=state.coopAssaultInitiator,defenders=defenders}
+end
+
+-- Eligibility alone is not an authorization to commit. Require an exact
+-- match between the saved assigned defenders and fresh physical observations.
+-- Deliberately defer summons, shared bosses, extra test tokens and old saves
+-- without the assignment snapshot. Do not recover identity by guessing.
+function M.cityScope(state,order,index,entries)
+    local hero=order and order[index]
+    local participant=state and state.coopAssaultParticipants and state.coopAssaultParticipants[index]
+    local saved=participant and participant.planningCityScope
+    if not hero or not saved or state.coopAssaultPhase~="combat" or state.coopAssaultType~="city"
+        or state.preEndTurn==true or state.coopCombatHandoffReady==true
+        or not heroAt(state,order,index,hero.seatPos)
+        or saved.index~=index or saved.seat~=hero.seatPos or saved.hero~=hero.mage
+        or saved.city~=state.coopAssaultCityGUID or saved.round~=state.currentRound
+        or saved.day~=state.dayRound or saved.initiator~=state.coopAssaultInitiator
+        or type(saved.defenders)~="table" or next(saved.defenders)==nil then
+        return nil,"No verified city assignment"
+    end
+    local seen,ids={},{}
+    for _,entry in ipairs(entries or {}) do
+        if not saved.defenders[entry.guid] or seen[entry.guid] or entry.hidden
+            or not entry.settled or entry.attackOnly or entry.preview or entry.bossType
+            or not entry.data or entry.data.monsters or entry.data.trap then
+            return nil,"Defenders not settled or outside assignment"
+        end
+        seen[entry.guid]=true
+        ids[#ids+1]=entry.guid
+    end
+    for guid in pairs(saved.defenders) do
+        if not seen[guid] then return nil,"Assigned defenders missing" end
+    end
+    -- Do not authorize an enemy assigned to two participants, even if a
+    -- malformed save still has only one visible physical copy.
+    for otherIndex,other in pairs(state.coopAssaultParticipants) do
+        local scope=other.planningCityScope
+        if otherIndex~=index and scope and scope.defenders then
+            for guid in pairs(scope.defenders) do
+                if seen[guid] then return nil,"Defender assignment conflict" end
+            end
+        end
+    end
+    table.sort(ids)
+    return {index=index,seat=saved.seat,hero=saved.hero,city=saved.city,
+        round=saved.round,day=saved.day,initiator=saved.initiator,enemies=ids}
+end
 return M

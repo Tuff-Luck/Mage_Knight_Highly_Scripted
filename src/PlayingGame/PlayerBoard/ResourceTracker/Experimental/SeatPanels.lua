@@ -269,7 +269,8 @@ local function renderLive(ui,context)
     local warning=read and (read.error and "Planning: read failed" or
         ((read.skipped or 0)>0 or read.manaDeferred or read.unitManaDeferred or read.unsettled or read.partial)
         and "Planning: incomplete resources")
-    set("Canary","text",warning or "Planning only")
+    local scopeText=context.coopScope and "Co-op assault: planning" or context.coopIndex and "Co-op: checking defenders" or "Planning only"
+    set("Canary","text",warning or scopeText)
     set("Canary","color",warning and "#E2B46B" or "#D8CBB5")
     height=height+23
     context.panelHeight=context.expanded and height+35 or 35
@@ -315,7 +316,7 @@ local function renderLive(ui,context)
     if mode then summary=damage.text
     elseif invalid or preview.deferred then summary=preview.text
     else
-        summary="Planning only"
+        summary=context.coopScope and "Co-op assault: planning" or "Planning only"
         if multi then summary=summary.." | Damage "..preview.damage.." | "..preview.unassigned.." unassigned" end
         if preview.group then
             local group=preview.group
