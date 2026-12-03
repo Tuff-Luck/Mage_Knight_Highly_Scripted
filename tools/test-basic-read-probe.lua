@@ -66,4 +66,31 @@ local mixed=M.scan({card("rage"),card("complex"),card("determination"),card("spe
     env.cardResourceDefinitions,physical)
 assert(mixed.recognized==2 and mixed.unsupported==2 and mixed.totals.attack==4,
     "Skipped cards cannot inherit a previous card's amount or enter arithmetic")
+-- A legal sideways Deed never needs a supported upright rule.
+local sideCatalog={
+    manaDraw={cardType="Starting",resourceTracked=false,name={"Mana Draw"}},
+    crystallize={cardType="Starting",resourceTracked=false,name={"Crystallize"}},
+    manaPull={cardType="Starting",resourceTracked=false,resourceAlwaysNeutral=true},
+    artifact={cardType="Artifact",resourceKey="unknownArtifact"},
+    spell={cardType="Spell",resourceKey="unknownSpell"},
+    complex={cardType="Advanced Action",resourceKey="complex"},
+    unit={cardType="Regular Unit"},quest={cardType="Quest"}}
+local sideObjects={}
+for _,guid in ipairs({"manaDraw","crystallize","manaPull","artifact","spell","complex"}) do
+    sideObjects[#sideObjects+1]=card(guid,"sideways")
+end
+local sides=M.scan(sideObjects,sideCatalog,rules,physical)
+assert(sides.recognized==6 and sides.totals.move==6 and sides.unsupported==0)
+local rejected=M.scan({card("unit","sideways"),card("quest","sideways"),card("wound","sideways"),
+    card("manaDraw","sideways",true)},sideCatalog,rules,physical)
+assert(rejected.recognized==0 and next(rejected.totals)==nil)
+assert(M.scan({card("manaDraw"),card("artifact"),card("spell")},sideCatalog,rules,physical).recognized==0)
+package.path="src/?.lua;"..package.path
+local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPolicies")
+local selections={manaDraw={sideways="block"},artifact={sideways="attack"}}
+local planning={day=true,choices=policy.newChoices(selections,physical.cardPosture),choiceControls=true,
+    powered=function() return {},{},false,{} end}
+sides=M.scan(sideObjects,sideCatalog,rules,physical,planning)
+assert(sides.totals.move==4 and sides.totals.block==1 and sides.totals.attack==1 and #sides.choiceRows==6)
+for _,row in ipairs(sides.choiceRows) do assert(row.sideways and #row.options==4) end
 print("Basic read-only card recognition probe passed")
