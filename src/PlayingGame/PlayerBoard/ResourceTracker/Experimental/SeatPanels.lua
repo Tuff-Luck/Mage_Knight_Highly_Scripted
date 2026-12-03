@@ -246,10 +246,11 @@ local function renderLive(ui,context)
             end
         end
         local row=prefix.."AmountPlain"
-        local extra=key=="move" and (tonumber(totals.combatMove) or 0) or 0
+        local extra=key=="move" and (tonumber(totals.combatMove) or 0)
+            or key=="influence" and (tonumber(totals.combatInfluence) or 0) or 0
         active(row.."Row",sum>0 or extra>0)
         local display=label.." : "..sum
-        if extra>0 then display=sum>0 and ("Move "..sum.." / Combat "..extra) or ("Combat Move : "..extra) end
+        if extra>0 then display=sum>0 and (label.." "..sum.." / Combat "..extra) or ("Combat "..label.." : "..extra) end
         set(row.."Text","text",display)
         if sum>0 or extra>0 then height=height+35 end
         if typed then

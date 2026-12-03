@@ -319,3 +319,7 @@ Off-turn scans keep a per-seat Move role for each recognized source, defaulting 
 ### Combat Move handover follow-up
 
 Capture movement/combat preferences separately from amounts. Restore only eligible re-observed play sources and validated first Unit activations, keeping existing production choices. Map an unambiguous Combat Move target only to a still-Cumbersome enemy accepted by production; production handles its own resource allocation and amounts. Existing limitations on multi-enemy point splitting and special conversions remain. Tests added; not yet run.
+
+## Calculation parity: Psychic Block and Combat Influence
+
+Each planning seat keeps an independent Interaction/Combat Influence preference. New sources default to Combat Influence only while a visible settled enemy has a printed or perk-overridden Psychic attack. The I/CI object role button changes the pool, and the Resource Tracker displays them separately. Combat Influence rows auto-target the nearest eligible Psychic enemy and convert to individual Psychic Block points in the production Block solver, never ordinary Block. Successful Block records the Influence spent; Range defeats spend none. The defense draft lock includes Combat Influence roles and targets. Ordinary printed/perk Psychic attacks only: Diplomacy, faction reward effects, summoned Psychic attacks and multi-enemy pool splitting are not yet modeled. Handover is a separate follow-up. Tests added; full suite/live validation pending.

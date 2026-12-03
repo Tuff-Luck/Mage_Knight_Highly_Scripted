@@ -221,6 +221,14 @@ function M.sync(context,deps)
             end
         end
     end
+    if not context.phaseLock then
+        for guid in pairs(context.influenceRoleControls or {}) do
+            if context.openChoice~=guid then
+                local combat=context.influenceRoles[guid]=="combat"
+                add(guid,{action="influenceRole",fallback=combat and "CI" or "I",active=combat})
+            end
+        end
+    end
     local row,pending=M.pendingRow(context)
     for _,target in ipairs(M.targetRows(context)) do
         if context.openChoice~=target.guid then

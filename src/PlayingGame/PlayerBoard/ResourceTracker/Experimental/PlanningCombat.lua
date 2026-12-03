@@ -6,6 +6,7 @@ local rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeR
 local defend=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDefend")
 local targeting=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningTargets")
 local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
+local influence=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningInfluence")
 local M={}
 local config={
     attackTypes={
@@ -70,6 +71,13 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
             local source={key=record.guid,resources=record.resources,phase=record.phase}
             sources[#sources+1]=source
             if record.phase=="move" then movePool=movePool+math.max(0,tonumber(record.resources.move) or 0) end
+            if record.phase=="influence" then
+                -- Production splits converted Influence into independent points.
+                -- These can only be assigned to Psychic attacks by the solver.
+                for point=1,math.max(0,math.floor(tonumber(record.resources.influence) or 0)) do
+                    items[#items+1]={source=source,key="blockPsychic",value=1,part=point}
+                end
+            end
             for _,kind in ipairs(config.attackTypes) do
                 local value=record.resources[kind.block]
                 if type(value)=="number" and value>0 then
@@ -102,7 +110,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     -- Recompute combined resistance rather than adding rounded phase totals.
     local attack=total({"attack","ranged","siege"},"attack",live and not killed)
     local damage,blocked,lines,damageItems,printedAttacks,blockAmounts=0,true,{},{},{},{}
-    local moveSpent=0
+    local moveSpent,influenceSpent=0,0
     if not killed then
         local plan,solved=solver.solve(enemyAttacks,items,movePool)
         for i,a in ipairs(enemyAttacks) do
@@ -111,8 +119,16 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
             moveSpent=moveSpent+reduction
             local need=math.max(0,a.value-reduction)*(a.swift and 2 or 1)
             local spent=solver.spent(a,solved,step.used)
+            local psychicPoints=0
+            if step.blocked then
+                for j,item in ipairs(solved) do
+                    if step.used[j] and item.source.phase=="influence" then psychicPoints=psychicPoints+item.value end
+                end
+            end
+            influenceSpent=influenceSpent+psychicPoints
             printedAttacks[#printedAttacks+1]=a.key.." "..a.value
             blockAmounts[#blockAmounts+1]=tostring(spent).."/"..need..(reduction>0 and " (-"..reduction.." M)" or "")
+                ..(psychicPoints>0 and " ("..psychicPoints.." I)" or "")
             if not step.blocked then
                 local value=math.max(0,(a.damageValue or a.value)-reduction)*(a.brutal and 2 or 1)
                 damage=damage+value
@@ -134,7 +150,7 @@ local function calculateEnemy(e,result,assigned,groupRangeDefeat,groupAttackDefe
     if incomplete then text=text.."\nPartial resources" end
     return {guid=e.guid,name=data.name,armour=armour,rangeArmour=rangeArmour,attackArmour=attackArmour,
         range=range,attack=attack,damage=damage,damageItems=damageItems,
-        defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,moveSpent=moveSpent,
+        defendBonus=entry.defendBonus,defendMeleeBonus=entry.defendMeleeBonus,moveSpent=moveSpent,influenceSpent=influenceSpent,
         blocked=blocked,rangeDefeat=killed,attackSufficient=groupAttackDefeat==true or attack>=armour,incomplete=incomplete,text=text,
         printedAttacks=table.concat(printedAttacks,", "),blockAmounts=table.concat(blockAmounts,", ")}
 end
@@ -146,7 +162,8 @@ local function defaultTargetFor(live)
         local best,distance
         local source=live.position(row.guid)
         for _,entry in ipairs(entries) do
-            if not entry.hidden and entry.settled and (row.family~="move" or movement.cumbersome(entry)) then
+            if not entry.hidden and entry.settled and (row.family~="move" or movement.cumbersome(entry))
+                and (row.family~="influence" or influence.psychic(entry)) then
                 local pos=live.position(entry.guid)
                 local d=source and pos and ((source.x or source[1])-(pos.x or pos[1]))^2
                     +((source.z or source[3])-(pos.z or pos[3]))^2 or math.huge

@@ -218,3 +218,39 @@ seat.phaseLock=nil
 movement.update(seat,{}, {})
 assert(not next(seat.moveRoles))
 print("Cumbersome and independent Combat Move roles passed")
+
+-- Combat Influence uses independent Psychic Block points, not physical Block.
+local influence=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningInfluence")
+local psychic={guid="a",data={name="Psychic",pugType="green",attack={M={2,2},P={3}},armour=3,brutal=true},settled=true}
+local ir={observed={{guid="aa11",resources={influence=4}},{guid="bb22",resources={block=6}}},unsupported=0}
+local iSeat={}
+local interaction,ci=influence.update(iSeat,ir.observed,{})
+assert(interaction==4 and ci==0)
+interaction,ci=influence.update(iSeat,ir.observed,{psychic})
+assert(interaction==4 and ci==0)
+assert(influence.toggle(iSeat,"aa11"))
+interaction,ci=influence.update(iSeat,ir.observed,{psychic})
+assert(interaction==0 and ci==4)
+local idraft={assignments={}}
+local ip=M.calculate({psychic},ir,idraft,live)
+assert(ip.blocked and ip.damage==0 and ip.influenceSpent==4)
+assert(idraft.assignments["aa11#influence"]=="a#influence")
+ir.observed[2].resources.block=0
+ip=M.calculate({psychic},ir,idraft,live)
+assert(ip.damage==6 and ip.influenceSpent==4,"Influence cannot block ordinary attacks; Psychic does not inherit Brutal")
+local physicalOnly={guid="b",data=plain,settled=true}
+idraft.assignments["aa11#influence"]="b#influence"
+ip=M.calculate({psychic,physicalOnly},ir,idraft,live)
+assert(idraft.assignments["aa11#influence"]=="a#influence")
+assert(ip.enemies[2].influenceSpent==0)
+assert(not influence.psychic({data=psychic.data,perks={attack={M={}}},settled=true}))
+assert(influence.psychic({data=plain,perks={attack={M={2}}},settled=true}))
+ir.observed[3]={guid="cc33",resources={ranged=3}}
+ip=M.calculate({psychic},ir,{assignments={}},live)
+assert(ip.rangeDefeat and ip.influenceSpent==0)
+iSeat.phaseLock={}
+assert(not influence.toggle(iSeat,"aa11"))
+iSeat.phaseLock=nil
+influence.update(iSeat,{}, {})
+assert(not next(iSeat.influenceRoles))
+print("Psychic Block and independent Combat Influence roles passed")
