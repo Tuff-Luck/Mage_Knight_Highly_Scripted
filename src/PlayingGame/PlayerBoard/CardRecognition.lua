@@ -6676,6 +6676,7 @@ local function renderSeat(seatPos)
         trackerPrivate.unitScan.process({
         seatPos=seatPos, cards=cards, records=records, objects=objects, activations=activations,
         unitState=unitState, unitSiteMode=unitSiteMode, unitSite=unitSite, chosenSiteUnit=chosenSiteUnit,
+        planningHandoff=handoff, planningHandoffPolicy=trackerPrivate.planningHandoffPolicy,
         unitPaymentMana=unitPaymentMana, unitCombatBoost=unitCombatBoost,
         allUnitResistances=allUnitResistances, combatCalcOn=combatCalcOn, combatConfig=combatConfig,
         trackerPrivate=trackerPrivate, unitResourceDefinitions=unitResourceDefinitions,

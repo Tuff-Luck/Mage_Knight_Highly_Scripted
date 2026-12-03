@@ -68,4 +68,17 @@ rr=M.evaluate(fresh,state,unitResourceDefinitions,true,goldCounts)
 assert(rr[1].resources.blockFire==4)
 rr=M.evaluate(fresh,state,unitResourceDefinitions,false,goldCounts)
 assert(rr[1].resources.attack==2,"Night Gold cannot pay")
+assert(fresh.unitDisplayedChoices[golem]==1,"Displayed choice follows current legal payment")
+local round={turnNumber=1,currentRound=2,dayRound=true}
+local live=context()
+M.observe(live,golemState(true),M.epoch(round,true))
+M.observe(live,golemState(false),M.epoch(round,true))
+round.turnNumber=2
+M.observe(live,golemState(false),M.epoch(round,true))
+assert(live.unitActive[golem],"Another hero's turn must not erase the live plan")
+M.evaluate(live,golemState(false),unitResourceDefinitions,true,{})
+assert(live.unitDisplayedChoices[golem]==1)
+round.currentRound=3
+M.observe(live,golemState(false),M.epoch(round,true))
+assert(not live.unitActive[golem] and not next(live.unitDisplayedChoices))
 print("Independent Unit observation, numeric choices and ordinary mana passed")

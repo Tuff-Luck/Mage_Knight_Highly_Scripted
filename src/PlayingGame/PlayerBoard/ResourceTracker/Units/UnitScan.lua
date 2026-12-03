@@ -133,6 +133,18 @@ function M.process(context)
                 if activation.frozenCounts==nil then
                     activation.lastCounts=unitHistoryCopyCounts(counts)
                 end
+                if useIndex==1 and currentActivation==activation and unwounded
+                    and context.planningHandoff and context.planningHandoffPolicy then
+                    -- Require the actual live Command on this Unit. Never
+                    -- turn a draft observation into a new activation.
+                    for _,entry in ipairs(unitState.units) do
+                        if entry.guid==unitGUID and entry.ready==false then
+                            context.planningHandoffPolicy.unitChoice(context.planningHandoff,unit,abilities,
+                                activation,counts,unitManaDecision)
+                            break
+                        end
+                    end
+                end
                 local decision=unitManaDecision(unit,abilities,activation,counts)
                 local moveRole=combatConfig.unitMoveRole(recordKey,false)
                 local influenceRole=combatConfig.influenceRole~=nil and combatConfig.influenceRole(recordKey,false) or nil

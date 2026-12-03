@@ -7,7 +7,11 @@ local context={seat=3,hero="Krang",live=true,offturn=true,ready=true,
         ["split#block"]="b#block",["split#attack"]="a#attack"},group={}},
     playCandidates={rage=true},phaseLock={wounds=99}}
 local round={currentRound=2,dayRound=true}
+context.unitEpoch="2:true"
+context.unitActive={unit=true}
+context.unitDisplayedChoices={unit=2,spent=3}
 local snapshot=assert(M.capture(context,round))
+assert(snapshot.unitChoices.unit==2 and snapshot.unitChoices.spent==nil)
 assert(M.matches(snapshot,{seatPos=3,mage="Krang"},round))
 assert(not M.matches(snapshot,{seatPos=2,mage="Krang"},round))
 assert(not M.matches(snapshot,{seatPos=3,mage="Krang"},{currentRound=3,dayRound=true}))
@@ -39,4 +43,26 @@ state={targets={rage="a"},explicit={rage=true}}
 M.targets(snapshot,sources,entries,state,{},function(_source,_target) return false end)
 assert(state.targets.rage=="a" and not state.targets.side)
 context.offturn=false assert(M.capture(context,round)==nil)
-print("Planning handoff identity, choices, live source mapping and group validation passed")
+local unit={guid="unit"}
+local abilities={{attack=2},{block=2},{blockFire=4,manaCost="Red"},{blockIce=4,manaCost="Blue"}}
+local function decide(_unit,_abilities,activation,counts)
+    local paid=counts.Red and counts.Blue and activation.manaChoice or counts.Red and 3 or counts.Blue and 4
+    return {index=paid or activation.choice,signature="live"}
+end
+local activation={seatPos=3,choice=1}
+assert(M.unitChoice(snapshot,unit,abilities,activation,{},decide))
+assert(activation.choice==2 and snapshot.unitChoices.unit==nil)
+snapshot.unitChoices.unit=4
+assert(not M.unitChoice(snapshot,unit,abilities,activation,{Red=1},decide))
+assert(activation.choice==2 and activation.manaChoice==nil)
+snapshot.unitChoices.unit=4
+assert(M.unitChoice(snapshot,unit,abilities,activation,{Red=1,Blue=1},decide))
+assert(activation.manaChoice==4 and activation.manaSignature=="live")
+snapshot.unitChoices.unit=2
+activation.frozenCounts={}
+assert(not M.unitChoice(snapshot,unit,abilities,activation,{},decide))
+assert(activation.manaChoice==4)
+snapshot.unitChoices.unit=2
+activation.frozenCounts=nil activation.seatPos=1
+assert(not M.unitChoice(snapshot,unit,abilities,activation,{},decide))
+print("Planning handoff identity, choices, live source mapping, group and Unit validation passed")

@@ -27,12 +27,19 @@ function M.options(abilities,allowPaid)
     end
     return options
 end
+-- Live off-turn planning lasts until that hero takes their own turn (reset)
+-- or the round changes. Other heroes' turns are not activation boundaries.
+function M.epoch(state,live)
+    local round=tostring(state.currentRound)..":"..tostring(state.dayRound)
+    return live and round or tostring(state.turnNumber)..":"..round
+end
 function M.observe(context,state,epoch)
     if context.unitEpoch~=epoch then
         context.unitEpoch=epoch
         context.unitPrevious={}
         context.unitActive={}
         context.unitDecisions={}
+        context.unitDisplayedChoices={}
     end
     local previous=context.unitPrevious or {}
     local active=context.unitActive or {}
@@ -55,6 +62,7 @@ function M.reset(context)
     context.unitActive={}
     context.unitEpoch=nil
     context.unitDecisions={}
+    context.unitDisplayedChoices={}
 end
 -- Resolve physical ownership once across both overlapping zones. No token
 -- may power two Units, or a Unit and an Action in the same planning scan.
@@ -87,6 +95,7 @@ function M.payments(state,playObjects,unitObjects,physical)
 end
 function M.evaluate(context,state,definitions,day,countsByUnit)
     local rows,records={},{}
+    context.unitDisplayedChoices={}
     local gold=function() return day end
     local black=function() return not day end
     local function paid(ability,counts)
@@ -148,6 +157,7 @@ function M.evaluate(context,state,definitions,day,countsByUnit)
             if banners==nil or next(banners)==nil then
                 if option then
                     resources=evaluator.unitAbilityResources(abilities[option.index],counts,{},0,false)
+                    if resources~=nil then context.unitDisplayedChoices[entry.guid]=option.index end
                 end
                 if #shown>1 or (not option and #shown>0) then
                     rows[#rows+1]={guid=entry.guid,kind="unit",name=entry.unit.getName(),

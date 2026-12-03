@@ -97,10 +97,9 @@ local function readBasic(context)
         for _,obj in ipairs(objects) do if obj.guid~=nil then observedMembers[obj.guid]=true end end
         if context.unitRead then
             unitState=unitLayoutResourceState(context.seat)
-            -- No activation survives an observed turn/round change. This
-            -- probe is not yet a replacement for the saved Unit history.
-            local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.roundNumber)..":"..tostring(gStates.dayRound)
-            units.observe(context,unitState,epoch)
+            -- Preserve observed activations across other heroes' turns;
+            -- a round change or the hero's completed turn resets the draft.
+            units.observe(context,unitState,units.epoch(gStates,context.live))
             local filtered={}
             local unitGUIDs,areas={},{}
             if context.unitManaRead then

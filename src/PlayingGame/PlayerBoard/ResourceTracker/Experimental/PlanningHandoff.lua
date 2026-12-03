@@ -6,7 +6,14 @@ local families={attack=true,block=true,ranged=true,siege=true}
 function M.capture(context,state)
     if not context or not context.live or not context.offturn or not context.ready then return nil end
     local result={seat=context.seat,hero=context.hero,round=state.currentRound,day=state.dayRound,
-        choices={},assignments={},group={},candidates={}}
+        choices={},unitChoices={},assignments={},group={},candidates={}}
+    if not (context.lastRead and context.lastRead.error) and context.unitEpoch==tostring(state.currentRound)..":"..tostring(state.dayRound) then
+        for guid,index in pairs(context.unitDisplayedChoices or {}) do
+            if context.unitActive and context.unitActive[guid] and type(index)=="number" and index>=1 and index%1==0 then
+                result.unitChoices[guid]=index
+            end
+        end
+    end
     for guid,selection in pairs(context.selections or {}) do
         local copy={}
         if type(selection.effect)=="string" and not selection.effect:match("^unit:") then copy.effect=selection.effect end
@@ -48,6 +55,34 @@ function M.choices(snapshot,selected,objects,placements,eligible)
             selected[guid]=current
         end
     end
+end
+-- A planning preference is never an activation receipt. Try it against
+-- the production Unit choice policy on a disposable copy, and only apply
+-- a selection that the current real activation can legally produce.
+function M.unitChoice(snapshot,unit,abilities,activation,counts,decide)
+    local index=snapshot and snapshot.unitChoices and snapshot.unitChoices[unit.guid]
+    if index==nil then return false end
+    snapshot.unitChoices[unit.guid]=nil
+    if not activation or activation.seatPos~=snapshot.seat or activation.priorTurnSpent
+        or activation.callOffer or activation.frozenCounts~=nil or activation.bannerFearSelected
+        or abilities.multi or not abilities[index] then return false end
+    local trial={}
+    for key,value in pairs(activation) do trial[key]=value end
+    if abilities[index].manaCost then
+        trial.manaChoice=index
+        trial.lastPaidIndex=nil
+    else
+        trial.choice=index
+        trial.manaChoice=nil
+        trial.lastPaidIndex=nil
+    end
+    local decision=decide(unit,abilities,trial,counts)
+    if decision.index~=index then return false end
+    activation.choice=trial.choice
+    activation.manaChoice=trial.manaChoice
+    activation.lastPaidIndex=trial.lastPaidIndex
+    activation.manaSignature=decision.signature
+    return true
 end
 -- The production calculator joins adjacent enemy rows; the prototype can
 -- group arbitrary enemies. Transfer only an exact contiguous group.
