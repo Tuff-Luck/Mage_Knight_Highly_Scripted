@@ -1669,7 +1669,8 @@ local function combatSourceArrowKind(source)
     if kind~=nil then return kind end
     if source.autoConversion then return source.convertedFamily=="block" and "attack" or "armour" end
     if source.ranged+source.siege+source.attack>0 then return "armour" end
-    if source.block>0 or (source.psychicInfluence or 0)>0 then return "attack" end
+    if source.block>0 or (source.psychicInfluence or 0)>0
+        or (source.autoPsychic and (source.move or 0)==0) then return "attack" end
     return "other"
 end
 
@@ -3408,7 +3409,7 @@ trackerPrivate.sourceTargetAllocation=require("PlayingGame.PlayerBoard.ResourceT
     end,combatSourceKeepsLock)
 
 trackerPrivate.flameWave=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.FlameWave")(
-    combatApplyDefend,trackerPrivate.enemyGroups.collect,combatRangeGroupEntry,combatRangeResult)
+    combatApplyDefend,trackerPrivate.enemyGroups.collect,combatRangeGroupEntry,combatRangeResult,combatBossPhasePlan)
 
 trackerPrivate.conditionalBlockEffects=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.ConditionalBlockEffects")(
     combatApplyDefend,trackerPrivate.enemyGroups.collect,combatRangeGroupEntry,combatRangeResult,
@@ -3490,16 +3491,14 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
     local requests=attackAssignmentsOrderedTargets~=nil and attackAssignmentsOrderedTargets() or {}
     local relevant={}
     for _,source in ipairs(sources) do
-        if source.autoConversion or source.autoPsychic then relevant[source.key]=true end
+        if source.autoConversion or source.autoPsychic then relevant[source.key]=source end
     end
     local hasRequest,hasAttackRequest=false,false
     for _,request in ipairs(requests) do
-        if relevant[request.sourceKey] then
+        local source=relevant[request.sourceKey]
+        if source~=nil then
             hasRequest=true
-            for _,source in ipairs(sources) do
-                if source.key==request.sourceKey and source.autoConversion
-                    and source.convertedFamily=="attack" then hasAttackRequest=true break end
-            end
+            if source.autoConversion and source.convertedFamily=="attack" then hasAttackRequest=true end
         end
     end
     if not hasRequest then return end
@@ -3557,6 +3556,7 @@ combatConfig.planAutomaticPools=function(seat,entries,sources,lock,observation)
         return dead,fort,plan
     end
     local function prepareBlock()
+        if lock~=nil then return end -- committed Block is never reprobed
         -- Apply the same Ranged-earned effects and surviving-enemy counts as
         -- the real phase, once after all Ranged permissions have been allocated.
         combatConfig.applyExplosiveBoltRange(previewEntries,groups,allocated,previewSources,true)
