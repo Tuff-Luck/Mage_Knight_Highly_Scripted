@@ -136,6 +136,9 @@ setmetatable(state,{__index=_G})
 -- intact signature alone cannot prove the buttons survived a TTS UI update.
 state.combatConfig.moveRoleAvailable=function() return state.combatCalcOn end
 state.combatConfig.moveRoleForUI=function(guid) return state.resourceCardsMoveRole(guid) end
+state.combatConfig.repeatChoiceFor=function(guid,powered,choices,_index)
+    return state.currentChoice(guid,powered,choices)
+end
 state.combatConfig.cardChoiceIds=function(guid,xml)
     local result={}
     for _,node in ipairs(xml or {}) do
