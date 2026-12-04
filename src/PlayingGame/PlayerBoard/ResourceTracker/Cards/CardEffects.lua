@@ -2,6 +2,7 @@
 -- existing choice, terrain, payment and combat helpers. No scanning, UI or
 -- lifecycle ownership is transferred here; game data is read live.
 local highlightPolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Core.HighlightPolicy")
+local attackBonus=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockedEnemyAttackBonus")
 return function(deps)
     local trackerPrivate=deps.trackerPrivate
     local combatConfig=deps.combatConfig
@@ -95,12 +96,7 @@ return function(deps)
         if base~=nil and rule~=nil and rule.blockedEnemyAttackBonus~=nil then
             local active=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
             local count=active~=nil and (combatConfig.blockedEnemyCounts[active.seatPos] or 0) or 0
-            local perEnemy=powered and rule.blockedEnemyAttackBonus.powered
-                or rule.blockedEnemyAttackBonus.normal
-            local adjusted={}
-            for key,value in pairs(base) do adjusted[key]=value end
-            adjusted.attack=(adjusted.attack or 0)+count*(perEnemy or 0)
-            base=adjusted
+            base=attackBonus.apply(base,rule.blockedEnemyAttackBonus,powered,count)
         end
         if base~=nil and rule~=nil and rule.woundBonus~=nil and woundCount~=nil then
             local perWound=powered and rule.woundBonus.powered or rule.woundBonus.normal

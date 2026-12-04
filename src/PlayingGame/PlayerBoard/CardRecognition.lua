@@ -6642,6 +6642,18 @@ local function renderSeat(seatPos)
     if not resourceCardsPanelOpen() then return end
     local active=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
     if active==nil or active.seatPos~=seatPos then return end
+    -- Counterattack needs the committed Block count on the first incoming
+    -- scan, not the previous seat's count or a provisional zero.
+    do
+        local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+        local ledger=storage.peek(gStates,seatPos)
+        local lock=combatPhaseLock(seatPos)
+        if ledger and ledger.coopCommit and ledger.coopCommit.status=="complete" and lock
+            and type(lock.coopBlockedEnemies)=="number"
+            and storage.validCoopReceipt(gStates,turnOrder,ledger) then
+            combatConfig.blockedEnemyCounts[seatPos]=lock.coopBlockedEnemies
+        end
+    end
     if trackerPrivate.traceEnabled then trackerPrivate.traceEvent("render.start",seatPos) end
     -- Keep the last complete calculator result while a played card is carried
     -- or its final X/Z/orientation is being confirmed. Never publish a

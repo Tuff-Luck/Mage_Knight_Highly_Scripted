@@ -180,7 +180,8 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         or (data.cardType~="Starting" and data.cardType~="Advanced Action")
         or type(rule)~="table" then return nil end
     for key in pairs(rule) do
-        if key~="normal" and key~="powered" and key~="normalChoices" then return nil end
+        if key~="normal" and key~="powered" and key~="normalChoices"
+            and key~="blockedEnemyAttackBonus" then return nil end
     end
     local effect=rule.normal
     if mana then
@@ -193,6 +194,13 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         effect=rule.powered
     elseif rule.normalChoices then return nil end
     if type(effect)~="table" then return nil end
+    if rule.blockedEnemyAttackBonus then
+        -- Older receipts have no independently verified blocked count.
+        if type(lock.coopBlockedEnemies)~="number" or lock.coopBlockedEnemies<0
+            or lock.coopBlockedEnemies%1~=0 then return nil end
+        effect=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockedEnemyAttackBonus").apply(
+            effect,rule.blockedEnemyAttackBonus,mana~=nil,lock.coopBlockedEnemies)
+    end
     local family,amount,resources=nil,0,{}
     for key,value in pairs(effect) do
         if type(key)~="string" or type(value)~="number" or value<0 or value%1~=0 then return nil end

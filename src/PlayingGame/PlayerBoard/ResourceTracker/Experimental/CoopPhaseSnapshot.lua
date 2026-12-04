@@ -401,6 +401,9 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         end
     end
     early.snapshot(liveEntries,combatGroups,groupOf,rowBlock,nil,snapshot)
+    -- Capture the authoritative enemy count before any physical damage
+    -- consequence or post-damage card can change the board.
+    snapshot.coopBlockedEnemies=early.countBlockedEnemies(liveEntries,combatGroups,rowBlock)
     -- Even effects without a numeric source are committed physical objects.
     -- Prevent a spent effect card from being reused as a new late effect.
     for guid in pairs(effectObjects) do snapshot.objectKeys[guid]=true end

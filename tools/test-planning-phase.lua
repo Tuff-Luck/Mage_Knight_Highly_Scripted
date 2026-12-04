@@ -348,3 +348,22 @@ unitPreview=assert(combat.committedAttackPreview(locked,unitReceipt,scope2,funct
 assert(unitPreview.enemies[1].attack==2 and unitPreview.enemies[2].attack==0)
 assert(unitProof.unit.target=="a" and unitProof.unit.ability==1)
 print("Committed Unit retargeting projection passed")
+
+-- Counterattack is evaluated from committed Block, not current damage or
+-- current active seat. The same helper is used by the live card evaluator.
+local counterattack={normal={attack=2},powered={attack=4},blockedEnemyAttackBonus={normal=2,powered=3}}
+local data={cardType="Advanced Action",color={"Red"}}
+local lateLock={coopLateNewAllowed=true,coopPreDamageObjects={},coopBlockedEnemies=2}
+local lateReceipt={status="complete"}
+local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+local normal=assert(policy.newLateCard(lateLock,lateReceipt,"counter",data,counterattack,"upright"))
+assert(normal.amount==6 and normal.resources.attack==6)
+local powered=assert(policy.newLateCard(lateLock,lateReceipt,"counter",data,counterattack,"upright",
+    {guid="red",kind="Dice",color="Red"},true))
+assert(powered.amount==10 and powered.resources.attack==10)
+assert(counterattack.normal.attack==2 and counterattack.powered.attack==4)
+lateLock.coopBlockedEnemies=0
+assert(policy.newLateCard(lateLock,lateReceipt,"counter",data,counterattack,"upright").amount==2)
+lateLock.coopBlockedEnemies=nil
+assert(not policy.newLateCard(lateLock,lateReceipt,"counter",data,counterattack,"upright"))
+print("Committed Counterattack bonus passed")
