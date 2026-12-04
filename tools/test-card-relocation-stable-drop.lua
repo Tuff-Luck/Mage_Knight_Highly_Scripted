@@ -110,6 +110,14 @@ local env={
         for key in pairs(option) do return key end
     end
 }
+-- renderSeat is extracted without its lexical combat-phase helper.
+-- This ordinary card-relocation fixture has no committed wound ledger.
+env.combatPhaseLock=function(seat)
+    local ledger=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(env.gStates,seat)
+    local lock=ledger and ledger.phaseLock
+    return lock and lock.turn==env.gStates.turnNumber and lock or nil
+end
+env.combatConfig={blockedEnemyCounts={}}
 setmetatable(env,{__index=_G})
 require("PlayingGame.PlayerBoard.ResourceTracker.Core.Diagnostics")(tracker)
 tracker.choicePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.ResourceChoices")(tracker,
