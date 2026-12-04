@@ -123,12 +123,13 @@ local function readBasic(context)
                 local function physicalProof(guid,posture)
                     local data=(gameCards or {})[guid]
                     return phase.observeLateCardPayment(gStates,context.seat,onMat[guid],zone,objects,
-                        posture,data and data.cardType=="Spell",physical,skillTokens)
+                        posture,data and data.cardType=="Spell",physical,skillTokens,data and data.resourceKey=="spellManaBolt")
                 end
                 local function available(guid,proof)
-                    local ok,mana,black=physicalProof(guid,proof.posture)
+                    local ok,mana,black,extra=physicalProof(guid,proof.posture)
                     return ok and fingerprint(mana)==fingerprint(proof.mana)
                         and fingerprint(black)==fingerprint(proof.blackMana)
+                        and fingerprint(extra)==fingerprint(proof.effectMana)
                 end
                 if scope and fingerprint(scope)==fingerprint(ledger.coopCommit.scope) then
                     local additions={}
@@ -137,10 +138,10 @@ local function readBasic(context)
                         local rule=data and (cardResourceDefinitions or {})[data.resourceKey]
                         if obj.type=="Card" and not obj.is_face_down and physical.readyForXZ(obj) then
                             local posture=physical.cardPosture(obj)
-                            local ok,mana,black=physicalProof(guid,posture)
+                            local ok,mana,black,extra=physicalProof(guid,posture)
                             local hero=turnOrder[context.coopIndex]
                             local day=gStates.dayRound==true and hero.avatarLocation~="dungeon" and hero.avatarLocation~="tomb"
-                            local proof=ok and phase.newLateCard(ledger.phaseLock,ledger.coopCommit,guid,data,rule,posture,mana,day,black)
+                            local proof=ok and phase.newLateCard(ledger.phaseLock,ledger.coopCommit,guid,data,rule,posture,mana,day,black,extra)
                             if proof then additions[guid]=proof end
                         end
                     end
