@@ -29,6 +29,11 @@ local config={
     },
     artifactCombat={bow=false,sword=false}
 }
+-- Use exactly the same pure combat configuration for a production-format
+-- candidate. Never bind the active calculator's mutable artifact modes.
+function M.productionSnapshot(...)
+    return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopPhaseSnapshot").build(config,...)
+end
 local defence=properties.defences(config)
 local attacks=properties.attacks(config.attackTypes,defence.hasTrait,defence.fortificationCount)
 local solver=blocks.solver(config)

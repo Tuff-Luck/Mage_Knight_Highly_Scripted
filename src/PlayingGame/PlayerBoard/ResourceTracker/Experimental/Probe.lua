@@ -84,6 +84,8 @@ local function readBasic(context)
     context.coopScopeReason=nil
     context.coopWoundPlan=nil
     context.coopWoundReason=nil
+    context.coopProductionPhase=nil
+    context.coopProductionReason=nil
     context.coopOtherWounds=nil
     context.coopBaselineReason=nil
     if context.coopIndex then
@@ -290,6 +292,15 @@ local function readBasic(context)
                         local hero=turnOrder[context.phaseLock.coopScope.index]
                         context.coopWoundPlan,context.coopWoundReason=coopWounds.prepare(
                             context.phaseLock,candidate,hero,context.coopOtherWounds,nil)
+                        if context.coopWoundPlan and context.coopWoundPlan.complete then
+                            context.coopProductionPhase,context.coopProductionReason=combatRead.productionSnapshot(
+                                context.phaseLock,candidate,context.coopWoundPlan,context.combatPreview,result,enemies,gStates.turnNumber,
+                                function(guid)
+                                    local obj=getObjectFromGUID(guid)
+                                    return obj and obj.getPosition() or nil
+                                end,function(guid) return (gameCards or {})[guid] end,
+                                function(key) return (cardResourceDefinitions or {})[key] end)
+                        end
                     end
                     context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)
                     context.combatPreview.damageMode=context.damageDraft.mode==true
@@ -358,6 +369,8 @@ local function refreshBasic(context)
     context.coopScopeReason="Read failed"
     context.coopWoundPlan=nil
     context.coopWoundReason="Read failed"
+    context.coopProductionPhase=nil
+    context.coopProductionReason="Read failed"
     context.move=0
     context.readingText=context.live and "Read failed; see multiplayer status" or "Read failed; see console"
     context.phaseCandidate=nil
@@ -632,6 +645,8 @@ function resourceTrackerExperimentSyncLive()
                 context.coopScopeReason=nil
                 context.coopWoundPlan=nil
                 context.coopWoundReason=nil
+                context.coopProductionPhase=nil
+                context.coopProductionReason=nil
                 changed=true
             end
             panels.liveVisibility(UI,seat,context)
@@ -701,6 +716,9 @@ function resourceTrackerExperimentStatus()
                     paralyse=context.coopWoundPlan.paralyse,complete=context.coopWoundPlan.complete,
                     reason=context.coopWoundPlan.reason,physicalCommitEnabled=false} or nil,
             coopWoundReason=context and context.coopWoundReason or nil,
+            coopProductionReady=context and context.coopIndex~=nil and context.coopIndex==coopIndex(context)
+                and context.coopProductionPhase~=nil and phase.check(context.phaseLock,context.phaseCandidate) or false,
+            coopProductionReason=context and context.coopProductionReason or nil,
             coopOtherWounds=context and context.coopIndex~=nil and context.coopIndex==coopIndex(context)
                 and context.coopOtherWounds or nil,
             coopBaselineReason=context and context.coopBaselineReason or nil,
@@ -737,6 +755,8 @@ function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
         outgoing.coopScopeReason=nil
         outgoing.coopWoundPlan=nil
         outgoing.coopWoundReason=nil
+        outgoing.coopProductionPhase=nil
+        outgoing.coopProductionReason=nil
         outgoing.combatPreview=nil
         outgoing.choiceRows={}
         outgoing.playCandidates={}

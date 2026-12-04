@@ -116,3 +116,32 @@ assert(not woundPlan.prepare(woundLock,woundCandidate(),{seatPos=3,mage="Krang",
 assert(next(normal.ledger.applied)==nil and next(knockout.ledger.cards)==nil)
 assert(woundLock.damage.heroWounds==4 and woundLock.damage.results["enemy:2"].units[1].unit.guid=="u")
 print("Co-op consequence plan, Poison, Paralysis and Knockout preflight passed")
+
+-- The production snapshot initially accepts only bounded ordinary numeric
+-- cards. A private lock or wound total alone cannot be promoted.
+local combat=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
+local basicEntry={guid="a",settled=true,data={name="Test",pugType="green",armour=3,attack={P={4}}}}
+local basicScope={seat=1,index=2,hero="Krang",city="city",enemies={"a"}}
+local basicResult={unsupported=0,observed={{guid="card",rule="test",posture="upright",resources={block=4}}}}
+local basicDraft={assignments={["card#block"]="a#block"}}
+local basicDamage={targets={}}
+local basicPreview=combat.calculate({basicEntry},basicResult,basicDraft,{position=function() return {0,1,0} end})
+local damageReader=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDamage")
+basicPreview.damagePreview=damageReader.calculate(basicPreview,basicDamage,{},2,{})
+local basicCandidate=assert(phase.candidate(basicPreview,basicResult,basicDraft,basicDamage,{},2,"turn",basicScope,{basicEntry}))
+local basicLock=phase.begin(basicCandidate)
+local plan=assert(woundPlan.prepare(basicLock,basicCandidate,hero,0,nil))
+local function production()
+    return combat.productionSnapshot(basicLock,basicCandidate,plan,basicPreview,basicResult,{basicEntry},1,
+        function() return {0,1,0} end,function() return {cardType="Starting",resourceKey="test"} end,
+        function() return {normal={block=4}} end)
+end
+local snapshot=assert(production())
+assert(snapshot.seat==1 and snapshot.sourceKeys.card and snapshot.objectKeys.card)
+assert(snapshot.defenseSourceKeys.card and not snapshot.spentRange.card)
+assert(snapshot.targets.card=="a" and snapshot.rowBlock[1].allBlocked)
+assert(next(snapshot.damageResults)==nil and snapshot.entries[1].guid=="a")
+basicResult.observed[1].enemyEffect={attackReduce=2}
+assert(not production())
+assert(basicLock.early.card.block==4)
+print("Bounded production phase reconstruction passed")
