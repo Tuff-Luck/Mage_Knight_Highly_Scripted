@@ -263,4 +263,42 @@ assert(moved==1 and changed==1,
     "U must trigger a settled tracker refresh without Drop/Zone callbacks")
 assert(playerAction({color="Blue"},actionEnv.Player.Action.PickUp,{card})==true
     and picked==1,"Other player actions must not be intercepted")
+-- Exercise the real wound ledger validation at the incoming render boundary.
+-- A complete receipt must seed the first scan with its own frozen Block count,
+-- including zero. An invalid or still-applying receipt must not seed it.
+local state=env.gStates
+local scope={seat=1,index=1,hero="Arythea",city="city",round=1,day=true,initiator=1,enemies={"orc"}}
+state.coopAssaultPhase="combat"
+state.coopAssaultType="city"
+state.coopAssaultCityGUID="city"
+state.currentRound=1
+state.dayRound=true
+state.coopAssaultInitiator=1
+state.coopAssaultParticipants={[1]={planningCityScope={
+    seat=1,index=1,hero="Arythea",city="city",round=1,day=true,initiator=1,defenders={orc=true}}}}
+env.turnOrder[1].mage="Arythea"
+local lock={seat=1,turn=1,coopBlockedEnemies=2,
+    entries={{guid="orc",data={}}},sources={},sourceKeys={},objectKeys={},
+    damageResults={},defenseOutcome={},targets={},joined={},damage={}}
+local receipt={status="complete",scope=scope}
+state.combatWoundApplication={seat=1,hasPreview=true,preview={},phaseLock=lock,coopCommit=receipt}
+local counts=env.combatConfig.blockedEnemyCounts
+counts[1]=9
+assert(render(1) and counts[1]==2,"Incoming scan must seed committed Block count")
+lock.coopBlockedEnemies=0
+assert(render(1) and counts[1]==0,"Committed zero must replace the previous count")
+lock.coopBlockedEnemies=2
+receipt.status="applying"
+assert(render(1) and counts[1]==0,"Pending transaction must not seed Block count")
+receipt.status="complete"
+scope.city="wrong"
+assert(render(1) and counts[1]==0,"Invalid receipt must not seed Block count")
+scope.city="city"
+lock.turn=2
+assert(render(1) and counts[1]==0,"Wrong-turn lock must not seed Block count")
+lock.turn=1
+lock.coopBlockedEnemies=nil
+assert(render(1) and counts[1]==0,"Legacy lock must not fabricate a committed Block count")
+print("Committed Counterattack incoming render regressions passed")
+
 print("Card relocation stable-drop and U action regressions passed")
