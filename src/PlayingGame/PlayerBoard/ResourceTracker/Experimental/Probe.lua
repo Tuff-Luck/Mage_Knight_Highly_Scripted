@@ -174,7 +174,8 @@ local function readBasic(context)
                     function(token,guid)
                         return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
                     end)
-                projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available,lateUnits)
+                local lateSkills=skills.liveLateSources(ledger.phaseLock,gStates,context.coopIndex,zone,physical)
+                projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available,lateUnits,lateSkills)
                 rows=projection and projection.attackRows
                     or phase.committedAttackRows(ledger.phaseLock,ledger.coopCommit,scope,available)
             end

@@ -184,8 +184,12 @@ local bonds={guid="bondCommand",isCommand=true,
 local unitInBondsSlot=true
 unitLayoutSnapshot=function()
     return {objects={command,bonds,unit},commands={command,bonds},
-        units={unit},unitBySlot=unitInBondsSlot and {[2]=unit} or {}}
+        units={unit},unitBySlot=unitInBondsSlot and {[2]=unit} or {},
+        unitSlotByGuid=unitInBondsSlot and {bond=2} or {}}
 end
+command.isSmoothMoving=function() return false end
+bonds.isSmoothMoving=function() return false end
+unitLayoutTokenOnUnit=function(token,card) return token==bonds and card==unit end
 unitLayoutIsCommand=function(obj) return obj.isCommand==true end
 unitLayoutIsWound=function() return false end
 unitLayoutBannersForUnits=function() return {} end -- Isolated Unit snapshot fixture

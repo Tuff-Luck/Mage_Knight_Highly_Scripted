@@ -52,3 +52,22 @@ local result=read.scan({obj,obj},{},{},physical,{day=true,choices=choices,powere
 assert(result.recognized==1 and result.totals.attackFire==2 and not result.manaDeferred)
 assert(#result.choiceRows==1)
 print("Independent planning Skills passed")
+
+local late=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills")
+local lock={coopPreDamageObjects={old=true},earlyEntries={{guid="a",name="A"}},
+    earlyGroups={{members={1}}}}
+local objects={{guid="skill",getName=function() return "Attack Skill" end},
+    {guid="old",getName=function() return "Old" end}}
+local rules={skill={normal={attackColdFire=2}},old={normal={attack=2}}}
+local function available() return true end
+local result=late.lateSources(lock,objects,rules,true,available)
+assert(result.skill.source.attack==2 and result.skill.target=="a" and not result.old)
+objects[1].is_face_down=true
+assert(not next(late.lateSources(lock,objects,rules,true,available)))
+objects[1].is_face_down=false
+rules.skill={day={ranged=2},night={ranged=1}}
+assert(late.lateSources(lock,objects,rules,false,available).skill.source.ranged==1)
+rules.skill={normal={attack=2},linkedCard={}}
+assert(not next(late.lateSources(lock,objects,rules,true,available)))
+assert(not next(late.lateSources(lock,objects,{skill={normal={attack=2}}},true,function() return false end)))
+print("Independent committed late Skill proof passed")

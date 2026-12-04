@@ -296,7 +296,7 @@ end
 -- saved receipt, independently of the disposable private UI context.
 -- Call only on the first fresh active-seat production scan, before late
 -- sources are decorated with damagePhaseWound. Never modify the phase lock.
-function M.committedTargets(ledger,sources,entries,state,available,accepts,clearArrow,lateUnits)
+function M.committedTargets(ledger,sources,entries,state,available,accepts,clearArrow,lateUnits,lateSkills)
     local receipt=ledger and ledger.coopCommit
     local lock=ledger and ledger.phaseLock
     if not receipt or receipt.status~="complete" or receipt.lateTargetsImported
@@ -361,6 +361,26 @@ function M.committedTargets(ledger,sources,entries,state,available,accepts,clear
         if not assigned[target] or not survivors[target] then target=record.target end
         if not duplicate[guid] and source and source.kind=="unit" and source.guid==guid
             and source.activationIndex==1 and saved and live[target] and assigned[target] and survivors[target]
+            and not state.explicit[guid] and accepts(source,target)
+            and sameSpec(source.resources or {},saved.resources or {})
+            and (record.family=="attack" or phasePolicy.canReserve(source,record.family)) then
+            if clearArrow then clearArrow(guid) end
+            state.targets[guid]=target
+            state.explicit[guid]=true
+            if record.family~="attack" then
+                state.rangeMelee=state.rangeMelee or {}
+                state.rangeMelee[guid]={target=target,family=record.family}
+                phasePolicy.apply(source,state)
+            end
+        end
+    end
+    for guid,record in pairs(lateSkills or {}) do
+        local source=byKey[guid]
+        local saved=record.source
+        local target=(receipt.lateTargets or {})[guid.."#"..record.family] or record.target
+        if not assigned[target] or not survivors[target] then target=record.target end
+        if not duplicate[guid] and source and source.kind=="skill" and source.guid==guid
+            and saved and live[target] and assigned[target] and survivors[target]
             and not state.explicit[guid] and accepts(source,target)
             and sameSpec(source.resources or {},saved.resources or {})
             and (record.family=="attack" or phasePolicy.canReserve(source,record.family)) then

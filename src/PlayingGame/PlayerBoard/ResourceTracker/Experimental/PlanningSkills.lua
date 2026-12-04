@@ -82,4 +82,61 @@ function M.new(choices,day,inventory,unitState)
         return accepted,resources,row
     end
 end
+-- Independent new offensive Turn Skills, without any linked, flipped,
+-- interactive or target-dependent effects. The live owner and footprint
+-- checks are supplied by the coordinator, not inferred from Skill art.
+function M.lateSources(lock,objects,rules,day,available)
+    local out={}
+    if not lock or type(lock.coopPreDamageObjects)~="table" then return out end
+    local targets={}
+    for guid in pairs(require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CommittedDestinations").resolve(lock)) do
+        targets[#targets+1]=guid
+    end
+    table.sort(targets)
+    if not targets[1] then return out end
+    for _,obj in ipairs(objects or {}) do
+        local guid=obj.guid
+        local rule=rules[guid]
+        if not lock.coopPreDamageObjects[guid] and not (lock.objectKeys or {})[guid]
+            and not (lock.sourceKeys or {})[guid] and not (lock.spentRange or {})[guid]
+            and not obj.is_face_down and type(rule)=="table" and available(obj) then
+            local valid=true
+            for key in pairs(rule) do
+                if key~="normal" and key~="day" and key~="night" then valid=false break end
+            end
+            local effect=(day and rule.day or rule.night) or rule.normal
+            local family,total,resources=nil,0,{}
+            for key,value in pairs(type(effect)=="table" and effect or {}) do
+                local f=type(key)=="string" and (key:match("^(attack)") or key:match("^(ranged)") or key:match("^(siege)"))
+                if not f or not keys[key] or type(value)~="number" or value<0
+                    or (family and family~=f) then valid=false break end
+                if value>0 then family=f total=total+value resources[key]=value end
+            end
+            if valid and family and total>0 then
+                out[guid]={source={guid=guid,key=guid,kind="skill",name=obj.getName(),
+                    resources=resources,[family]=total},family=family,target=targets[1]}
+            end
+        end
+    end
+    return out
+end
+function M.liveLateSources(lock,state,index,zone,physical)
+    if not zone or not state or not index then return {} end
+    local objects=zone.getObjects()
+    return M.lateSources(lock,objects,skillResourceDefinitions or {},state.dayRound==true,function(obj)
+        local details=(skillTokens or {})[obj.guid]
+        if not details or details.skillType~="Turn" or not physical.readyForXZ(obj)
+            or not physical.zoneFootprintContainsXZ(obj,zone)
+            or not coopCompSkillOwnedAreaPlayer
+            or coopCompSkillOwnedAreaPlayer((state.mageSkills or {})[obj.guid])~=index
+            or (state.doingTheRounds or {})[obj.guid] then return false end
+        local footprint=physical.footprint(obj)
+        for _,other in ipairs(objects) do
+            if other.guid~=obj.guid and (other.type=="Card" or other.type=="Dice"
+                or physical.manaColor(other)~=nil or (skillTokens or {})[other.guid])
+                and physical.overlaps(footprint,physical.footprint(other)) then return false end
+        end
+        return true
+    end)
+end
 return M

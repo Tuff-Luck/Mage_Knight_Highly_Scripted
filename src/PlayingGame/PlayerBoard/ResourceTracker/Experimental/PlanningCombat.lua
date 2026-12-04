@@ -46,7 +46,7 @@ local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true
 -- arithmetic and frozen early-phase armour; never derive Damage again from
 -- the physical board. The bounded rows do not represent all possible late
 -- cards or Unit/Skill effects, so this is a verified subtotal, not a verdict.
-function M.committedAttackPreview(lock,receipt,scope,available,lateUnits)
+function M.committedAttackPreview(lock,receipt,scope,available,lateUnits,lateSkills)
     local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
     if not lock or not receipt or receipt.status~="complete" or not scope
         or require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint(scope)
@@ -77,10 +77,13 @@ function M.committedAttackPreview(lock,receipt,scope,available,lateUnits)
     -- offensive allocation without changing its saved ability or activation.
     local unitCount=0
     local destinations=phase.committedDestinations(lock)
-    for guid,record in pairs(lateUnits or {}) do
+    local lateEffects={}
+    for guid,record in pairs(lateUnits or {}) do lateEffects[guid]=record end
+    for guid,record in pairs(lateSkills or {}) do if not lateEffects[guid] then lateEffects[guid]=record end end
+    for guid,record in pairs(lateEffects) do
         local key=guid.."#"..record.family
         local wanted=(receipt.lateTargets or {})[key] or record.target
-        local row={guid=guid,key=key,family=record.family,kind="unit",
+        local row={guid=guid,key=key,family=record.family,kind=record.source.kind,
             label=record.source.name or guid,options={}}
         for _,enemy in ipairs(scope.enemies or {}) do
             if destinations[enemy] then
@@ -101,7 +104,7 @@ function M.committedAttackPreview(lock,receipt,scope,available,lateUnits)
             list[#list+1]=phase.copy(record.source)
             rows[#rows+1]=row
             if #row.options>1 then editable[#editable+1]=row end
-            unitCount=unitCount+1
+            if record.source.kind=="unit" then unitCount=unitCount+1 end
         end
     end
     table.sort(rows,function(a,b) return a.key<b.key end)
