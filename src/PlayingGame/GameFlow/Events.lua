@@ -841,6 +841,7 @@ end
 function __onObjectPickUp_raw(player_color, picked_up_object)
 	picked_up_object=eventsLiveObject(picked_up_object)
 	if picked_up_object==nil then return end
+	if manaSourceTrackPickup~=nil then manaSourceTrackPickup(player_color,picked_up_object) end
 	protectedTurnOrderTokenRecord(picked_up_object.guid,"Player picked up token: "..tostring(player_color),picked_up_object)
     if picked_up_object.guid=="2eb8e8" then callOfferSpellPickedUp() end
     trainingOfferCardPickedUp(player_color,picked_up_object)

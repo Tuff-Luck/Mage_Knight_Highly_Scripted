@@ -25,22 +25,37 @@ local mirrorManualRandomize={}
 local mirrorRepositionIgnore={}
 local spentSourceDice={}
 local scriptedSourceReturns={}
+local sourcePickupSeats={}
+local mirrorOwnerSeats={}
 local coopMana=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
 
 -- A Source die spent this turn disallows Tovak's Who Needs Magic? +3.
 -- Keep this on the player's saved turn state even if the die is returned.
-function manaSourceMarkDieUsedForCurrentTurn(dieGUID)
+-- Cache the acting seat before a die leaves its source; the delayed
+-- collision/zone callbacks may run after the player has released it.
+function manaSourceTrackPickup(color,obj)
+    if not gStates or not obj or obj.type~="Dice" or not obj.guid then return end
+    local guid=obj.guid
+    if not manaSourceDieGUID(guid) and not (gStates.manaMirror or {})[guid] then return end
+    sourcePickupSeats[guid]=nil
+    for index,hero in ipairs(turnOrder or {}) do
+        if hero.seatPos and hero.seatPos>=1 and hero.seatPos<=4
+            and positionToColor(index)==color then
+            sourcePickupSeats[guid]=hero.seatPos
+            return
+        end
+    end
+end
+function manaSourceMarkDieUsedForCurrentTurn(dieGUID,sourceGUID)
     if gStates==nil or gStates.firstStarted~=true or dieGUID==nil then return end
     if scriptedSourceReturns[dieGUID] or coopMana.heldForReturn(gStates,dieGUID) then return end
-    if manaSourceDieGUID(dieGUID)~=true
-        and (gStates.manaMirror or {})[dieGUID]==nil then return end
-    local player=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
-    if player==nil or player.seatPos==nil
-        or player.seatPos<1 or player.seatPos>4 then return end
-    if player.whoNeedsMagicSourceDieUsed~=true then
-        player.whoNeedsMagicSourceDieUsed=true
-        if resourceCardsSourceChanged~=nil then resourceCardsSourceChanged() end
-    end
+    local mapped=(gStates.manaMirror or {})[dieGUID]
+    if not manaSourceDieGUID(dieGUID) and not mapped then return end
+    local active=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
+    local seat=sourcePickupSeats[dieGUID] or mirrorOwnerSeats[dieGUID] or (active and active.seatPos)
+    sourcePickupSeats[dieGUID]=nil
+    if coopMana.recordSourceUse(gStates,turnOrder,seat,dieGUID,sourceGUID or mapped or dieGUID)
+        and resourceCardsSourceChanged~=nil then resourceCardsSourceChanged() end
 end
 
 --Temporarily raise the Source fences while mana dice are being randomized so rolling dice stay contained.
@@ -296,6 +311,7 @@ mirrorSourceSyncExisting=function(sourceDice,colorRotate,separate)
 			end
 			if best==nil then return false end
 			used[best.guid]=true
+			mirrorOwnerSeats[best.guid]=playerDetails.seatPos
 			mirrorRepositionIgnore[best.guid]=true
 			best.setRotation(colorRotate[die.color])
 			local p=best.getPosition()
@@ -323,6 +339,11 @@ function mirrorSourceUpdate(from)
 	for _, die in ipairs(sourceDice) do
 		currentSourceGUIDs[die.manaDie]=true
 		spentSourceDice[die.manaDie]=nil
+		sourcePickupSeats[die.manaDie]=nil
+		if gStates.sourceDiceSpentByGUID then gStates.sourceDiceSpentByGUID[die.manaDie]=nil end
+	end
+	for guid in pairs(gStates.sourceDiceSpentByGUID or {}) do
+		if getObjectFromGUID(guid)==nil then gStates.sourceDiceSpentByGUID[guid]=nil end
 	end
 	if gStates.manaSource~=nil then
 		for _, previousDie in pairs(gStates.manaSource) do
@@ -341,6 +362,8 @@ function mirrorSourceUpdate(from)
 	--Structural change (die spent/returned/added, player set changed, stale save): rebuild the mirror set.
 	if gStates.manaMirror~=nil then
 		for dieDel, _ in pairs(gStates.manaMirror) do
+			sourcePickupSeats[dieDel]=nil
+			mirrorOwnerSeats[dieDel]=nil
 			mirrorSpawnEnterIgnore[dieDel]=nil
 			mirrorRepositionIgnore[dieDel]=nil
 			mirrorDestroyIgnore[dieDel]=true
@@ -368,6 +391,8 @@ function mirrorSourceUpdate(from)
 			end
 			local mirrorDie=spareDice.takeObject({position=mirrorSourceTarget(playerDetails,pos,spacing,localSeparate),rotation=colorRotate[die.color],smooth=false})
 			gStates.manaMirror[mirrorDie.guid]=die.manaDie
+			mirrorOwnerSeats[mirrorDie.guid]=playerDetails.seatPos
+			if gStates.sourceDiceSpentByGUID then gStates.sourceDiceSpentByGUID[mirrorDie.guid]=nil end
 			mirrorSpawnEnterIgnore[mirrorDie.guid]=true
 			local mirrorGUID=mirrorDie.guid
 			safeWaitFrames("ManaSource",function() mirrorSpawnEnterIgnore[mirrorGUID]=nil end, 3)
@@ -471,6 +496,7 @@ function diceResting(dice, state)
 			local returnedSource=spawnReturnedSourceDie(spareDice,{position={-12.5+(math.random()*7), 1.5 , -24.0+(math.random()*3.5)}, rotation=currentDice.getRotation(), smooth=false})--Mana Dice Container
 			if returnedSource==nil then return end
 			spentSourceDice[diceGUID]=nil
+			if gStates.sourceDiceSpentByGUID then gStates.sourceDiceSpentByGUID[diceGUID]=nil end
 			scheduleReturnedSourceMirror(returnedSource)
 			pulseSourceRandomizeFences()
 			currentDice.destruct()
@@ -497,12 +523,20 @@ function diceResting(dice, state)
 		if mappedSource~=sourceGUID then return end
 		--Removed a die from a mirrored Source: spend the one shared real Source die.
 		if state=="exit" then
-			manaSourceMarkDieUsedForCurrentTurn(diceGUID)
 			local source=getObjectFromGUID(sourceGUID)
-			if source~=nil then source.destruct() end
-			spentSourceDice[diceGUID]=true
-			gStates.manaMirror[diceGUID]=nil
-			mirrorSourceClaim[sourceGUID]=nil
+			-- Direct removal may win the race against a mirror exit.
+			-- Leave a losing copy mapped (unpayable) for structural rebuild.
+			if currentDice~=nil and source~=nil and manaSourceZoneHasDie(sourceGUID)
+				and mirrorSourceClaim[sourceGUID]==diceGUID
+				and not (gStates.sourceDiceSpentByGUID or {})[sourceGUID]
+				and (source.held_by_color==nil or source.held_by_color=="") then
+				manaSourceMarkDieUsedForCurrentTurn(diceGUID,sourceGUID)
+				source.destruct()
+				spentSourceDice[diceGUID]=true
+				gStates.manaMirror[diceGUID]=nil
+				mirrorOwnerSeats[diceGUID]=nil
+			end
+			if mirrorSourceClaim[sourceGUID]==diceGUID then mirrorSourceClaim[sourceGUID]=nil end
 		else--Returned/changed a die while still on a mirrored Source.
 			local source=getObjectFromGUID(sourceGUID)
 			if source~=nil and currentDice~=nil then source.setRotation(currentDice.getRotation()) end

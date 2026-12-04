@@ -150,6 +150,59 @@ function M.validate(map,result,snapshot,cardData,ruleOf)
 end
 -- Require actual unfiltered membership of the correct play zone. A moved
 -- token remains reserved globally; it must be restored before cleanup.
+-- A physical mirror is not a spent Source die until its mapping has been
+-- retired. Direct Source removals also wait until the old source identity
+-- has disappeared from the published set and every mirror mapping.
+function M.sourcePaymentReady(state,seat,guid)
+    if not state then return false end
+    local mirrors=state.manaMirror or {}
+    if mirrors[guid] then return false,"Source mirror consumption is pending" end
+    for _,source in pairs(state.manaSource or {}) do
+        if source.manaDie==guid then return false,"Source removal is pending" end
+    end
+    for _,real in pairs(mirrors) do
+        if real==guid then return false,"Source copies have not been retired" end
+    end
+    local spent=(state.sourceDiceSpentByGUID or {})[guid]
+    if spent then
+        if spent.seat~=seat then return false,"Source die belongs to another player" end
+        -- Reject stale aliases until the old real identity and all its
+        -- sibling mirrors have been removed from the published Source.
+        for _,source in pairs(state.manaSource or {}) do
+            if source.manaDie==spent.source then return false,"Shared Source identity is still available" end
+        end
+        for _,real in pairs(mirrors) do
+            if real==spent.source then return false,"Shared Source copies still available" end
+        end
+        for other,record in pairs(state.sourceDiceSpentByGUID or {}) do
+            if other~=guid and record.source==spent.source then return false,"Duplicate spent Source identity" end
+        end
+    end
+    return true
+end
+
+-- Record consumption against the actual player, not whichever hero is
+-- active when the delayed physics callback completes.
+function M.recordSourceUse(state,order,seat,guid,source)
+    if not state or not seat or not guid or not source then return false end
+    for index,hero in ipairs(order or {}) do
+        if hero.seatPos==seat and seat>=1 and seat<=4 then
+            state.sourceDiceSpentByGUID=state.sourceDiceSpentByGUID or {}
+            state.sourceDiceSpentByGUID[guid]={seat=seat,source=source}
+            hero.whoNeedsMagicSourceDieUsed=true
+            if index~=state.turnNumber then
+                hero.whoNeedsMagicPendingSourceRound=state.currentRound
+            end
+            return true
+        end
+    end
+    return false
+end
+function M.beginSourceUseTurn(state,hero)
+    hero.whoNeedsMagicSourceDieUsed=hero.whoNeedsMagicPendingSourceRound~=nil
+        and hero.whoNeedsMagicPendingSourceRound==state.currentRound
+    hero.whoNeedsMagicPendingSourceRound=nil
+end
 function M.liveCheck(state,seat,map,deps,requireOwner)
     if not next(map or {}) then return true end
     local objects=deps.objects(seat)
@@ -158,6 +211,10 @@ function M.liveCheck(state,seat,map,deps,requireOwner)
     for _,obj in ipairs(objects) do byGUID[obj.guid]=obj end
     for guid,record in pairs(map) do
         local obj=byGUID[guid]
+        if record.kind=="Dice" then
+            local ready,reason=M.sourcePaymentReady(state,seat,guid)
+            if not ready then return false,reason end
+        end
         if M.heldForReturn(state,guid) then return false,"Mana already awaits Source return" end
         local existing,owner=M.reserved(state,guid)
         if existing and (owner~=seat or existing.owner~=record.owner or existing.color~=record.color) then

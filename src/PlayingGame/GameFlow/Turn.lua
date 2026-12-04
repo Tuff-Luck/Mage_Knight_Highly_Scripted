@@ -272,7 +272,7 @@ function startOfTurn()
     gStates.zigguratPyramidEncounter=nil
 	if currentPlayer~=nil then
         currentPlayer.puppetMasterUsed=false
-        currentPlayer.whoNeedsMagicSourceDieUsed=false
+        require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").beginSourceUseTurn(gStates,currentPlayer)
     end
 	gStates.volkarePursuitEnemies={}
 	gStates.volkarePursuitCombat=nil

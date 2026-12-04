@@ -93,3 +93,29 @@ assert(M.cleanupSettled(cleanupState,3,{skill=true},lookup),"Unrelated motion do
 cleanupState.coopAssaultDice={}
 assert(not M.cleanupSettled(cleanupState,3,{skill=true},lookup),"Unqueued die blocks cleanup")
 print("Cooperative mana reservation, Source queue and physical cleanup passed")
+
+-- A mirror claim is not an independent physical payment until the real
+-- Source identity and its sibling copies have been retired.
+local sourceState={turnNumber=1,currentRound=2,manaSource={{manaDie="real"}},
+    manaMirror={m="real",other="real"}}
+local order={{seatPos=1},{seatPos=3}}
+assert(not M.sourcePaymentReady(sourceState,3,"m"))
+assert(not M.sourcePaymentReady(sourceState,3,"real"))
+assert(M.recordSourceUse(sourceState,order,3,"m","real"))
+assert(not order[1].whoNeedsMagicSourceDieUsed and order[2].whoNeedsMagicSourceDieUsed)
+assert(order[2].whoNeedsMagicPendingSourceRound==2)
+sourceState.manaMirror.m=nil
+assert(not M.sourcePaymentReady(sourceState,3,"m"),"Sibling mirror still published")
+sourceState.manaSource={}
+sourceState.manaMirror={}
+assert(M.sourcePaymentReady(sourceState,3,"m"))
+assert(not M.sourcePaymentReady(sourceState,1,"m"))
+assert(M.recordSourceUse(sourceState,order,1,"other","real"))
+assert(not M.sourcePaymentReady(sourceState,3,"m"),"Duplicate real identity")
+sourceState.sourceDiceSpentByGUID.other=nil
+M.beginSourceUseTurn(sourceState,order[2])
+assert(order[2].whoNeedsMagicSourceDieUsed and not order[2].whoNeedsMagicPendingSourceRound)
+M.beginSourceUseTurn(sourceState,order[2])
+assert(not order[2].whoNeedsMagicSourceDieUsed)
+assert(M.sourcePaymentReady(sourceState,3,"ordinary"),"Non-Source dice unaffected")
+print("Shared Source ownership and alias preflight passed")
