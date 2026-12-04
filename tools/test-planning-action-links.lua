@@ -5,12 +5,11 @@ local read=require(root.."Experimental.BasicRead")
 local policy=require(root.."Experimental.PlanningPolicies")
 local shared=require(root.."Experimental.SharedEffects")
 local links=require(root.."Experimental.PlanningLinks")
-local f=assert(io.open("src/Data.lua","r"))
-local source=f:read("*a") f:close()
-local tail=source:sub(assert(source:find("cardResourceDefinitions={",1,true)))
-local _,finish=tail:find("%b{}")
-assert(finish,"Card definition table boundary")
-assert(load(tail:sub(1,finish)))()
+-- Execute the authoritative static catalogue in its own environment, rather
+-- than parsing Lua source text or overwriting the mock game state.
+local catalogue=setmetatable({}, {__index=_G})
+assert(loadfile("src/Data.lua","t",catalogue))()
+local cardResourceDefinitions=assert(catalogue.cardResourceDefinitions)
 gameCards={}
 for guid,key in pairs({conc="concentration",will="willFocus",swift="swiftness",rage="rage",imp="improvisation",cost="march"}) do
     gameCards[guid]={resourceKey=key,cardType="Starting",

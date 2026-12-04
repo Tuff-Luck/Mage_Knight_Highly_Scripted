@@ -4,12 +4,11 @@ local root="PlayingGame.PlayerBoard.ResourceTracker."
 local skills=require(root.."Experimental.PlanningSkills")
 local policy=require(root.."Experimental.PlanningPolicies")
 local read=require(root.."Experimental.BasicRead")
-local f=assert(io.open("src/Data.lua","r"))
-local text=f:read("*a") f:close()
-local tail=text:sub(assert(text:find("skillResourceDefinitions={",1,true)))
-local _,finish=tail:find("%b{}")
-assert(finish,"Skill definition table boundary")
-assert(load(tail:sub(1,finish)))()
+-- Execute the authoritative static catalogue in its own environment, rather
+-- than parsing Lua source text or overwriting the mock game state.
+local catalogue=setmetatable({}, {__index=_G})
+assert(loadfile("src/Data.lua","t",catalogue))()
+local skillResourceDefinitions=assert(catalogue.skillResourceDefinitions)
 local function token(guid,flipped)
     return {guid=guid,type="Tile",is_face_down=flipped,getName=function() return guid end}
 end

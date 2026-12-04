@@ -447,3 +447,7 @@ CI at b7f4684 passed 148 of 159 Lua regression files (11 remaining failures vers
 ### Integration audit: third corrective pass
 
 CI at 1f68b319 passed 156 of 159 Lua regression files. The remaining three failures were definition-table extraction in the action-link and Skill fixtures, and the public coordinator allowlist. Extract the balanced table constructor independent of line indentation and register both production highlight ownership/color functions explicitly; retain the private-helper and unexpected-public-function assertions. This pass changes fixtures and documentation only. Keep public independent Give Wounds disabled until a successful full validation and live TTS checks.
+
+### Integration audit: fourth corrective pass
+
+CI at 30bb2d6 passed 157 of 159 regression files; the assembly audit passed, but the two catalogue extraction fixtures still failed at their table boundary. Load the actual static Data.lua in a separate environment and use its card/Skill definitions directly. This removes dependency on textual formatting and keeps the mocked planning globals isolated. No production or commitment-gating changes in this corrective pass.
