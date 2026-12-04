@@ -4442,9 +4442,20 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                     ledger,sources,entries,combatAssignmentState,function(guid,proof)
                         local obj=getObjectFromGUID(guid)
                         local zone=getObjectFromGUID(playerPlayAreas[currentSeat])
-                        return obj~=nil and obj.type=="Card" and not obj.is_face_down
-                            and physical.readyForXZ(obj) and physical.cardPosture(obj)==proof.posture
-                            and physical.zoneFootprintContainsXZ(obj,zone)
+                        if not obj or obj.type~="Card" or obj.is_face_down
+                            or not physical.readyForXZ(obj) or physical.cardPosture(obj)~=proof.posture
+                            or not physical.zoneFootprintContainsXZ(obj,zone) then return false end
+                        if proof.mana then
+                            local payment=proof.mana
+                            local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+                            local token=getObjectFromGUID(payment.guid)
+                            if not token or not policy.lateManaAvailable(gStates,currentSeat,payment.guid,payment.kind)
+                                or token.type~=payment.kind or not physical.readyForXZ(token)
+                                or physical.manaColor(token)~=payment.color
+                                or not physical.zoneFootprintContainsXZ(token,zone)
+                                or not physical.overlaps(physical.footprint(obj),physical.footprint(token)) then return false end
+                        end
+                        return true
                     end,function(source,target)
                         return resourceCardsCombatTargetAcceptsSource(source.key,target,source)
                     end,function(key)
@@ -6694,6 +6705,31 @@ local function renderSeat(seatPos)
         gStates.resourceCardInfluenceRoles=gStates.resourceCardInfluenceRoles or {}
         trackerPrivate.planningHandoffPolicy.influenceRoles(handoff,gStates.resourceCardInfluenceRoles,objects,placements,eligiblePlanningSource)
         handoff.choicesApplied=true
+    end
+    -- A newly played sideways late Deed has exactly Attack 1 in the
+    -- private committed preview. Restore that choice before production
+    -- recognition, even when the private UI was not rebuilt after reload.
+    do
+        local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+        local ledger=storage.peek(gStates,seatPos)
+        local receipt=ledger and ledger.coopCommit
+        if receipt and receipt.status=="complete" and not receipt.lateTargetsImported
+            and storage.activeSeat(gStates,turnOrder)==seatPos and storage.validCoopReceipt(gStates,turnOrder,ledger) then
+            local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+            for _,obj in ipairs(objects) do
+                local proof=(receipt.lateAddedCards or {})[obj.guid]
+                if proof and proof.posture=="sideways" and obj.type=="Card" and not obj.is_face_down
+                    and trackerPrivate.readyForXZ(obj) and cardPosture(obj)=="sideways" then
+                    local data=gameCards[obj.guid]
+                    local fresh=policy.newLateCard(ledger.phaseLock,receipt,obj.guid,data,nil,"sideways")
+                    if fresh then
+                        local choice=selectedResourceByGUID[obj.guid] or {}
+                        choice.sideways="attack"
+                        selectedResourceByGUID[obj.guid]=choice
+                    end
+                end
+            end
+        end
     end
     if scanStage~=nil then scanStage=trackerPrivate.profileCheckpoint("scan.observation",scanStage) end
     local unitState, activations, unitSiteMode, unitSite, chosenSiteUnit, woundCount=

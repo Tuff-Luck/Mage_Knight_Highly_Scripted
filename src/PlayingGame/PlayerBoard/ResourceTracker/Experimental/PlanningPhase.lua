@@ -192,19 +192,36 @@ end
 -- New late cards must be absent from the original observation, unpowered
 -- and independent. A fixed normal effect is read from the real catalogue,
 -- not inferred from a stale target preference.
-function M.newLateCard(lock,receipt,guid,data,rule)
+function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
     if not lock or not receipt or receipt.status~="complete"
         or lock.coopLateNewAllowed~=true or type(lock.coopPreDamageObjects)~="table"
         or lock.coopPreDamageObjects[guid] or (lock.objectKeys or {})[guid]
         or (lock.coopUnavailableAttack or {})[guid] or (receipt.delivered or {})[guid]
-        or not data or data.resourceTracked==false or data.resourceAlwaysNeutral
-        or (data.cardType~="Starting" and data.cardType~="Advanced Action")
-        or type(rule)~="table" or type(rule.normal)~="table" then return nil end
-    for key in pairs(rule) do
-        if key~="normal" and key~="powered" then return nil end
+        or not data then return nil end
+    local name=type(data.name)=="table" and data.name[1] or data.name or guid
+    if posture=="sideways" then
+        if mana or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
+        return {family="attack",posture="sideways",name=name,resources={attack=1},amount=1}
     end
+    if (posture and posture~="upright") or data.resourceTracked==false or data.resourceAlwaysNeutral
+        or (data.cardType~="Starting" and data.cardType~="Advanced Action")
+        or type(rule)~="table" then return nil end
+    for key in pairs(rule) do
+        if key~="normal" and key~="powered" and key~="normalChoices" then return nil end
+    end
+    local effect=rule.normal
+    if mana then
+        local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
+        local matched=false
+        for _,color in ipairs(type(data.color)=="string" and {data.color} or data.color or {}) do
+            if payment.basicPayment(mana.color,color,day==true) then matched=true end
+        end
+        if not matched or not mana.guid or (mana.kind~="Dice" and mana.kind~="Figurine") then return nil end
+        effect=rule.powered
+    elseif rule.normalChoices then return nil end
+    if type(effect)~="table" then return nil end
     local family,amount,resources=nil,0,{}
-    for key,value in pairs(rule.normal) do
+    for key,value in pairs(effect) do
         if type(key)~="string" or type(value)~="number" or value<0 or value%1~=0 then return nil end
         local f=key:match("^(attack)") or key:match("^(ranged)") or key:match("^(siege)")
         local suffix=f and key:sub(#f+1)
@@ -215,8 +232,17 @@ function M.newLateCard(lock,receipt,guid,data,rule)
         end
     end
     if not family or amount<=0 then return nil end
-    return {family=family,posture="upright",name=type(data.name)=="table" and data.name[1] or data.name or guid,
-        resources=resources,amount=amount}
+    return {family=family,posture="upright",name=name,
+        resources=resources,amount=amount,mana=mana and M.copy(mana) or nil}
+end
+-- A late payment is only a reversible observation, never a reservation.
+-- Reject dice still in Source transition and all committed/queued tokens.
+function M.lateManaAvailable(state,seat,guid,kind)
+    local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
+    if policy.heldForReturn(state,guid) or policy.reserved(state,guid) then return false end
+    local claim=state and state.manaClaimHeldDice and state.manaClaimHeldDice[guid]
+    if claim and claim.round==state.currentRound then return false end
+    return kind~="Dice" or policy.sourcePaymentReady(state,seat,guid)
 end
 function M.committedLateProofs(lock,receipt)
     local proofs={}

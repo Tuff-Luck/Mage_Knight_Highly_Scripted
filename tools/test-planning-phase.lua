@@ -312,3 +312,21 @@ assert(not latePhase.newLateCard(locked,receipt2,"new",newData,newRule))
 preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
 assert(preview.enemies[1].attack==3,"No new sources after hand discard")
 print("New fixed post-damage card projection passed")
+
+locked.coopLateNewAllowed=true
+local sideways=assert(latePhase.newLateCard(locked,receipt2,"side",{cardType="Artifact",resourceTracked=false},nil,"sideways"))
+assert(sideways.amount==1 and sideways.resources.attack==1)
+assert(not latePhase.newLateCard(locked,receipt2,"side",{cardType="Wound"},nil,"sideways"))
+local poweredRule={normalChoices={{attack=2},{block=2}},powered={attackFire=4}}
+local poweredData={cardType="Starting",color="Red"}
+local red={guid="mana",color="Red",kind="Dice"}
+local stronger=assert(latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",red,true))
+assert(stronger.amount==4 and stronger.resources.attackFire==4 and stronger.mana.guid=="mana")
+assert(not latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",nil,true))
+local gold={guid="gold",color="Gold",kind="Dice"}
+assert(latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",gold,true))
+assert(not latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",gold,false))
+assert(not latePhase.lateManaAvailable({manaMirror={mana="real"}},2,"mana","Dice"))
+assert(not latePhase.lateManaAvailable({coopAssaultDice={"mana"}},2,"mana","Dice"))
+assert(latePhase.lateManaAvailable({},2,"mana","Dice"))
+print("New sideways and powered late-card policy passed")
