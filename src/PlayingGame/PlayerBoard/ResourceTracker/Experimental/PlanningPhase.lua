@@ -232,11 +232,14 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         if key~="normal" and key~="powered" and key~="normalChoices"
             and not (key=="poweredChoices")
             and not (not spell and key=="normalPartial")
+            and not (not spell and key=="normalTrackerNeutral")
             and not (not spell and key=="blockedEnemyAttackBonus") then return nil end
     end
     local effect=rule.normal
     if spell and (not mana or rule.normalChoices) then return nil end
+    if not spell and not mana and rule.normalTrackerNeutral then return nil end
     if mana then
+        if not ({Red=true,Blue=true,White=true,Green=true,Gold=true})[mana.color] then return nil end
         local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
         local matched=false
         for _,color in ipairs(type(data.color)=="string" and {data.color} or data.color or {}) do
@@ -253,10 +256,10 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
             effect=rule.powered
         end
     end
-    local choices=not spell and not mana and rule.normalChoices or nil
-    -- Powered choice support is deliberately deferred until its physical
-    -- payment can also be revalidated before production choice restoration.
-    if not spell and mana and rule.poweredChoices then return nil end
+    local choices
+    if not spell then
+        if mana then choices=rule.poweredChoices else choices=rule.normalChoices end
+    end
     if choices and rule.blockedEnemyAttackBonus then return nil end
     local options,selected
     if choices then
@@ -285,6 +288,25 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         vector.options=options
     end
     return vector
+end
+
+-- Match the exact single direct payment that production actually assigned.
+-- A powered flag alone could be supplied by a Skill, link or virtual mana.
+function M.matchesLateChoicePayment(proof,guid,powered,usedMana,powerColors)
+    if not proof or not proof.choice then return false end
+    local mana=proof.mana
+    if (powered==true)~=(mana~=nil) then return false end
+    local count=0
+    for token,owner in pairs(usedMana or {}) do
+        if owner==guid then
+            if not mana or token~=mana.guid then return false end
+            count=count+1
+        end
+    end
+    if not mana then return count==0 end
+    if count~=1 or not powerColors or powerColors[mana.color]~=true then return false end
+    for color in pairs(powerColors) do if color~=mana.color then return false end end
+    return true
 end
 
 function M.lateCardChoiceRows(proofs)
