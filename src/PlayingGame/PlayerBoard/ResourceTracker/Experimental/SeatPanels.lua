@@ -339,7 +339,7 @@ local function renderLive(ui,context)
     set("ProbeTarget","interactable",targetActive and ((mode and #damage.candidates>0) or (not mode and #(locked and preview.attackRows or preview.rows)>0)))
     set("ProbeTarget","text",mode and damage.unitLabel or multi and preview.targetLabel or "")
     set("ProbeTarget","tooltip",mode and "Left: add/remove Unit / Right: next Unit" or "Left: cycle destination / Right: next resource")
-    active("ProbeEnemy",targetActive)
+    active("ProbeEnemy",targetActive and not context.coopCommitStatus)
     set("ProbeEnemy","text",mode and "Next attack" or multi and preview.enemyLabel or "")
     active("ProbeGroup",locked or mode or multi)
     local committing=context.coopCommitPending or context.coopCommitStatus~=nil

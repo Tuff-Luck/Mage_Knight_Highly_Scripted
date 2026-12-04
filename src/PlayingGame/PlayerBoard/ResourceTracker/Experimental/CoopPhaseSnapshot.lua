@@ -458,6 +458,32 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     if not paid then return nil,reason end
     snapshot.coopManaPayments=payments
     snapshot.coopPaymentVerified=true
+    -- Save evidence for a deliberately bounded post-damage targeting UI.
+    -- Only independent, unpaid, single-family Deeds; no early phase source,
+    -- linked, wounded Unit, or conditional effect may be retargeted here.
+    snapshot.coopLateCards={}
+    local paidOwners={}
+    for _,payment in pairs(payments) do paidOwners[payment.owner]=true end
+    if not next(snapshot.joined) then
+        for _,source in ipairs(snapshot.sources) do
+            local guid=source.guid
+            local record=observed[guid]
+            if source.kind=="card" and source.key==guid and record and not record.powered
+                and not paidOwners[guid] and not snapshot.objectKeys[guid]
+                and not (snapshot.coopUnavailableAttack or {})[guid]
+                and (source.block or 0)==0 and (source.move or 0)==0
+                and (source.psychicInfluence or 0)==0 and not source.autoPsychic then
+                local family,count=nil,0
+                for _,f in ipairs({"attack","ranged","siege"}) do
+                    if (source[f] or 0)>0 then family=f count=count+1 end
+                end
+                if count==1 and (family=="attack" or source.planningMeleeOnly)
+                    and (record.posture=="upright" or record.posture=="sideways") then
+                    snapshot.coopLateCards[guid]={family=family,posture=record.posture,name=source.name}
+                end
+            end
+        end
+    end
     return snapshot
 end
 return M

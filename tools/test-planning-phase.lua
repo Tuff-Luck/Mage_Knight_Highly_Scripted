@@ -227,3 +227,26 @@ assert(dodge.targets["dodge#effect1"]=="a" and dodge.targets["dodge#effect2"]=="
 assert(#dodge.enemyEffects.a.attackReductions==2 and dodge.coopDodgeSources.dodge==2)
 assert(dodge.objectKeys.dodge and dodge.sources[1].dodgeConditional)
 print("Printed split and Dodge conditional snapshot fixtures passed")
+
+-- Post-damage UI edits target intent only, not the saved defence or resource amounts.
+local latePhase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+local scope={seat=2,enemies={"a","b","dead"}}
+local receipt={status="complete",scope=scope}
+local lock={joined={},objectKeys={frozen=true},earlyEntries={
+    {guid="a",name="A"},{guid="b",name="B"},{guid="dead",rangeDead=true}},
+    targets={card="a",frozen="a"},coopLateCards={
+        card={family="attack",posture="upright",name="Attack"},
+        frozen={family="attack",posture="upright",name="Frozen"}}}
+local rows=latePhase.committedAttackRows(lock,receipt,scope,function() return true end)
+assert(#rows==1 and rows[1].guid=="card" and #rows[1].options==2)
+assert(rows[1].target.enemy=="a")
+local draft={assignments={["card#attack"]="b#attack"}}
+assert(latePhase.saveCommittedAttackTarget(receipt,rows,draft))
+assert(receipt.lateTargets["card#attack"]=="b" and lock.targets.card=="a")
+rows=latePhase.committedAttackRows(lock,receipt,scope,function() return true end)
+assert(rows[1].target.enemy=="b")
+assert(#latePhase.committedAttackRows(lock,receipt,scope,function() return false end)==0)
+assert(#latePhase.committedAttackRows(lock,receipt,{seat=3},function() return true end)==0)
+receipt.status="applying"
+assert(#latePhase.committedAttackRows(lock,receipt,scope,function() return true end)==0)
+print("Committed late target intent checks passed")

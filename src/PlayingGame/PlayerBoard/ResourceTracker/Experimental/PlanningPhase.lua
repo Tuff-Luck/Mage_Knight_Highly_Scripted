@@ -159,6 +159,49 @@ function M.attackRows(preview)
     end
     return rows
 end
+-- Only target intent, not a new calculation: the production reader will
+-- revalidate the live resource and immunity/armour outcome at handover.
+function M.committedAttackRows(lock,receipt,scope,available)
+    local rows={}
+    if not lock or not receipt or receipt.status~="complete" or not scope
+        or not equal(scope,receipt.scope) or next(lock.joined or {}) then return rows end
+    local survivors={}
+    for _,entry in ipairs(lock.earlyEntries or {}) do
+        if not entry.rangeDead and not entry.destroyed and not entry.attackOnly then
+            survivors[entry.guid]=entry.name or entry.data and entry.data.name or entry.guid
+        end
+    end
+    for guid,proof in pairs(lock.coopLateCards or {}) do
+        if not (lock.objectKeys or {})[guid] and available(guid,proof) then
+            local row={guid=guid,key=guid.."#"..proof.family,family=proof.family,
+                label=proof.name or guid,options={}}
+            for _,enemy in ipairs(scope.enemies or {}) do
+                if survivors[enemy] then
+                    local option={enemy=enemy,phase="attack",key=enemy.."#attack",label=survivors[enemy]}
+                    row.options[#row.options+1]=option
+                    local wanted=(receipt.lateTargets or {})[row.key] or (lock.targets or {})[guid]
+                    if wanted==enemy then row.target=option end
+                end
+            end
+            if #row.options>1 and row.target then rows[#rows+1]=row end
+        end
+    end
+    table.sort(rows,function(a,b) return a.key<b.key end)
+    return rows
+end
+function M.saveCommittedAttackTarget(receipt,rows,draft)
+    if not receipt or receipt.status~="complete" then return false end
+    for _,row in ipairs(rows or {}) do
+        local wanted=draft.assignments[row.key]
+        for _,option in ipairs(row.options) do
+            if wanted==option.key then
+                receipt.lateTargets=receipt.lateTargets or {}
+                receipt.lateTargets[row.key]=option.enemy
+            end
+        end
+    end
+    return true
+end
 function M.targetLabel(rows,draft) return targeting.label(rows,draft) end
 function M.clickTarget(rows,draft,button) return targeting.click(rows,draft,button) end
 return M

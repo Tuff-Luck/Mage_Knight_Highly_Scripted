@@ -102,11 +102,42 @@ local function readBasic(context)
     context.coopCommitReady=false
     context.coopCommitStatus=committedReceipt(context)
     if context.coopCommitStatus then
-        -- Do not re-read spent mana or wounded Units as a fresh draft.
-        -- Keep saved planning preferences for production handover.
+        -- Do not recalculate committed damage from now-wounded Units. Offer
+        -- only independently verified pre-existing late target preferences.
         context.phaseCandidate=nil
-        context.combatPreview={locked=true,lockInvalid=true,coopLocked=true,
-            text=context.coopCommitStatus=="complete" and "Wounds committed. Attack adjustments resume on your active turn."
+        local rows={}
+        local ledger=woundStorage.peek(gStates,context.seat)
+        if context.coopCommitStatus=="complete" and context.coopIndex
+            and woundStorage.validCoopReceipt(gStates,turnOrder,ledger) then
+            local zoneGUID=playerPlayAreas[context.seat]
+            local zone=zoneGUID and getObjectFromGUID(zoneGUID)
+            if zone then
+                local objects=zone.getObjects()
+                local enemies=combatRead.observe(objects,monsterPugs or {},gStates.monsterPerks,
+                    physical.readyForXZ,gStates,resourceTrackerExperimentBossObservation)
+                local scope=participants.cityScope(gStates,turnOrder,context.coopIndex,enemies)
+                local onMat={}
+                for _,obj in ipairs(objects) do onMat[obj.guid]=obj end
+                rows=phase.committedAttackRows(ledger.phaseLock,ledger.coopCommit,scope,function(guid,proof)
+                    local obj=onMat[guid]
+                    return obj and obj.type=="Card" and not obj.is_face_down
+                        and physical.readyForXZ(obj) and physical.cardPosture(obj)==proof.posture
+                        and physical.zoneFootprintContainsXZ(obj,zone)
+                end)
+            end
+        end
+        context.combatDraft=context.combatDraft or {assignments={}}
+        for _,row in ipairs(rows) do
+            context.combatDraft.assignments[row.key]=row.target.key
+            context.combatDraft.manualMelee=context.combatDraft.manualMelee or {}
+            context.combatDraft.manualMelee[row.key]=row.family~="attack" or nil
+        end
+        context.combatPreview={locked=true,lockInvalid=#rows==0,coopLocked=true,
+            multi=#rows>0,deferred=true,targetOnly=true,rows=rows,attackRows=rows,
+            targetLabel=phase.targetLabel(rows,context.combatDraft),
+            text=context.coopCommitStatus=="complete" and (#rows>0
+                and "Wounds committed. Adjust verified attack targets; totals checked on your active turn."
+                or "Wounds committed. Further attack adjustments resume on your active turn.")
                 or "Incomplete cooperative damage receipt. Use Rewind Time."}
         context.lastRead=nil
         context.move=0
@@ -791,7 +822,17 @@ function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
     local current=turnOrder and turnOrder[gStates.turnNumber]
     if current and current.seatPos==nextSeat then return nil end
     local context=contexts[nextSeat]
+    -- Restore saved late preferences even if the private panel was hidden
+    -- or its runtime context was rebuilt after loading.
     local snapshot=handoff.capture(context,gStates)
+    local receipt=woundStorage.peek(gStates,nextSeat)
+    if snapshot and receipt and receipt.coopCommit and receipt.coopCommit.status=="complete"
+        and woundStorage.validCoopReceipt(gStates,turnOrder,receipt) then
+        for key,enemy in pairs(receipt.coopCommit.lateTargets or {}) do
+            snapshot.assignments[key]=enemy.."#attack"
+            if key:match("#ranged$") or key:match("#siege$") then snapshot.manualMelee[key]=true end
+        end
+    end
     if context then clearPlanningObjects(context) scheduler.cancel(context) end
     -- A completed active turn must not seed that hero's next planning draft.
     local outgoing=current and contexts[current.seatPos]
@@ -949,7 +990,21 @@ function resourceTrackerExperimentClick(player,button,id)
     end
     local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
-        if action~=nil and (context.coopCommitPending or committedReceipt(context)) then return end
+        if action~=nil and context.coopCommitPending then return end
+        local committed=committedReceipt(context)
+        if committed and action~=nil then
+            if committed~="complete" or action~="target" or context.pendingRead then return end
+            if not refreshBasic(context) then return end
+            local rows=context.combatPreview and context.combatPreview.attackRows or {}
+            if #rows==0 then return end
+            local ledger=woundStorage.peek(gStates,context.seat)
+            if not ledger or not ledger.coopCommit then return end
+            if phase.clickTarget(rows,context.combatDraft,button) then
+                phase.saveCommittedAttackTarget(ledger.coopCommit,rows,context.combatDraft)
+                refreshBasic(context)
+            end
+            return
+        end
         if action=="phaseLock" then
             if context.phaseLock then
                 if button=="-2" then context.phaseLock=nil
