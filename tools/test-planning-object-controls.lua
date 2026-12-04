@@ -76,3 +76,17 @@ assert(not controls.select(context,"abc123","unit:2"),"Receipt choice must not e
 context.coopCommitStatus="rewind"
 assert(not controls.choice(context,"abc123"))
 print("Committed Unit choice control gating passed")
+
+context.coopCommitStatus="complete"
+context.choiceRows={{guid="abc123",lateCard=true,selected="attack",
+    options={{key="attack",label="Attack 2"},{key="ranged",label="Ranged 1"}}},
+    {guid="def456",options={{key="block"}}}}
+assert(controls.choice(context,"abc123").lateCard)
+assert(not controls.choice(context,"def456"))
+assert(not controls.select(context,"abc123","ranged"),"Committed Deed must use receipt callback, not draft choices")
+context.coopCommitPending=true
+assert(not controls.choice(context,"abc123"))
+context.coopCommitPending=nil
+context.coopCommitStatus="rewind"
+assert(not controls.choice(context,"abc123"))
+print("Committed Deed choice control gating passed")
