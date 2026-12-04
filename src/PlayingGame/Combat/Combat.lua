@@ -2620,6 +2620,10 @@ function attackCity(player, mouseButton, id)
 								gStates,playerIndex,playerData,assigned)
 						end
 						gStates.coopAssaultParticipants[playerIndex]=original
+						if original.planningCityScope and playerIndex~=gStates.coopAssaultInitiator then
+							local baseline=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundBaseline")
+							baseline.capture(gStates,turnOrder,playerIndex,baseline.liveDeps())
+						end
 						if playerData.mage~=leadMage and gStates.coopAssaultLocation~=nil then playerData.avatarLocation=gStates.coopAssaultLocation end
 					end
 				end

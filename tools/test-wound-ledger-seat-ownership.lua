@@ -109,3 +109,37 @@ first=receipt(2,"a","complete")
 state.turnNumber=2
 assert(not M.advanceTurn(state,heroes),"Missing skip marker cannot promote")
 print("Co-op wound receipt retention, promotion and retirement passed")
+
+-- Capture each assistant's old Wounds at deployment, not the first scan.
+local baseline=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundBaseline")
+state.turnNumber=1 state.skipTurn={}
+first=receipt(2,"a","complete")
+M.clearTurn(state)
+heroes[2].deadDeckInventory={"oldOutside"}
+local function card(guid) return {guid=guid,type="Card",getGMNotes=function() return "Wound" end} end
+local physical={hand={card("oldHand")},play={},deed={{type="Deck",getObjects=function()
+    return {{guid="oldDeck",gm_notes="Wound"}} end}},discard={card("oldDiscard")}}
+local native={card("oldNative")}
+local deps={zone=function(kind,seat)
+    assert(seat==4)
+    return physical[kind] and {getObjects=function() return physical[kind] end} or nil
+end,hand=function(index) assert(index==2) return native end}
+assert(baseline.capture(state,heroes,2,deps))
+assert(not baseline.capture(state,heroes,2,deps),"Baseline cannot be recaptured")
+physical.hand={card("oldDeck"),card("oldOutside"),card("oldNative"),card("new")}
+assert(baseline.observe(state,heroes,2,deps)==1)
+physical.hand={}
+assert(baseline.observe(state,heroes,2,deps)==1,"Healed or discarded new Wounds still count")
+baseline.drawn(state,heroes,4,"manual","hand")
+baseline.drawn(state,heroes,4,"poison","discard")
+baseline.drawn(state,heroes,4,"damage","hand",{cards={damage=true}})
+physical.play={card("poison"),card("damage")}
+assert(baseline.observe(state,heroes,2,deps,{cards={damage=true}})==2)
+physical.hand=nil
+assert(baseline.observe(state,heroes,2,deps)==nil)
+physical.hand={}
+state.turnNumber=2 state.skipTurn[2]=true
+assert(baseline.observe(state,heroes,2,deps)==2,"Survives normal activation")
+state.coopAssaultCityGUID="other"
+assert(baseline.observe(state,heroes,2,deps)==nil)
+print("Co-op pre-combat wound baseline and seat isolation passed")

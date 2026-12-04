@@ -14,6 +14,8 @@ local visual=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Plann
 local damageRead=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningDamage")
 local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
 local coopWounds=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopWoundPlan")
+local coopBaseline=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundBaseline")
+local woundStorage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
@@ -82,6 +84,14 @@ local function readBasic(context)
     context.coopScopeReason=nil
     context.coopWoundPlan=nil
     context.coopWoundReason=nil
+    context.coopOtherWounds=nil
+    context.coopBaselineReason=nil
+    if context.coopIndex then
+        local count,detail=coopBaseline.observe(gStates,turnOrder,context.coopIndex,coopBaseline.liveDeps(),
+            woundStorage.peek(gStates,context.seat))
+        context.coopOtherWounds=count
+        if count==nil then context.coopBaselineReason=detail end
+    end
     context.readCount=(context.readCount or 0)+1
     local epoch=tostring(gStates.turnNumber)..":"..tostring(gStates.currentRound)..":"..tostring(gStates.dayRound)
     if context.phaseEpoch~=epoch then
@@ -240,6 +250,16 @@ local function readBasic(context)
                 context.combatPreview=combatRead.calculate(enemies,result,combatDraft,liveTargeting)
                 damage=damageRead.calculate(context.combatPreview,damageDraft,eligible,heroArmour,gameCards or {})
             end
+            if damage and context.coopScope and context.coopOtherWounds~=nil then
+                local hero=turnOrder[context.coopScope.index]
+                local handLimit=hero and tonumber(hero.baseHand)
+                if handLimit and handLimit>0 then
+                    damage.otherWounds=context.coopOtherWounds
+                    damage.knockout=damage.heroWounds+context.coopOtherWounds>=handLimit
+                    damage.text=damage.text.."\nOther combat Wounds "..context.coopOtherWounds
+                        ..(damage.knockout and " | Knockout" or "")
+                end
+            end
             if context.combatPreview then
                 combatRead.applyVampiric(context.combatPreview,damage)
                 context.combatPreview.damagePreview=damage
@@ -257,6 +277,7 @@ local function readBasic(context)
                 candidate,reason=phase.candidate(context.combatPreview,result,combatDraft,damageDraft,
                     eligible,heroArmour,epoch,context.coopScope,enemies)
             end
+            if candidate and candidate.coopScope then candidate.coopOtherWounds=context.coopOtherWounds end
             context.phaseCandidate=candidate
             if context.phaseLock then
                 if phase.check(context.phaseLock,candidate) then
@@ -264,11 +285,11 @@ local function readBasic(context)
                     context.combatPreview.locked=true
                     context.combatPreview.coopLocked=context.phaseLock.coopScope~=nil
                     if context.phaseLock.coopScope then
-                        -- Diagnostic only. Self-wound baseline and staged
-                        -- discard ownership are not yet available off-turn.
+                        -- Diagnostic only. Staged discard ownership still
+                        -- needs production reconstruction before commitment.
                         local hero=turnOrder[context.phaseLock.coopScope.index]
                         context.coopWoundPlan,context.coopWoundReason=coopWounds.prepare(
-                            context.phaseLock,candidate,hero,nil,nil)
+                            context.phaseLock,candidate,hero,context.coopOtherWounds,nil)
                     end
                     context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)
                     context.combatPreview.damageMode=context.damageDraft.mode==true
@@ -680,6 +701,9 @@ function resourceTrackerExperimentStatus()
                     paralyse=context.coopWoundPlan.paralyse,complete=context.coopWoundPlan.complete,
                     reason=context.coopWoundPlan.reason,physicalCommitEnabled=false} or nil,
             coopWoundReason=context and context.coopWoundReason or nil,
+            coopOtherWounds=context and context.coopIndex~=nil and context.coopIndex==coopIndex(context)
+                and context.coopOtherWounds or nil,
+            coopBaselineReason=context and context.coopBaselineReason or nil,
             lastRead=context and context.lastRead or nil}
     end
     status.xml=not status.loading and staticXmlAvailable() or false

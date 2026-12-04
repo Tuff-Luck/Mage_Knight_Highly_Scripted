@@ -2256,6 +2256,16 @@ combatConfig.combatOtherWounds=function(seat)
     if site~=nil and site.phase~="fight" then return 0 end
     local ledger=combatConfig.woundLedger(seat)
     if ledger==nil then return 0 end
+    if gStates.coopAssaultPhase=="combat" and gStates.coopAssaultType=="city" then
+        local baseline=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundBaseline")
+        local count,history=baseline.observe(gStates,turnOrder,gStates.turnNumber,baseline.liveDeps(),ledger)
+        if count~=nil and turnOrder[gStates.turnNumber].seatPos==seat then
+            -- Seed a separate active ledger snapshot, never alias saved history.
+            ledger.initialCombatWounds=combatFrozenCopy(history.initial)
+            ledger.otherCombatWounds=combatFrozenCopy(history.observed)
+            return count
+        end
+    end
     local observed=ledger.otherCombatWounds or {}
     local hand=handZones~=nil and handZones[seat]~=nil
         and getObjectFromGUID(handZones[seat]) or nil

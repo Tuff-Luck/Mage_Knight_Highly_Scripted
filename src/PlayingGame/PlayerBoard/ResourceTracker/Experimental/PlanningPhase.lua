@@ -117,7 +117,7 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
 end
 function M.check(lock,candidate)
     if not lock or not candidate then return false end
-    for _,key in ipairs({"epoch","early","earlyTargets","enemies","group","units","heroArmour","damageTargets","coopScope","coopDefence"}) do
+    for _,key in ipairs({"epoch","early","earlyTargets","enemies","group","units","heroArmour","damageTargets","coopScope","coopDefence","coopOtherWounds"}) do
         if not equal(lock[key],candidate[key]) then return false end
     end
     return damage.defenseOutcomeMatches(lock.outcome,candidate.damage.items)

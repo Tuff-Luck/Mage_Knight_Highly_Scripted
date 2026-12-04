@@ -1996,6 +1996,13 @@ function combatDealCalculatedWounds(seat,allocations,onCard,onDone,sourceBag)
             end
         end
         if onCard then onCard(entry.key,entry.to,card.guid) end
+        -- The callback above records enemy-damage Wounds before the baseline
+        -- observes this draw. Count only newly acquired hand Wounds.
+        if gStates and gStates.coopAssaultPhase=="combat" and gStates.coopAssaultType=="city" then
+            local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+            require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundBaseline").drawn(
+                gStates,turnOrder,seat,card.guid,entry.to,storage.peek(gStates,seat))
+        end
         safeWaitFrames("PlayerBoard.CardFlow",dealNext,3)
     end
     dealNext()
