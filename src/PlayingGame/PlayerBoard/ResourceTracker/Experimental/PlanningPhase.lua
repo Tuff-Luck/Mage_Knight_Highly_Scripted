@@ -75,6 +75,9 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
         local observedEnemies,resources,payments,choices,earlyResults={},{},{},{},{}
         local graph,reason=linkCommitment.describe(result)
         if not graph then return nil,reason end
+        local unitProof,unitReason=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").describe(result,units)
+        if not unitProof then return nil,unitReason end
+        for guid in pairs(unitProof.resources or {}) do earlyOwners[guid]=true end
         -- Freeze the whole ordinary link component, including the otherwise
         -- neutral support card and tilted discard. Late targeting stays editable.
         for guid in pairs(graph.objects) do earlyOwners[guid]=true end
@@ -112,7 +115,7 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
         end
         candidate.coopScope=M.copy(scope)
         candidate.coopDefence={effects=effects,observedEnemies=observedEnemies,resources=resources,
-            links=graph,
+            links=graph,unitProof=unitProof,
             payments=payments,choices=choices,earlyResults=earlyResults,
             rangeGroup=preview.group and {range=preview.group.range,armour=preview.group.rangeArmour,
                 defeat=preview.group.rangeDefeat==true} or nil,

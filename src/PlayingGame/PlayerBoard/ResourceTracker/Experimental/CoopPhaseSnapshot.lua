@@ -23,12 +23,18 @@ local allowedRule={normal=true,powered=true,normalChoices=true,poweredChoices=tr
     normalTrackerNeutral=true,poweredTargetBonuses=true,dodgeAttackSplit=true,conditionalAttackNoWounds=true}
 local effectPolicy=require(root.."Experimental.PlanningEnemyEffects")
 local linkCommitment=require(root.."Experimental.CoopLinkCommitment")
-function M.build(config,lock,candidate,plan,preview,result,entries,turn,position,cardData,ruleOf)
+local unitCommitment=require(root.."Experimental.CoopUnitCommitment")
+function M.build(config,lock,candidate,plan,preview,result,entries,turn,position,cardData,ruleOf,unitRules)
     if not lock or not lock.coopScope or not phase.check(lock,candidate)
         or not plan or not plan.complete or not preview or preview.deferred
         or fingerprint(plan.scope)~=fingerprint(lock.coopScope) then return nil,"Complete verified wound plan required" end
-    if plan.consequences.handDiscard or plan.consequences.destroyCount>0
-        or plan.consequences.unitAssignments>0 then return nil,"Physical discard or Unit commitment deferred" end
+    if plan.consequences.handDiscard then return nil,"Physical hand discard deferred" end
+    local unitProof,unitReason=unitCommitment.describe(result,lock.units)
+    if not unitProof or fingerprint(unitProof)~=fingerprint(lock.coopDefence.unitProof or {}) then
+        return nil,unitReason or "Unit ownership changed"
+    end
+    local unitSources,unitSourceReason=unitCommitment.validate(unitProof,lock.units,unitRules or function() return nil end,cardData)
+    if not unitSources then return nil,unitSourceReason end
     local graph,linkReason=linkCommitment.describe(result)
     if not graph or fingerprint(graph)~=fingerprint(lock.coopDefence.links or {}) then
         return nil,linkReason or "Linked ownership changed"
@@ -224,7 +230,9 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
             or (record.enemyEffect and not effectObjects[guid]) or (record.dodgeCount and not dodgeCounts[guid]) or record.posture=="skill" or record.posture=="face up"
             or (record.resources and not data) then return nil,"Special resource reconstruction deferred" end
         local rule=data and ruleOf(data.resourceKey)
-        if linked.costs[guid] then
+        if unitSources[guid] then
+            if record.rule~="unit" then return nil,"Unit source identity differs" end
+        elseif linked.costs[guid] then
             if rows[guid] or next(record.resources or {}) then return nil,"Link cost contributes resources" end
         elseif record.resources and record.posture~="sideways" then
             if not rule or (data.cardType~="Starting" and data.cardType~="Advanced Action"
@@ -283,7 +291,8 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
             if not index or not pos then return nil,"Source destination unavailable" end
             local source={guid=guid,key=partition.key,part=partition.part,name=tostring(record.label or record.rule or guid),
                 dodgeConditional=record.dodgeCount~=nil,
-                kind="card",resources={},details={},attack=0,ranged=0,siege=0,block=0,move=0,psychicInfluence=0}
+                kind=unitSources[guid] and "unit" or "card",activationIndex=unitSources[guid] and 1 or nil,
+                resources={},details={},attack=0,ranged=0,siege=0,block=0,move=0,psychicInfluence=0}
             if melee then source.planningMeleeOnly=true end
             for key,amount in pairs(record.resources or {}) do
                 if type(amount)~="number" or amount<0 then return nil,"Unsupported numeric source" end
@@ -417,6 +426,13 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     if fingerprint(results)~=fingerprint(lock.damage.results) then return nil,"Production damage results differ" end
     snapshot.damage={attacks=spec.attacks,units=spec.units,targets=phase.copy(lock.damageTargets)}
     snapshot.damageResults=results
+    local unitPlan,unitPlanReason=unitCommitment.consequences(plan,results,lock.units)
+    if not unitPlan then return nil,unitPlanReason end
+    snapshot.coopUnits={proof=phase.copy(unitProof),sources=unitSources,consequences=unitPlan}
+    -- Inert plan only. Until the physical transaction exists, no Unit
+    -- assignment may be published as a committed production receipt.
+    snapshot.coopUnitCommitPending=#unitPlan>0
+    for guid in pairs(unitSources) do snapshot.objectKeys[guid]=true end
     snapshot.defenseOutcome=preparation.defenseOutcome(items)
     snapshot.attackDiscards={}
     return snapshot

@@ -269,6 +269,10 @@ local function readBasic(context)
             end
             result.unitManaDeferred=unitManaDeferred
             result.unitManaOwners=unitOwners
+            if context.coopScope then
+                result.coopUnitObservation=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").observe(
+                    unitState,context,unitCounts,unitOwners,planning and planning.day)
+            end
             local candidate,reason
             -- A pending co-op participant with an unverified defender set
             -- must not be offered even a reversible cooperative lock.
@@ -299,7 +303,8 @@ local function readBasic(context)
                                     local obj=getObjectFromGUID(guid)
                                     return obj and obj.getPosition() or nil
                                 end,function(guid) return (gameCards or {})[guid] end,
-                                function(key) return (cardResourceDefinitions or {})[key] end)
+                                function(key) return (cardResourceDefinitions or {})[key] end,
+                                function(guid) return (unitResourceDefinitions or {})[guid] end)
                         end
                     end
                     context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)

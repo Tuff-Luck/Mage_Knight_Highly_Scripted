@@ -87,6 +87,7 @@ local hero={seatPos=1,mage="Krang",baseHand=5}
 local damageItems={{key="enemy:1",owner="enemy",type="P",damage=7,poison=true},
     {key="enemy:2",owner="enemy",type="P",damage=3,paralyse=true}}
 local unitMap={u={guid="u",armour=3,level=1,resist={},wounded=false}}
+result.coopUnitObservation={units={u={ready=true,unwounded=true,woundCount=0,attached=false,active=false,counts={}}},payments={},day=true,nativeCommandCount=2}
 dmg.targets={["enemy:2"]={"u"}}
 preview.damagePreview.items=damageItems
 preview.damagePreview.results=damageResolver.resolve(damageItems,unitMap,2,
