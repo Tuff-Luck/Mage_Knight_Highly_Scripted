@@ -119,7 +119,7 @@ function M.process(context)
                 ledger.phaseLock,unitState,function(guid) return unitResourceDefinitions[guid] end,physical.readyForXZ,
                 function(token,guid)
                     return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
-                end)
+                end,ledger.coopCommit.lateUnitChoices)
         end
     end
     local selectedUnitAttacks={}

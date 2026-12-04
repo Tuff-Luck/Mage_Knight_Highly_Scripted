@@ -4465,7 +4465,7 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                         function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ,
                         function(token,guid)
                             return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
-                        end),require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills").liveLateSources(
+                        end,ledger.coopCommit.lateUnitChoices),require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills").liveLateSources(
                             lock,gStates,gStates.turnNumber,getObjectFromGUID(playerPlayAreas[currentSeat]),physical))
             end
         end

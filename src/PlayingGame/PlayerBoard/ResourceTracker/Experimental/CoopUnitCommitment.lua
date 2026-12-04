@@ -124,7 +124,7 @@ function M.consequences(plan,results,units)
 end
 -- Previously activated, surviving independent offensive Units. This is
 -- read-only evidence, not a new activation or permission to reuse a Unit.
-function M.lateSources(lock,layout,definitions,ready,commandAllowed)
+function M.lateSources(lock,layout,definitions,ready,commandAllowed,choices)
     local out={}
     local units=lock and lock.coopUnits
     if not units or not layout then return out end
@@ -169,8 +169,8 @@ function M.lateSources(lock,layout,definitions,ready,commandAllowed)
         end
     end
     -- A previously Ready Unit may now have its own command on its card.
-    -- Only simple unpaid Units with a single ordinary offensive ability
-    -- are supported here; the active calculator creates the real activation.
+    -- Only ordinary unpaid offensive choices; the active calculator creates
+    -- the real activation and revalidates the selected printed ability.
     if commandAllowed then
         local targets={}
         for guid in pairs(destinations) do targets[#targets+1]=guid end
@@ -188,7 +188,8 @@ function M.lateSources(lock,layout,definitions,ready,commandAllowed)
                 and not (lock.sourceKeys or {})[guid] and not (lock.spentRange or {})[guid]
                 and targets[1] and commandAllowed(entry.commandGUID,guid) then
                 local abilities=definitions(guid)
-                local selected,valid=nil,abilities~=nil and not abilities.multi
+                local options,records={},{}
+                local valid=abilities~=nil and not abilities.multi
                 for index,ability in ipairs(abilities or {}) do
                     -- No alternative paid effect may override this preview.
                     if ability.manaCost then valid=false break end
@@ -203,17 +204,47 @@ function M.lateSources(lock,layout,definitions,ready,commandAllowed)
                         elseif not display[key] then pure=false end
                     end
                     if pure and family and total>0 then
-                        if selected then valid=false break end
-                        selected={source={guid=guid,key=guid,kind="unit",activationIndex=1,
+                        records[index]={source={guid=guid,key=guid,kind="unit",activationIndex=1,
                             name=guid,resources=numeric,[family]=total},target=targets[1],
                             family=family,ability=index,commandGUID=entry.commandGUID,newActivation=true}
+                        local labels={}
+                        for key,value in pairs(numeric) do labels[#labels+1]=key.." "..value end
+                        table.sort(labels)
+                        options[#options+1]={key="unit:"..index,index=index,label=table.concat(labels," + ")}
                     end
                 end
-                if valid and selected then out[guid]=selected end
+                if valid and #options>0 then
+                    local wanted=(choices or {})[guid]
+                    local selected=records[wanted] or records[options[1].index]
+                    selected.options=options
+                    out[guid]=selected
+                end
             end
         end
     end
     return out
+end
+function M.lateChoiceRows(records)
+    local rows={}
+    for guid,record in pairs(records or {}) do
+        if record.newActivation and #(record.options or {})>1 then
+            rows[#rows+1]={guid=guid,kind="unit",lateUnit=true,selected="unit:"..record.ability,
+                options=copy(record.options)}
+        end
+    end
+    table.sort(rows,function(a,b) return a.guid<b.guid end)
+    return rows
+end
+function M.selectLateChoice(receipt,row,key)
+    if not receipt or receipt.status~="complete" or not row or not row.lateUnit then return false end
+    for _,option in ipairs(row.options or {}) do
+        if option.key==key then
+            receipt.lateUnitChoices=receipt.lateUnitChoices or {}
+            receipt.lateUnitChoices[row.guid]=option.index
+            return true
+        end
+    end
+    return false
 end
 -- Read existing round-scoped command ownership without mutating history.
 function M.commandAvailable(state,token,guid)

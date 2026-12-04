@@ -19,9 +19,10 @@ local function defenceLocked(context)
     return context.phaseLock~=nil or context.coopCommitStatus~=nil or context.coopCommitPending
 end
 function M.choice(context,guid)
-    if defenceLocked(context) then return nil end
+    if context.coopCommitPending or context.coopCommitStatus=="rewind" then return nil end
     for _,row in ipairs(context.choiceRows or {}) do
-        if row.guid==guid then return row end
+        if row.guid==guid and (not defenceLocked(context) or
+            (context.coopCommitStatus=="complete" and row.lateUnit)) then return row end
     end
 end
 function M.targetRows(context)
@@ -51,7 +52,7 @@ function M.cycleAttackSlot(context,guid,family,button)
 end
 function M.select(context,guid,key)
     local row=M.choice(context,guid)
-    if not row then return false end
+    if not row or row.lateUnit then return false end
     for _,option in ipairs(row.options) do
         if option.key==key then
             local selected=context.selections[guid] or {}
@@ -243,8 +244,9 @@ function M.sync(context,deps)
         desired[guid]=desired[guid] or {}
         desired[guid][#desired[guid]+1]=spec
     end
-    if not defenceLocked(context) then
+    if not defenceLocked(context) or context.coopCommitStatus=="complete" then
         for _,row in ipairs(context.choiceRows or {}) do
+            if M.choice(context,row.guid) then
             local expanded=context.openChoice==row.guid
             local hasSelected=false
             for _,option in ipairs(row.options) do if option.key==row.selected then hasSelected=true break end end
@@ -256,6 +258,7 @@ function M.sync(context,deps)
                     add(row.guid,{action=expanded and "choose_"..option.key or "options",icon=icon,mark=choiceMark,
                         active=selected,fallback=choiceMark or (option.label or "?"):sub(1,2)})
                 end
+            end
             end
         end
     end

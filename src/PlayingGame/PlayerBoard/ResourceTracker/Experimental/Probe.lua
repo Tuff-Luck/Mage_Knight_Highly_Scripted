@@ -106,6 +106,7 @@ local function readBasic(context)
         -- only independently verified pre-existing late target preferences.
         context.phaseCandidate=nil
         local rows,projection={},nil
+        local lateChoices={}
         local ledger=woundStorage.peek(gStates,context.seat)
         if context.coopCommitStatus=="complete" and context.coopIndex
             and woundStorage.validCoopReceipt(gStates,turnOrder,ledger) then
@@ -173,7 +174,10 @@ local function readBasic(context)
                     function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ,
                     function(token,guid)
                         return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
-                    end)
+                    end,ledger.coopCommit.lateUnitChoices)
+                if scope and fingerprint(scope)==fingerprint(ledger.coopCommit.scope) then
+                    lateChoices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateChoiceRows(lateUnits)
+                end
                 local lateSkills=skills.liveLateSources(ledger.phaseLock,gStates,context.coopIndex,zone,physical)
                 projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available,lateUnits,lateSkills)
                 rows=projection and projection.attackRows
@@ -204,10 +208,9 @@ local function readBasic(context)
         end
         context.lastRead=nil
         context.move=0
-        context.choiceRows={}
+        context.choiceRows=lateChoices
         context.moveRoleControls={}
         context.influenceRoleControls={}
-        context.openChoice=nil
         highlights.clear(context,highlightDeps)
         context.desiredHighlights=nil
         -- Retain a pending melee selection across fresh observations. sync()
@@ -949,10 +952,31 @@ function resourceTrackerExperimentObjectClicked(player,button,id)
     if not context or context.coopCommitPending
         or not context.planningControlObjects or not context.planningControlObjects[guid] then return end
     local committed=committedReceipt(context)
-    if committed and (committed~="complete" or not action:match("^target_")) then return end
+    if committed and (committed~="complete" or not (action:match("^target_")
+        or action=="options" or action:match("^choose_"))) then return end
     if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
     if not refreshBasic(context) or not context.planningControlObjects[guid] then return end
     if committed then
+        if committedReceipt(context)~="complete" then return end
+        local choice=objectControls.choice(context,guid)
+        if action=="options" and choice and choice.lateUnit then
+            context.openChoice=context.openChoice~=guid and guid or nil
+            context.pendingTarget=nil
+            objectControls.sync(context,objectDeps)
+            return
+        end
+        local key=action:match("^choose_(.+)$")
+        if key and button=="-1" and choice and choice.lateUnit and context.openChoice==guid then
+            local ledger=woundStorage.peek(gStates,seat)
+            if ledger and woundStorage.validCoopReceipt(gStates,turnOrder,ledger)
+                and require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").selectLateChoice(
+                    ledger.coopCommit,choice,key) then
+                context.openChoice=nil
+                context.pendingTarget=nil
+                refreshBasic(context)
+            end
+            return
+        end
         local family=action:match("^target_(.+)$")
         if committedReceipt(context)=="complete" and family
             and objectControls.beginTarget(context,guid,family,button) then

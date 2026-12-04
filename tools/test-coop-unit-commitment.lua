@@ -65,7 +65,19 @@ lock.coopUnits.proof.units.v.ready=true
 lock.coopUnits.consequences={{guid="v",wounds=1}}
 assert(not late.lateSources(lock,layout,ordinary,ready,commandAllowed).v)
 lock.coopUnits.consequences={}
-assert(not late.lateSources(lock,layout,function() return {{attack=2},{ranged=3}} end,ready,commandAllowed).v)
+local function multiple() return {{attack=2},{ranged=3},{block=5}} end
+local multipleResult=late.lateSources(lock,layout,multiple,ready,commandAllowed)
+assert(multipleResult.v.ability==1 and multipleResult.v.family=="attack")
+local rows=late.lateChoiceRows(multipleResult)
+assert(#rows==1 and #rows[1].options==2 and rows[1].lateUnit)
+local receipt={status="complete"}
+assert(not late.selectLateChoice(receipt,rows[1],"unit:3"))
+assert(late.selectLateChoice(receipt,rows[1],"unit:2"))
+local chosen=late.lateSources(lock,layout,multiple,ready,commandAllowed,receipt.lateUnitChoices)
+assert(chosen.v.ability==2 and chosen.v.family=="ranged" and chosen.v.source.ranged==3)
+assert(not chosen.v.source.attack and lock.coopUnits.proof.units.v.ready)
+assert(late.lateSources(lock,layout,multiple,ready,commandAllowed,{v=3}).v.ability==1)
+assert(not late.lateSources(lock,layout,function() return {{attack=2},{attackFire=4,manaCost="Red"}} end,ready,commandAllowed).v)
 assert(late.commandAvailable({currentRound=2}, "cmd","v"))
 assert(not late.commandAvailable({currentRound=2,unitSpentCommandTokens={round=2,tokens={cmd=true}}},"cmd","v"))
 assert(not late.commandAvailable({currentRound=2,unitSpentCommandTokens={round=2,owners={cmd="other"}}},"cmd","v"))

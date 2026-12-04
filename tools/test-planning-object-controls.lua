@@ -65,3 +65,14 @@ context.coopCommitStatus="complete"
 context.coopCommitPending=true
 assert(not controls.beginTarget(context,"abc123","ranged","-1"))
 print("Committed melee physical targeting policy passed")
+
+context.coopCommitPending=nil
+context.coopCommitStatus="complete"
+context.choiceRows={{guid="abc123",lateUnit=true,options={{key="unit:1"},{key="unit:2"}}},
+    {guid="def456",options={{key="move"}}}}
+assert(controls.choice(context,"abc123").lateUnit)
+assert(not controls.choice(context,"def456"))
+assert(not controls.select(context,"abc123","unit:2"),"Receipt choice must not enter generic mutable selections")
+context.coopCommitStatus="rewind"
+assert(not controls.choice(context,"abc123"))
+print("Committed Unit choice control gating passed")
