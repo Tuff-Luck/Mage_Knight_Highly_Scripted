@@ -673,3 +673,76 @@ do
     assert(preview.enemies[2].attack==5 and preview.enemies[3].rangeDefeat)
 end
 print("Committed Improvisation discard and melee payment tests passed")
+
+-- Independent stronger-side links share the printed production bonus.
+do
+    local defs=defsEnv.cardResourceDefinitions
+    local concentration={cardType="Starting",resourceKey="concentration",color={"Green"}}
+    local focus={cardType="Starting",resourceKey="willFocus",color={"Green"}}
+    local rage={cardType="Starting",resourceKey="rage",color={"Red"}}
+    local swift={cardType="Starting",resourceKey="swiftness",color={"White"}}
+    local ice={cardType="Advanced Action",resourceKey="iceBolt",color={"Blue"}}
+    local green={guid="green",kind="Dice",color="Green"}
+    local lock={coopLateNewAllowed=true,coopPreDamageObjects={old=true},objectKeys={frozen=true}}
+    local receipt={status="complete",scope=scope2}
+    local function boost(data,support,mana,day,sourceGUID)
+        return policy.newLateBoost(lock,receipt,"recipient",data,defs[data.resourceKey],
+            sourceGUID or "support",support,defs[support.resourceKey],mana,day)
+    end
+    local proof=assert(boost(rage,concentration,green,true))
+    assert(proof.family=="attack" and proof.amount==6 and proof.resources.attack==6
+        and proof.boostGUID=="support" and proof.boostMana.guid==green.guid)
+    assert(boost(rage,focus,green,true).amount==7)
+    assert(boost(swift,concentration,green,true).resources.ranged==5)
+    assert(boost(ice,focus,green,true).resources.rangedIce==6)
+    assert(boost(rage,concentration,gold,true).amount==6)
+    assert(not boost(rage,concentration,gold,false))
+    assert(not boost(rage,concentration,red,true))
+    assert(not boost(rage,concentration,nil,true))
+    assert(not boost(rage,concentration,green,true,"old"))
+    assert(not boost(rage,concentration,green,true,"frozen"))
+    assert(not boost(rage,concentration,green,true,"recipient"))
+    assert(not boost({cardType="Starting",resourceKey="improvisation"},concentration,green,true))
+    assert(not boost({cardType="Advanced Action",resourceKey="battleVersatility"},concentration,green,true))
+    assert(not boost({cardType="Starting",resourceKey="determination"},concentration,green,true))
+    local targetRecord={complete=true,powered=true,compositeAction=true,links={"support"}}
+    local supportRecord={powered=true,links={"recipient",green.guid}}
+    local used={[green.guid]="support"}
+    assert(policy.matchesLateBoostRecords(proof,"recipient",targetRecord,supportRecord,used))
+    assert(not policy.matchesLateBoostRecords(proof,"recipient",targetRecord,supportRecord,{}))
+    assert(not policy.matchesLateBoostRecords(proof,"recipient",targetRecord,supportRecord,
+        {[green.guid]="support",extra="recipient"}))
+    assert(not policy.matchesLateBoostRecords(proof,"recipient",targetRecord,
+        {powered=true,links={"recipient"},resources={attack=1}},used))
+    assert(not policy.matchesLateBoostRecords(proof,"recipient",
+        {complete=true,powered=true,compositeAction=true,links={"other"}},supportRecord,used))
+    local obj={guid="recipient",type="Card",x=0}
+    local source={guid="support",type="Card",x=0.8}
+    local token={guid=green.guid,type=green.kind,color=green.color,x=1.6}
+    local function data(id)
+        if id=="support" then return concentration end
+    end
+    local function observe(list)
+        return policy.observeLateBoost({},2,obj,mat,list,physical,{},data)
+    end
+    local id,payment=observe({obj,source,token})
+    assert(id=="support" and payment.guid==green.guid)
+    assert(not observe({obj,source}))
+    assert(not observe({obj,source,token,{guid="extra",type="Card",x=1.5}}))
+    token.x=0.5
+    assert(not observe({obj,source,token}))
+    token.x=1.6
+    source.posture="discard"
+    assert(not observe({obj,source,token}))
+    source.posture="upright"
+    token.moving=true
+    assert(not observe({obj,source,token}))
+    token.moving=nil
+    receipt.lateAddedCards={recipient=proof}
+    receipt.lateTargets={["recipient#attack"]="b"}
+    local preview=assert(combat.committedAttackPreview(locked,receipt,scope2,function(guid) return guid=="recipient" end))
+    assert(preview.enemies[2].attack==6 and preview.enemies[3].rangeDefeat)
+    assert(#preview.attackRows==1 and preview.attackRows[1].guid=="recipient")
+    assert(defs.rage.powered.attack==4 and defs.concentration.poweredLink.bonus==2)
+end
+print("Committed Concentration/Will Focus fixed offensive link tests passed")
