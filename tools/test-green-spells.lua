@@ -196,6 +196,10 @@ return function(count)
         end
         return total
     end
+    local trackerPrivate={
+        rangeResult=dofile("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/RangeResult.lua"),
+        enemyDefences={fortificationCount=combatEnemyFortificationCount,attackTotal=combatAttackTotal,hasTrait=combatEnemyHasTrait}
+    }
 ]]..between(reader,"local function combatRangeResult(entry,sources)",
     "-- Block cells hold block")..[[
     return combatRangeResult

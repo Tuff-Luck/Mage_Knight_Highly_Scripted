@@ -111,6 +111,9 @@ combatAttackTotal=function(groups)
     end
     return total
 end
+trackerPrivate=trackerPrivate or {}
+trackerPrivate.rangeResult=dofile("src/PlayingGame/PlayerBoard/ResourceTracker/Combat/RangeResult.lua")
+trackerPrivate.enemyDefences={fortificationCount=combatEnemyFortificationCount,attackTotal=combatAttackTotal,hasTrait=combatEnemyHasTrait}
 local rangeResult=isolated(recognition,
     "local function combatRangeResult(entry,sources)",
     "local function combatDetailPhase(", "combatRangeResult")

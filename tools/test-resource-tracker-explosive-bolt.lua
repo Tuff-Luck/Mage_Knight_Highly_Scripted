@@ -13,9 +13,9 @@ end
 local text=read(root.."CardRecognition.lua")
 local first=assert(text:find("local function combatRangeResult(",1,true))
 local last=assert(text:find("-- Block cells hold block",first,true))
-local env=setmetatable({combatEnemyFortificationCount=defences.fortificationCount,
-    combatAttackTotal=defences.attackTotal,combatEnemyHasTrait=defences.hasTrait,
-    gStates={}},{__index=_G})
+local env=setmetatable({trackerPrivate={
+    rangeResult=dofile(root.."ResourceTracker/Combat/RangeResult.lua"),
+    enemyDefences=defences},gStates={}},{__index=_G})
 local range=assert(load(text:sub(first,last-1).."\nreturn combatRangeResult","range","t",env))()
 local defend=dofile(root.."ResourceTracker/Combat/DefendAllocation.lua")(defences,range)
 local targets,saved,calls={},{},{}

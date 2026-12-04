@@ -130,6 +130,10 @@ combatAttackTotal=function(groups)
     end
     return total
 end
+trackerPrivate=trackerPrivate or {}
+trackerPrivate.rangeResult=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangeResult")
+trackerPrivate.rangePhasePolicy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.RangePhasePolicy")
+trackerPrivate.enemyDefences={fortificationCount=combatEnemyFortificationCount,attackTotal=combatAttackTotal,hasTrait=combatEnemyHasTrait}
 local range=isolated(recognition,"local function combatRangeResult(entry,sources)",
     "-- Block cells hold","return combatRangeResult")
 local phase=isolated(recognition,"local function combatDetailPhase(detail,rangeDefeated,fortification,source)",

@@ -156,7 +156,10 @@ local choices=policy.newChoices({expose={effect="resist"}},physical.cardPosture)
 result=read.scan({expose,blue,black},gameCards,cardResourceDefinitions,physical,{day=false,choices=choices,powered=policy.powered,
     ruleAllowed=shared.ruleAllowed,sharedEffects=shared.new(choices,physical,false),choiceControls=true})
 assert(observed(result,"expose").enemyEffect.removeResist and result.totals.ranged==3)
-p=M.calculate({fortified,elemental},result,{assignments={["expose#ranged"]="a#range"}},live)
+local resistantSecond={}
+for key,value in pairs(elemental) do resistantSecond[key]=value end
+resistantSecond.guid="b"
+p=M.calculate({fortified,resistantSecond},result,{assignments={["expose#ranged"]="a#range"}},live)
 assert(p.enemies[1].rangeFortification==2 and p.enemies[1].attack==3)
 -- Static all-enemy effects respect protection independently and never stack
 -- again on a second scan. Earthquake's explicit "1st" mode preserves its

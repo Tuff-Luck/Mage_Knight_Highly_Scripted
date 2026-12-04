@@ -303,7 +303,7 @@ local function readBasic(context)
                         context.coopWoundPlan,context.coopWoundReason=coopWounds.prepare(
                             context.phaseLock,candidate,hero,context.coopOtherWounds,{})
                         if context.coopWoundPlan and context.coopWoundPlan.complete then
-                            context.coopProductionPhase,context.coopProductionReason=combatRead.productionSnapshot(
+                            local rebuilt,snapshot,rebuildReason=pcall(combatRead.productionSnapshot,
                                 context.phaseLock,candidate,context.coopWoundPlan,context.combatPreview,result,enemies,gStates.turnNumber,
                                 function(guid)
                                     local obj=getObjectFromGUID(guid)
@@ -311,6 +311,12 @@ local function readBasic(context)
                                 end,function(guid) return (gameCards or {})[guid] end,
                                 function(key) return (cardResourceDefinitions or {})[key] end,
                                 function(guid) return (unitResourceDefinitions or {})[guid] end)
+                            if rebuilt then
+                                context.coopProductionPhase,context.coopProductionReason=snapshot,rebuildReason
+                            else
+                                context.coopProductionPhase=nil
+                                context.coopProductionReason="Production reconstruction failed: "..tostring(snapshot)
+                            end
                             if context.coopProductionPhase then
                                 local staged=context.coopProductionPhase.attackDiscards or {}
                                 context.coopWoundPlan,context.coopWoundReason=coopWounds.prepare(
