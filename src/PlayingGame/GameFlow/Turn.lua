@@ -832,6 +832,27 @@ function turnEndTurnRawBase(player, mouseButton, id, rewindReady)
 			rewindTransactionFinish("End turn")
 			return
 		end
+		if not manaSourceCoopReturnsSettled() then
+			local completed=gStates.turnNumber
+			local function stillOwnsHandoff()
+				return gStates.coopAssaultPhase=="combat" and gStates.turnNumber==completed
+					and rewindTransactionOwnerActive("End turn")
+			end
+			safeWaitCondition("Turn",function()
+				if stillOwnsHandoff() then
+					mirrorSourceUpdate("co-op Source returns settled")
+					endTurn(player,mouseButton,id,true)
+				end
+			end,function()
+				return not stillOwnsHandoff() or manaSourceCoopReturnsSettled()
+			end,12,function()
+				if stillOwnsHandoff() then
+					safeBroadcastToColor("Cooperative Source dice did not settle in the Source. Restore them or use Rewind Time, then complete combat.",player.color,warningColor)
+					rewindTransactionFinish("End turn")
+				end
+			end)
+			return
+		end
 	end
 
 	-- Capture Mountain Lore while the played card and terrain are still visible.

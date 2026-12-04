@@ -24,11 +24,14 @@ local mirrorSourceRefreshWait=nil
 local mirrorManualRandomize={}
 local mirrorRepositionIgnore={}
 local spentSourceDice={}
+local scriptedSourceReturns={}
+local coopMana=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
 
 -- A Source die spent this turn disallows Tovak's Who Needs Magic? +3.
 -- Keep this on the player's saved turn state even if the die is returned.
 function manaSourceMarkDieUsedForCurrentTurn(dieGUID)
     if gStates==nil or gStates.firstStarted~=true or dieGUID==nil then return end
+    if scriptedSourceReturns[dieGUID] or coopMana.heldForReturn(gStates,dieGUID) then return end
     if manaSourceDieGUID(dieGUID)~=true
         and (gStates.manaMirror or {})[dieGUID]==nil then return end
     local player=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
@@ -103,13 +106,14 @@ local function beginSourceArrival(excludedGUID)
 	end
 end
 
-local function watchSourceArrival(die,release)
+local function watchSourceArrival(die,release,onFinish)
 	if die==nil or die.guid==nil then release() return end
 	local guid=die.guid
 	sourceArrivalDice[guid]=true
 	local function finish()
 		sourceArrivalDice[guid]=nil
 		release()
+		if onFinish then onFinish() end
 	end
 	-- Extraction/relocation can report resting before physics starts.
 	safeWaitFrames("ManaSource",function()
@@ -131,18 +135,42 @@ end
 -- End-turn cleanup returns the original die rather than spawning a replacement.
 -- Use the same protection before teleporting it and starting the roll.
 -- During the new-round reset every Source die will intentionally be rerolled.
+-- Safe to call on reload: only observe, never move or randomize a die.
+function manaSourceCoopReturnsSettled()
+    return coopMana.sourceArrivalsReady(gStates,function(guid)
+        if scriptedSourceReturns[guid] then return false end
+        local die=getObjectFromGUID(guid)
+        return die~=nil and die.type=="Dice" and die.spawning~=true
+            and die.resting==true and (die.held_by_color==nil or die.held_by_color=="")
+            and (die.isSmoothMoving==nil or not die.isSmoothMoving())
+            and manaSourceZoneHasDie(guid)
+    end)
+end
+
 function manaSourceReturnDie(die,position,protect)
 	if die==nil then return end
-	local release=protect~=false and beginSourceArrival(die.guid) or nil
+	local guid=die.guid
+	local release=protect~=false and beginSourceArrival(guid) or nil
+	-- Set before teleport/randomize: collision callbacks can fire immediately.
+	if release then
+		scriptedSourceReturns[guid]=true
+		if exitWaitID[guid]~=nil then Wait.stop(exitWaitID[guid]) exitWaitID[guid]=nil end
+	end
 	local ok,err=pcall(function()
 		die.setPosition(position)
 		die.randomize()
 	end)
 	if not ok then
-		if release~=nil then release() end
+		if release~=nil then scriptedSourceReturns[guid]=nil release() end
 		error(err,0)
 	end
-	if release~=nil then watchSourceArrival(die,release) end
+	if release~=nil then
+		watchSourceArrival(die,release,function()
+			scriptedSourceReturns[guid]=nil
+			manaSourceCoopReturnsSettled()
+			scheduleMirrorSourceUpdate("scripted Source return",0.05)
+		end)
+	end
 end
 
 scheduleReturnedSourceMirror=function(sourceDie)
@@ -196,7 +224,9 @@ mirrorSourceState=function(sourceZone)
 	sourceZone=sourceZone or getObjectFromGUID(GUID.zone.mana)
 	if sourceZone==nil then return sourceDice,colorRotate,separate end
 	for _,manaDie in ipairs(sourceZone.getObjects()) do
-		local color=manaDie.type=="Dice" and colorConvert[manaDie.getRotationValue()] or nil
+		local color=manaDie.type=="Dice" and not scriptedSourceReturns[manaDie.guid]
+			and not coopMana.heldForReturn(gStates,manaDie.guid)
+			and colorConvert[manaDie.getRotationValue()] or nil
 		if color~=nil then
 			sourceDice[#sourceDice+1]={manaDie=manaDie.guid,color=color}
 			if color==6 then separate=0.25 end
@@ -279,6 +309,7 @@ mirrorSourceSyncExisting=function(sourceDice,colorRotate,separate)
 end
 
 function mirrorSourceUpdate(from)
+	manaSourceCoopReturnsSettled()
 	--Never alter mirror dice while a player is physically resolving one.
 	if mirrorSourceBusy()==true then scheduleMirrorSourceUpdate(from,0.05) return end
 	local sourceZone=getObjectFromGUID(GUID.zone.mana)
@@ -410,6 +441,8 @@ function scheduleRealSourceRefresh(dice, from, waitForRest)
 end
 function diceResting(dice, state)
 	if dice==nil or dice.type~="Dice" or dice.guid==nil then return end
+	if scriptedSourceReturns[dice.guid] or coopMana.heldForReturn(gStates,dice.guid)
+		or coopMana.reserved(gStates,dice.guid) then return end
 	if gStates~=nil and gStates.apocalypseQuestRollDice~=nil and gStates.apocalypseQuestRollDice[dice.guid]==true then return end
 	--Script-driven mirror destruction can emit collision exits; never interpret those as spending Source mana.
 	if mirrorDestroyIgnore[dice.guid]==true then return end
@@ -430,6 +463,8 @@ function diceResting(dice, state)
 		local diceGUID=dice.guid
 		local function returnDieToSource()
 			exitWaitID[diceGUID]=nil
+			if scriptedSourceReturns[diceGUID] or coopMana.heldForReturn(gStates,diceGUID)
+				or coopMana.reserved(gStates,diceGUID) then return end
 			local currentDice=getObjectFromGUID(diceGUID)
 			local spareDice=getObjectFromGUID(GUID.bag.spareDice)
 			if currentDice==nil or spareDice==nil then return end

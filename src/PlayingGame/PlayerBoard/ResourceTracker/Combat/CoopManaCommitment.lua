@@ -24,6 +24,7 @@ end
 -- existing co-op saves. Its entries are unavailable even after the original
 -- participant's wound ledger is retired at the next turn.
 function M.heldForReturn(state,guid)
+    if state and (state.coopSourceArrivals or {})[guid] then return true end
     for _,queued in ipairs(state and state.coopAssaultDice or {}) do
         if queued==guid then return true end
     end
@@ -46,6 +47,8 @@ function M.flushDice(state,dispatch)
     while #queue>0 do
         local guid=queue[1]
         state.coopAssaultDiceReturning=guid
+        state.coopSourceArrivals=state.coopSourceArrivals or {}
+        state.coopSourceArrivals[guid]=true
         local ok,returned,reason=pcall(dispatch,guid)
         if not ok or returned~=true then
             return false,"Cooperative Source die "..tostring(guid).." was not safely returned: "..tostring(ok and reason or returned)..". Use Rewind Time."
@@ -54,6 +57,20 @@ function M.flushDice(state,dispatch)
         state.coopAssaultDiceReturning=nil
     end
     state.coopAssaultDice={}
+    return true
+end
+-- A dispatched die is still unavailable until the real Source confirms its
+-- physical GUID and settled state. Reload may observe it, never reroll it.
+function M.sourceArrivalsReady(state,settled)
+    if not state then return true end
+    if state.coopAssaultDiceReturning then return false end
+    local arrivals=state.coopSourceArrivals
+    if not arrivals then return true end
+    for guid in pairs(arrivals) do
+        if settled(guid) then arrivals[guid]=nil end
+    end
+    if next(arrivals) then return false end
+    state.coopSourceArrivals=nil
     return true
 end
 function M.cleanupAllowed(state,seat,guid)
