@@ -612,3 +612,64 @@ do
     assert(result.attackRows[1].target.phase=="attack")
 end
 print("Selectable Mana Bolt/Thunderbolt distinct payment and late melee tests passed")
+
+-- Independent Improvisation may consume only a newly observed tilted Deed.
+do
+    local data={cardType="Starting",resourceKey="improvisation",color={"Red"}}
+    local rule=defsEnv.cardResourceDefinitions.improvisation
+    local lock={coopLateNewAllowed=true,coopPreDamageObjects={old=true},objectKeys={frozen=true},
+        sourceKeys={spent=true},coopLinks={objects={linked=true}}}
+    local receipt={status="complete",scope=scope2}
+    local function improv(cost,mana)
+        return policy.newLateCard(lock,receipt,"improv",data,rule,"upright",mana,true,nil,nil,cost)
+    end
+    assert(not improv(nil))
+    assert(not improv("improv"))
+    assert(not improv("old"))
+    assert(not improv("frozen"))
+    assert(not improv("spent"))
+    assert(not improv("linked"))
+    local basic=assert(improv("cost"))
+    assert(basic.choice=="attack" and basic.amount==3 and #basic.options==1 and basic.discardGUID=="cost")
+    local powered=assert(improv("cost",red))
+    assert(powered.choice=="attack" and powered.amount==5 and powered.resources.attack==5)
+    assert(policy.matchesLateDiscard(powered,"improv","cost","improv",true))
+    assert(not policy.matchesLateDiscard(powered,"improv","other","improv",true))
+    assert(not policy.matchesLateDiscard(powered,"improv","cost","other",true))
+    assert(not policy.matchesLateDiscard(powered,"improv","cost","improv",false))
+    local record={complete=true,powered=true,links={"cost",red.guid}}
+    local cost={links={"improv"}}
+    assert(policy.matchesLateDiscardRecords(powered,"improv",record,cost,{[red.guid]="improv"}))
+    assert(not policy.matchesLateDiscardRecords(powered,"improv",record,cost,{}))
+    assert(not policy.matchesLateDiscardRecords(powered,"improv",record,{links={"improv"},resources={attack=1}},
+        {[red.guid]="improv"}))
+    assert(not policy.matchesLateDiscardRecords(powered,"improv",record,{links={"other"}},
+        {[red.guid]="improv"}))
+    local obj={guid="improv",type="Card",x=0}
+    local payment={guid="cost",type="Card",x=0.8,posture="discard"}
+    local token={guid=red.guid,type=red.kind,color=red.color,x=-0.8}
+    local function cardData(id)
+        if id=="cost" then return {cardType="Starting"} end
+    end
+    local function observeCost(list)
+        return policy.observeLateCardPayment({},2,obj,mat,list,"upright",false,physical,{},false,cardData)
+    end
+    local ok,m,_,_,d=observeCost({obj,payment,token})
+    assert(ok and d=="cost" and m.guid==red.guid)
+    assert(not observeCost({obj,token}))
+    payment.posture="sideways"
+    assert(not observeCost({obj,payment,token}))
+    payment.posture="discard"
+    payment.moving=true
+    assert(not observeCost({obj,payment,token}))
+    payment.moving=nil
+    token.x=0.3
+    assert(not observeCost({obj,payment,token}))
+    local other={guid="other",type="Card",x=1.5}
+    assert(not observeCost({obj,payment,other}))
+    receipt.lateAddedCards={improv=powered}
+    receipt.lateTargets={["improv#attack"]="b"}
+    local preview=assert(combat.committedAttackPreview(locked,receipt,scope2,function(guid) return guid=="improv" end))
+    assert(preview.enemies[2].attack==5 and preview.enemies[3].rangeDefeat)
+end
+print("Committed Improvisation discard and melee payment tests passed")
