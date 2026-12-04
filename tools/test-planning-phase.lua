@@ -431,7 +431,7 @@ assert(not policy.selectLateCardChoice(choiceReceipt,fakeRow,"attack"))
 choiceReceipt.status="applying"
 assert(not policy.selectLateCardChoice(choiceReceipt,choiceRows[1],"attack"))
 choiceReceipt.status="complete"
-assert(not policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright",red,true))
+assert(policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright",red,true).choice=="ranged")
 assert(not policy.newLateCard(choiceLock,choiceReceipt,"linked",choiceData,defsEnv.cardResourceDefinitions.improvisation,"upright"))
 assert(not policy.newLateCard(choiceLock,choiceReceipt,"wound",choiceData,defsEnv.cardResourceDefinitions.bloodRage,"upright"))
 local rage=assert(policy.newLateCard(choiceLock,choiceReceipt,"rage",choiceData,defsEnv.cardResourceDefinitions.rage,"upright"))
@@ -442,3 +442,46 @@ assert(policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versat
 choiceLock.coopPreDamageObjects.versatile=true
 assert(not policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright"))
 print("Committed independent normal Deed choice policy passed")
+
+-- A powered choice uses the printed stronger side, not the normal fallback.
+local powerLock={coopLateNewAllowed=true,coopPreDamageObjects={}}
+local powerReceipt={status="complete",scope=scope2}
+local strongChoice=assert(policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",red,true))
+assert(strongChoice.choice=="attack" and strongChoice.amount==4 and #strongChoice.options==4)
+powerReceipt.lateAddedCards={versatile=strongChoice}
+local powerRow=policy.lateCardChoiceRows(powerReceipt.lateAddedCards)[1]
+assert(not policy.selectLateCardChoice(powerReceipt,powerRow,"block"))
+assert(not policy.selectLateCardChoice(powerReceipt,powerRow,"fireBlock"))
+assert(policy.selectLateCardChoice(powerReceipt,powerRow,"fireAttack"))
+local fire=assert(policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",red,true))
+assert(fire.choice=="fireAttack" and fire.resources.attackFire==3 and fire.resources.attack==nil)
+assert(policy.selectLateCardChoice(powerReceipt,powerRow,"siege"))
+local siege=assert(policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",red,true))
+assert(siege.family=="siege" and siege.amount==2 and siege.mana.guid==red.guid)
+assert(policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",gold,true).amount==2)
+assert(not policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",gold,false))
+assert(not policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",blue,true))
+assert(not policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",
+    {guid="black",kind="Dice",color="Black"},false))
+assert(not policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",
+    {guid="storm",kind="Dice",color="StormGold"},true))
+local reverted=assert(policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright"))
+assert(reverted.choice=="attack" and reverted.amount==2)
+local force=assert(policy.newLateCard(powerLock,powerReceipt,"force",{cardType="Advanced Action",color={"Green"}},
+    defsEnv.cardResourceDefinitions.forceOfNature,"upright",{guid="green",kind="Dice",color="Green"},true))
+assert(force.family=="siege" and force.amount==3 and #force.options==1)
+assert(not policy.newLateCard(powerLock,powerReceipt,"force",choiceData,defsEnv.cardResourceDefinitions.forceOfNature,"upright"))
+assert(not policy.newLateCard(powerLock,powerReceipt,"tempered",choiceData,defsEnv.cardResourceDefinitions.temperedSteel,"upright",red,true))
+local used={[red.guid]="versatile"}
+assert(policy.matchesLateChoicePayment(siege,"versatile",true,used,{Red=true}))
+assert(not policy.matchesLateChoicePayment(siege,"versatile",false,used,{Red=true}))
+assert(not policy.matchesLateChoicePayment(siege,"versatile",true,{}, {Red=true}))
+assert(not policy.matchesLateChoicePayment(siege,"versatile",true,{other="versatile"},{Red=true}))
+assert(not policy.matchesLateChoicePayment(siege,"versatile",true,{[red.guid]="other"},{Red=true}))
+assert(not policy.matchesLateChoicePayment(siege,"versatile",true,used,{StormGold=true}))
+assert(not policy.matchesLateChoicePayment(siege,"versatile",true,used,{Red=true,Blue=true}))
+assert(not policy.matchesLateChoicePayment(siege,"versatile",true,{[red.guid]="versatile",extra="versatile"},{Red=true}))
+assert(policy.matchesLateChoicePayment(reverted,"versatile",nil,{},nil))
+assert(not policy.matchesLateChoicePayment(reverted,"versatile",nil,used,nil))
+assert(not policy.matchesLateChoicePayment(reverted,"versatile",true,{},nil))
+print("Committed powered Deed choices and exact payment matching passed")
