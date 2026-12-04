@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- A settled card's explicit calculator target takes precedence over a
 -- leftover arrow. If no target is recorded, recover the persisted arrow.
 -- Run: lua5.2 tools/test-combat-target-arrow-authority.lua

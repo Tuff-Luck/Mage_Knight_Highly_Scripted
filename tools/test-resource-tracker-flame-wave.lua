@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Flame Wave uses production defensive and Ranged/Siege calculation helpers.
 local root="src/PlayingGame/PlayerBoard/"
 local cfg={attackTypes={{key="P",attack="attack",ranged="ranged",siege="siege"}},

@@ -91,11 +91,21 @@ function M.validCoopReceipt(state,order,ledger)
     return state~=nil and coopReceiptMatches(state,order,ledger)
 end
 
+local function quarantine(state,ledger)
+    if type(ledger)~="table" or type(ledger.coopCommit)~="table" then return end
+    -- Keep the entire saved receipt, including physical GUIDs and mana.
+    -- Never convert a damaged receipt into a new empty damage transaction.
+    state.coopWoundQuarantine=state.coopWoundQuarantine or {}
+    state.coopWoundQuarantine[tostring(ledger.seat)]=ledger
+end
+
 local function promote(state,order,ledger)
-    if not coopReceiptMatches(state,order,ledger) then return nil end
+    if not coopReceiptMatches(state,order,ledger) then quarantine(state,ledger) return nil end
     local scope=ledger.coopCommit.scope
     -- The turn engine sets the skip marker BEFORE changing turnNumber.
-    if state.turnNumber~=scope.index or not state.skipTurn or state.skipTurn[scope.index]~=true then return nil end
+    if state.turnNumber~=scope.index or not state.skipTurn or state.skipTurn[scope.index]~=true then
+        quarantine(state,ledger) return nil
+    end
     ledger.phaseLock.turn=state.turnNumber
     return ledger
 end
@@ -116,8 +126,9 @@ function M.advanceTurn(state,order)
                 and coopReceiptMatches(state,order,ledger) then
                 local index=ledger.coopCommit.scope.index
                 if ledger.seat==active then incoming=promote(state,order,ledger)
-                elseif state.skipTurn and state.skipTurn[index]==nil then retained[key]=ledger end
-            end
+                elseif state.skipTurn and state.skipTurn[index]==nil then retained[key]=ledger
+                else quarantine(state,ledger) end
+            else quarantine(state,ledger) end
         end
     end
     -- Idempotent even when ensure() has promoted the receipt during the
@@ -145,6 +156,7 @@ end
 
 function M.ensure(state,seat,activeSeat,order)
     if not state or not valid(seat) or not valid(activeSeat) then return nil end
+    if state.coopWoundQuarantine and state.coopWoundQuarantine[tostring(seat)] then return nil end
     local ledger
     if seat==activeSeat then
         ledger=state.combatWoundApplication
@@ -153,7 +165,12 @@ function M.ensure(state,seat,activeSeat,order)
             local pending=type(others)=="table" and others[tostring(seat)] or nil
             -- Do not promote ordinary planning previews. Only a matching
             -- production-shaped transaction may survive activation.
-            ledger=(order and promote(state,order,pending)) or new(seat)
+            ledger=order and promote(state,order,pending)
+            if pending and pending.coopCommit and not ledger then
+                quarantine(state,pending)
+                return nil
+            end
+            ledger=ledger or new(seat)
             state.combatWoundApplication=ledger
         end
         local others=state.combatWoundApplicationsBySeat

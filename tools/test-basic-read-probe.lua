@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Run from repo root: lua5.2 tools/test-basic-read-probe.lua
 local M=assert(loadfile("src/PlayingGame/PlayerBoard/ResourceTracker/Experimental/BasicRead.lua"))()
 local physical={readyForXZ=function(o) return not o.moving end,

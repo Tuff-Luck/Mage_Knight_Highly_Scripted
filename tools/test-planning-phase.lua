@@ -123,7 +123,7 @@ print("Co-op consequence plan, Poison, Paralysis and Knockout preflight passed")
 local combat=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
 local basicEntry={guid="a",settled=true,data={name="Test",pugType="green",armour=3,attack={P={4}}}}
 local basicScope={seat=1,index=2,hero="Krang",city="city",enemies={"a"}}
-local basicResult={unsupported=0,observed={{guid="card",rule="test",posture="upright",resources={block=4}}}}
+local basicResult={unsupported=0,manaEvaluated=true,observed={{guid="card",rule="test",posture="upright",resources={block=4}}}}
 local basicDraft={assignments={["card#block"]="a#block"}}
 local basicDamage={targets={}}
 local basicPreview=combat.calculate({basicEntry},basicResult,basicDraft,{position=function() return {0,1,0} end})
@@ -149,7 +149,7 @@ print("Bounded production phase reconstruction passed")
 
 -- Grouped Range and Cumbersome Move use production keys and spent resources.
 local function buildNumeric(entries,scope,records,assignments,group)
-    local r={unsupported=0,observed=records}
+    local r={unsupported=0,manaEvaluated=true,observed=records
     local d={assignments=assignments,group=group}
     local damageDraft={targets={}}
     local pos=function(guid) return {guid=="b" and 2 or 0,1,0} end
@@ -188,7 +188,7 @@ print("Grouped Range, Cumbersome and bounded Psychic snapshot fixtures passed")
 dofile("src/PlayingGame/PlayerBoard/CombatEffects.lua")
 local effectEntry={guid="a",settled=true,data={name="Test",pugType="green",armour=3,attack={P={4}}}}
 local function effectSnapshot(records,assignments,rule)
-    local r={unsupported=0,observed=records}
+    local r={unsupported=0,manaEvaluated=true,observed=records
     local d={assignments=assignments,group={}}
     local dd={targets={}}
     local pos=function() return {0,1,0} end

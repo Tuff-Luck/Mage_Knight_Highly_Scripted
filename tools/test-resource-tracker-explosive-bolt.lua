@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Explosive Bolt regressions using production enemy defences and phase evaluator.
 local root="src/PlayingGame/PlayerBoard/"
 local cfg={attackTypes={{key="P",attack="attack",ranged="ranged",siege="siege"}},

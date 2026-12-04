@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Combat Move selects the nearest eligible Cumbersome enemy. Its default is
 -- a real allocation/arrow, whereas ordinary Movement never enters combat sources.
 -- Run from repo root: lua5.2 tools/test-combat-move-default-target.lua

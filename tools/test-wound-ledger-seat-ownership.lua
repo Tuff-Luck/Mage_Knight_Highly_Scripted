@@ -99,15 +99,21 @@ first=receipt(2,"a","complete")
 first.coopCommit.scope.city="wrong"
 state.turnNumber=2 state.skipTurn[2]=true
 assert(not M.advanceTurn(state,heroes) and not M.peek(state,4))
+assert(state.coopWoundQuarantine["4"]==first and not M.ensure(state,4,4,heroes))
+state.coopWoundQuarantine=nil -- simulate rewinding to before the invalid receipt
 state.turnNumber=1 state.skipTurn={}
 first=receipt(2,"a","complete")
 first.phaseLock={seat=4,turn=1,damage={items={}}}
 state.turnNumber=2 state.skipTurn[2]=true
 assert(not M.advanceTurn(state,heroes))
+assert(state.coopWoundQuarantine["4"]==first)
+state.coopWoundQuarantine=nil
 state.turnNumber=1 state.skipTurn={}
 first=receipt(2,"a","complete")
 state.turnNumber=2
 assert(not M.advanceTurn(state,heroes),"Missing skip marker cannot promote")
+assert(state.coopWoundQuarantine["4"]==first)
+state.coopWoundQuarantine=nil
 print("Co-op wound receipt retention, promotion and retirement passed")
 
 -- Capture each assistant's old Wounds at deployment, not the first scan.

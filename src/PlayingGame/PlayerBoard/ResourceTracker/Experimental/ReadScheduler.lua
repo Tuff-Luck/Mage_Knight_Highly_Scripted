@@ -17,7 +17,11 @@ function M.queue(context,guid,waitForDie,deps)
     if guid~=nil then pending.guids[guid]=waitForDie==true end
     context.pendingRead=pending
     local function sample()
-        if context.pendingRead~=pending or not deps.valid(context) then return end
+        if context.pendingRead~=pending then return end
+        if not deps.valid(context) then
+            context.pendingRead=nil
+            return
+        end
         pending.attempts=pending.attempts+1
         local ready=true
         for id,die in pairs(pending.guids) do

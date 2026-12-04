@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Defend allocation uses the production enemy defences and Ranged/Siege evaluator.
 local root="src/PlayingGame/PlayerBoard/"
 local cfg={attackTypes={{key="P",attack="attack",ranged="ranged",siege="siege"}},

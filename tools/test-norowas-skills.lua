@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Regression checks for Norowas' Weather skills, Bonds of Loyalty and site Unit limits.
 -- Run from the repository root: lua5.2 tools/test-norowas-skills.lua
 local function eq(actual,expected,label)

@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Regression: cancelling a Pure Magic Move target must remove BOTH the
 -- visible arrow and the Combat Calculator's explicit Cumbersome allocation.
 -- Run from repository root: lua5.2 tools/test-cumbersome-move-target-cancel.lua

@@ -8,6 +8,7 @@ local function receipts(state)
     if not state then return out end
     if state.combatWoundApplication then out[#out+1]=state.combatWoundApplication end
     for _,ledger in pairs(state.combatWoundApplicationsBySeat or {}) do out[#out+1]=ledger end
+    for _,ledger in pairs(state.coopWoundQuarantine or {}) do out[#out+1]=ledger end
     return out
 end
 function M.reserved(state,guid)

@@ -34,7 +34,7 @@ safeTakeObject=function(_,container,args)
     return {guid=guid}
 end
 safeWaitFrames=function(_,callback) callback() end
-isolated(cardflow,"function combatDealCalculatedWounds(seat,allocations,onCard,onDone,sourceBag)",
+isolated(cardflow,"function combatDealCalculatedWounds(seat,allocations,onCard,onDone,sourceBag,canContinue)",
     "-- Wound dealing helper")
 
 gStates={turnNumber=1}
@@ -224,10 +224,10 @@ assert(renderer:find('effects.handDiscard and "Apply: Discard hand"',1,true),
     "cost-only Knockout must show an actionable hand-discard button")
 -- Paralysis must discard only the cards STILL IN HAND, including mixed
 -- Deck stacks, and must never discard already played cards.
-local discardHand=isolated(cardflow,"function combatDiscardParalyzedHand(seat,ownerColor)",
+local discardHand=isolated(cardflow,"function combatDiscardParalyzedHand(seat,ownerColor,coopOptions)",
     "-- Discard only the Attack-only GUIDs","return combatDiscardParalyzedHand")
 local discardStaged=isolated(cardflow,
-    "function combatDiscardStagedAttackCards(seat,guids)",
+    "function combatDiscardStagedAttackCards(seat,guids,inspectOnly)",
     "-- Wound dealing helper","return combatDiscardStagedAttackCards")
 local moved={}
 local function card(guid,wound)

@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Integration of the extracted phase helpers with deterministic combat inputs.
 local root="src/PlayingGame/PlayerBoard/ResourceTracker/"
 local function eq(a,b,label) assert(a==b,label..": expected "..tostring(b)..", got "..tostring(a)) end

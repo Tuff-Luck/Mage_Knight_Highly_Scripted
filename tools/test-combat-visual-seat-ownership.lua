@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Run from repo root: lua5.2 tools/test-combat-visual-seat-ownership.lua
 local f=assert(io.open("src/PlayingGame/Combat/AttackAssignments.lua","r"))
 local code=f:read("*a")

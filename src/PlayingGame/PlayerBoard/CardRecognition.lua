@@ -2278,11 +2278,15 @@ combatConfig.combatOtherWounds=function(seat)
     if ledger==nil then return 0 end
     if gStates.coopAssaultPhase=="combat" and gStates.coopAssaultType=="city" then
         local baseline=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundBaseline")
-        local count,history=baseline.observe(gStates,turnOrder,gStates.turnNumber,baseline.liveDeps(),ledger)
-        if count~=nil and turnOrder[gStates.turnNumber].seatPos==seat then
+        local current=turnOrder and turnOrder[gStates.turnNumber]
+        local count,history,filtered
+        if current and current.seatPos==seat then
+            count,history,filtered=baseline.observe(gStates,turnOrder,gStates.turnNumber,baseline.liveDeps(),ledger)
+        end
+        if count~=nil then
             -- Seed a separate active ledger snapshot, never alias saved history.
             ledger.initialCombatWounds=combatFrozenCopy(history.initial)
-            ledger.otherCombatWounds=combatFrozenCopy(history.observed)
+            ledger.otherCombatWounds=combatFrozenCopy(filtered)
             return count
         end
     end
@@ -2849,7 +2853,7 @@ function resourceCardsApplyCombatWounds(player,onComplete,transaction)
         seat=storage.activeSeat(gStates,turnOrder)
         ledger=seat~=nil and combatConfig.woundLedger(seat) or nil
     end
-    if seat==nil or ledger==nil then return false end
+    if seat==nil or ledger==nil or next(gStates.coopWoundQuarantine or {}) then return false end
     local allocations,hand,discard,changed,effects=combatConfig.woundPending(ledger)
     if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then return false end
     if hand+discard==0 and not effects.handDiscard
@@ -3129,6 +3133,10 @@ function combatWoundsEndTurnReminder(color)
     if combatConfig.woundConfirmation~=nil then
         safeBroadcastToColor("Confirm or cancel Combat Damage before ending the turn.",
             color,warningColor)
+        return true
+    end
+    if next(gStates and gStates.coopWoundQuarantine or {}) then
+        safeBroadcastToColor("A cooperative damage receipt could not be safely restored. Use Rewind Time before ending combat.",color,warningColor)
         return true
     end
     if combatConfig.woundTransactionPending then

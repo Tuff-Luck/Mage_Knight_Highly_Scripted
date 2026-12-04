@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Regression: a Wounded Unit's red Attack slot must not count toward Result.
 -- Run from repository root: lua5.2 tools/test-combat-wounded-attack.lua
 local function eq(actual,expected,label)

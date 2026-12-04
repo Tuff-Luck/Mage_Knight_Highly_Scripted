@@ -83,11 +83,13 @@ function M.observe(state,order,index,deps,ledger)
     for guid in pairs(seen) do
         if not (ledger and ledger.cards and ledger.cards[guid]) then add(b,guid) end
     end
-    local count=0
+    local count,filtered=0,{}
     for guid in pairs(b.observed) do
-        if not b.excluded[guid] and not (ledger and ledger.cards and ledger.cards[guid]) then count=count+1 end
+        if not b.excluded[guid] and not (ledger and ledger.cards and ledger.cards[guid]) then
+            count=count+1 filtered[guid]=true
+        end
     end
-    return count,b
+    return count,b,filtered
 end
 -- Scripted bag draws can be acknowledged before cards settle or are healed.
 -- Enemy damage and Poison discard GUIDs never count as self-inflicted wounds.

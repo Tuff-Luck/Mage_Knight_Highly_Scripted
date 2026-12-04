@@ -55,6 +55,7 @@ local function prepare(state,order,seat,read)
 end
 
 function M.start(state,order,seat,color,read,deps)
+    if next(state.coopWoundQuarantine or {}) then return false,"A damage receipt requires rewind" end
     if deps.busy() or not deps.authorize(seat,color) or not deps.canRewind() then return false,"Not authorized or busy" end
     local candidate,reason=prepare(state,order,seat,read)
     if not candidate then return false,reason end

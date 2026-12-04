@@ -1,3 +1,4 @@
+package.path="src/?.lua;"..package.path
 -- Related regressions share a runner and fixtures while each case retains local state.
 -- Run from repository root: lua5.2 tools/test-resource-tracker-combat-ui.lua
 
