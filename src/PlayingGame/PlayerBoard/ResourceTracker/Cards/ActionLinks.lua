@@ -7,6 +7,7 @@ return function(deps)
     local linkedColorChoices=deps.linkedColorChoices
     local canPayDiscard=deps.canPayDiscard
     local resourceCardsArtifactBroken=deps.resourceCardsArtifactBroken
+    local committedLinkAllowed=deps.committedLinkAllowed or function() return true end
 
     -- The common pairing engine is used for different reasons:
     -- "stronger" plays one Action card's stronger effect; "discard" consumes one
@@ -75,7 +76,8 @@ return function(deps)
                 local target=nearestOverlap(source,function(candidate)
                     local other=gameCards[candidate.guid]
                     local otherRule=other~=nil and cardResourceDefinitions[other.resourceKey] or nil
-                    return not boostClaimed[candidate.guid] and other~=nil
+                    return committedLinkAllowed(source.guid,candidate.guid,"stronger")
+                        and not boostClaimed[candidate.guid] and other~=nil
                         and (magicTalentReservedCard==nil or not magicTalentReservedCard(candidate.guid))
                         and (other.cardType=="Starting" or other.cardType=="Advanced Action")
                         and (otherRule==nil or otherRule.poweredLink==nil)
@@ -182,7 +184,8 @@ return function(deps)
                 local paid=0
                 for _=1,need do
                     local target=nearestOverlap(source,function(candidate)
-                        if not unusedCost(candidate) or not handDeedCost(candidate)
+                        if not committedLinkAllowed(source.guid,candidate.guid,"discard")
+                            or not unusedCost(candidate) or not handDeedCost(candidate)
                             or candidate.guid==boostSource[source.guid]
                             or not canPayDiscard(candidate) then return false end
                         -- Colour-dependent costs (e.g. Druidic Staff) must

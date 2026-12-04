@@ -58,6 +58,7 @@ return function(combatGroupEntry,combatEnemyHasTrait,combatEnemyFortificationCou
         if earlyLock~=nil and seatScan~=nil and postDamageSpecsAvailable then
             local committedSources={}
             for guid in pairs(earlyLock.coopEffectObjects or {}) do committedSources[guid]=true end
+            for guid in pairs((earlyLock.coopLinks or {}).objects or {}) do committedSources[guid]=true end
             for _,source in ipairs(earlyLock.sources or {}) do
                 committedSources[source.guid]=true
             end

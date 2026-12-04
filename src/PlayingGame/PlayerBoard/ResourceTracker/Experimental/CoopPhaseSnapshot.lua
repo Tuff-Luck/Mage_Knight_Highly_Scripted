@@ -3,7 +3,7 @@
 -- Bounded numeric Deeds, contiguous groups and defensive Move/Influence.
 -- Supported direct enemy effects and same-target numeric mixes are rebuilt.
 -- Printed independent Block/Attack splits and Dodge reductions are supported.
--- Linked costs and other conditional consequences remain deferred.
+-- Verified ordinary stronger-side/discard links retain physical ownership.
 local root="PlayingGame.PlayerBoard.ResourceTracker."
 local phase=require(root.."Experimental.PlanningPhase")
 local properties=require(root.."Combat.EnemyProperties")
@@ -22,12 +22,19 @@ local allowedRule={normal=true,powered=true,normalChoices=true,poweredChoices=tr
     enemyEffect=true,separateEffectTarget=true,separateEffectTargetAllSides=true,
     normalTrackerNeutral=true,poweredTargetBonuses=true,dodgeAttackSplit=true,conditionalAttackNoWounds=true}
 local effectPolicy=require(root.."Experimental.PlanningEnemyEffects")
+local linkCommitment=require(root.."Experimental.CoopLinkCommitment")
 function M.build(config,lock,candidate,plan,preview,result,entries,turn,position,cardData,ruleOf)
     if not lock or not lock.coopScope or not phase.check(lock,candidate)
         or not plan or not plan.complete or not preview or preview.deferred
         or fingerprint(plan.scope)~=fingerprint(lock.coopScope) then return nil,"Complete verified wound plan required" end
     if plan.consequences.handDiscard or plan.consequences.destroyCount>0
         or plan.consequences.unitAssignments>0 then return nil,"Physical discard or Unit commitment deferred" end
+    local graph,linkReason=linkCommitment.describe(result)
+    if not graph or fingerprint(graph)~=fingerprint(lock.coopDefence.links or {}) then
+        return nil,linkReason or "Linked ownership changed"
+    end
+    local linked,reason=linkCommitment.validate(graph,result,cardData,ruleOf)
+    if not linked then return nil,reason end
     local cfg=phase.copy(config)
     cfg.sourceFields={}
     local fieldMap={}
@@ -212,16 +219,21 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     -- matching the final wound total. Use production physical source GUIDs.
     for guid,record in pairs(observed) do
         local data=cardData(guid)
-        if record.linkedBy or record.linkedTarget or record.consumedBy
+        if (record.linkedBy and not linked.recipients[guid]) or record.linkedTarget
+            or (record.consumedBy and not linked.costs[guid])
             or (record.enemyEffect and not effectObjects[guid]) or (record.dodgeCount and not dodgeCounts[guid]) or record.posture=="skill" or record.posture=="face up"
             or (record.resources and not data) then return nil,"Special resource reconstruction deferred" end
         local rule=data and ruleOf(data.resourceKey)
-        if record.resources and record.posture~="sideways" then
+        if linked.costs[guid] then
+            if rows[guid] or next(record.resources or {}) then return nil,"Link cost contributes resources" end
+        elseif record.resources and record.posture~="sideways" then
             if not rule or (data.cardType~="Starting" and data.cardType~="Advanced Action"
                 and not (data.cardType=="Spell" and effectObjects[guid])) then
                 return nil,"Unsupported Deed source"
             end
-            for key in pairs(rule) do if not allowedRule[key] then return nil,"Special Deed rule deferred" end end
+            if not linked.recipients[guid] then
+                for key in pairs(rule) do if not allowedRule[key] then return nil,"Special Deed rule deferred" end end
+            end
             if rule.poweredTargetBonuses and record.powered then return nil,"Powered target bonus deferred" end
         elseif record.resources and (not data or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType]) then
             return nil,"Unsupported sideways source"
@@ -385,6 +397,17 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     -- Prevent a spent effect card from being reused as a new late effect.
     for guid in pairs(effectObjects) do snapshot.objectKeys[guid]=true end
     snapshot.coopEffectObjects=effectObjects
+    snapshot.coopLinks=phase.copy(graph)
+    snapshot.coopLinkCosts=linked.costs
+    snapshot.coopLinkedSources={}
+    for guid in pairs(graph.objects) do snapshot.objectKeys[guid]=true end
+    for guid in pairs(linked.recipients) do
+        snapshot.coopLinkedSources[guid]={}
+        for _,source in ipairs(snapshot.sources) do
+            if source.guid==guid then snapshot.coopLinkedSources[guid][source.key]=phase.copy(source.resources) end
+        end
+        if not next(snapshot.coopLinkedSources[guid]) then return nil,"Missing linked source" end
+    end
     local preparation=damage.preparation(function() return nil end)
     local spec,items=preparation.build(liveEntries,combatGroups,rowBlock,phase.copy(lock.units),{})
     if not preparation.defenseOutcomeMatches(lock.outcome,items) then return nil,"Production damage order or traits differ" end

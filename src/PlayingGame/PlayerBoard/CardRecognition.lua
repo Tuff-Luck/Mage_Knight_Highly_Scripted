@@ -1218,7 +1218,19 @@ local function combatPhaseLockSources(lock,live)
     end
     for _,source in ipairs(live) do
         local dodgeLimit=lock.coopDodgeSources and lock.coopDodgeSources[source.guid]
-        if not frozenKeys[source.key] and (dodgeLimit==nil or (source.key==source.guid
+        local linked=lock.coopLinkedSources and lock.coopLinkedSources[source.guid]
+        local allowed=not (lock.coopLinkCosts or {})[source.guid]
+        if linked then
+            local saved=linked[source.key]
+            allowed=saved~=nil
+            for key,value in pairs(source.resources or {}) do
+                if type(value)=="number" and value>0 and (not saved or saved[key]~=value) then allowed=false end
+            end
+            for key,value in pairs(saved or {}) do
+                if value>0 and (source.resources or {})[key]~=value then allowed=false end
+            end
+        end
+        if allowed and not frozenKeys[source.key] and (dodgeLimit==nil or (source.key==source.guid
             and source.dodgeConditional and (source.attack or 0)==dodgeLimit
             and (source.ranged or 0)==0 and (source.siege or 0)==0)) then
             local flexible=lock.flexibleDefense
@@ -5847,7 +5859,12 @@ local resolveActionLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.
     cardPosture=cardPosture,
     linkedColorChoices=linkedColorChoices,
     canPayDiscard=canPayDiscard,
-    resourceCardsArtifactBroken=resourceCardsArtifactBroken
+    resourceCardsArtifactBroken=resourceCardsArtifactBroken,
+    committedLinkAllowed=function(source,target,mode)
+        local lock=combatPhaseLock(combatAssignmentActiveSeat())
+        if not lock or not lock.coopLinks then return true end
+        return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopLinkCommitment").allows(lock.coopLinks,source,target,mode)
+    end
 })
 
 -- The same floating red X visualises Throw for full Artifacts and cards
