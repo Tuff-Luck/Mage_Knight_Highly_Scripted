@@ -22,7 +22,7 @@ function M.choice(context,guid)
     if context.coopCommitPending or context.coopCommitStatus=="rewind" then return nil end
     for _,row in ipairs(context.choiceRows or {}) do
         if row.guid==guid and (not defenceLocked(context) or
-            (context.coopCommitStatus=="complete" and row.lateUnit)) then return row end
+            (context.coopCommitStatus=="complete" and (row.lateUnit or row.lateCard))) then return row end
     end
 end
 function M.targetRows(context)
@@ -52,7 +52,7 @@ function M.cycleAttackSlot(context,guid,family,button)
 end
 function M.select(context,guid,key)
     local row=M.choice(context,guid)
-    if not row or row.lateUnit then return false end
+    if not row or row.lateUnit or row.lateCard then return false end
     for _,option in ipairs(row.options) do
         if option.key==key then
             local selected=context.selections[guid] or {}
