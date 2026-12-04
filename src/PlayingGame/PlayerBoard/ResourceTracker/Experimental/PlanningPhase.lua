@@ -495,6 +495,121 @@ function M.matchesLateDiscardRecords(proof,guid,record,cost,usedMana)
     return true
 end
 
+-- A late stronger-side pair is deliberately limited to fixed offensive
+-- recipients. Neither physical card may have participated before Damage.
+local function freshLinkObject(lock,receipt,guid)
+    return type(guid)=="string" and lock and receipt and receipt.status=="complete"
+        and lock.coopLateNewAllowed==true and type(lock.coopPreDamageObjects)=="table"
+        and not lock.coopPreDamageObjects[guid] and not (lock.objectKeys or {})[guid]
+        and not (lock.sourceKeys or {})[guid] and not (lock.rangeObjectKeys or {})[guid]
+        and not (lock.coopUnavailableAttack or {})[guid] and not (receipt.delivered or {})[guid]
+        and not (lock.coopLinks and (lock.coopLinks.objects or {})[guid])
+end
+
+function M.newLateBoost(lock,receipt,guid,data,rule,sourceGUID,sourceData,sourceRule,mana,day)
+    if guid==sourceGUID or not freshLinkObject(lock,receipt,guid)
+        or not freshLinkObject(lock,receipt,sourceGUID) or not data or not sourceData
+        or not ({Starting=true,["Advanced Action"]=true})[data.cardType]
+        or not ({Starting=true,["Advanced Action"]=true})[sourceData.cardType]
+        or data.resourceTracked==false or data.resourceAlwaysNeutral
+        or (sourceData.resourceKey~="concentration" and sourceData.resourceKey~="willFocus")
+        or type(rule)~="table" or type(sourceRule)~="table" or not sourceRule.poweredLink
+        or sourceRule.poweredLink.mode~="stronger" or rule.poweredChoices
+        or not mana or not mana.guid or (mana.kind~="Dice" and mana.kind~="Figurine")
+        or not ({Red=true,Blue=true,Green=true,White=true,Gold=true})[mana.color] then return nil end
+    for key in pairs(sourceRule) do
+        if key~="normalTrackerNeutral" and key~="poweredLink" then return nil end
+    end
+    for key in pairs(rule) do
+        if not ({normal=true,powered=true,normalChoices=true,normalPartial=true,normalTrackerNeutral=true})[key] then return nil end
+    end
+    local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
+    local matched=false
+    for _,color in ipairs(type(sourceData.color)=="string" and {sourceData.color} or sourceData.color or {}) do
+        if payment.basicPayment(mana.color,color,day==true) then matched=true end
+    end
+    if not matched then return nil end
+    local base=offensiveVector(rule.powered)
+    if not base then return nil end
+    local bonus=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.LinkedBonus")
+    local vector=offensiveVector(bonus(base.resources,sourceRule.poweredLink))
+    if not vector then return nil end
+    vector.posture="upright"
+    vector.name=type(data.name)=="table" and data.name[1] or data.name or guid
+    vector.boostGUID=sourceGUID
+    vector.boostMana=M.copy(mana)
+    return vector
+end
+
+-- Observe exactly one upright support card overlapping the recipient, and
+-- exactly one settled token overlapping only that support card.
+function M.observeLateBoost(state,seat,obj,zone,objects,physical,skills,cardData)
+    local function ready(card)
+        return card and card.type=="Card" and not card.is_face_down
+            and physical.readyForXZ(card) and physical.cardPosture(card)=="upright"
+            and physical.zoneFootprintContainsXZ(card,zone)
+    end
+    if not zone or not ready(obj) then return nil end
+    local area=physical.footprint(obj)
+    local source
+    local function relevant(other)
+        return other.type=="Card" or other.type=="Dice" or physical.manaColor(other)~=nil or (skills or {})[other.guid]
+    end
+    for _,other in ipairs(objects or {}) do
+        if other.guid~=obj.guid and relevant(other) and physical.overlaps(area,physical.footprint(other)) then
+            local data=cardData(other.guid)
+            if source or not ready(other) or not data
+                or (data.resourceKey~="concentration" and data.resourceKey~="willFocus") then return nil end
+            source=other
+        end
+    end
+    if not source then return nil end
+    local mana
+    local supportArea=physical.footprint(source)
+    for _,other in ipairs(objects or {}) do
+        if other.guid~=obj.guid and other.guid~=source.guid and relevant(other)
+            and physical.overlaps(supportArea,physical.footprint(other)) then
+            local color=physical.readyForXZ(other) and physical.manaColor(other)
+            if mana or not color or (other.type~="Dice" and other.type~="Figurine")
+                or not physical.zoneFootprintContainsXZ(other,zone)
+                or not M.lateManaAvailable(state,seat,other.guid,other.type) then return nil end
+            for _,card in ipairs(objects or {}) do
+                if card.guid~=source.guid and card.type=="Card"
+                    and physical.overlaps(physical.footprint(card),physical.footprint(other)) then return nil end
+            end
+            mana={guid=other.guid,color=color,kind=other.type}
+        end
+    end
+    if not mana then return nil end
+    return source.guid,mana
+end
+
+function M.matchesLateBoostRecords(proof,guid,record,support,usedMana)
+    if not proof or not proof.boostGUID or not proof.boostMana or not record or not support
+        or record.complete~=true or record.powered~=true or record.compositeAction~=true
+        or record.repeatLink or record.linkedSkill or support.powered~=true
+        or support.compositeAction or support.repeatLink or support.linkedSkill
+        or #(record.links or {})~=1 or record.links[1]~=proof.boostGUID then return false end
+    local found=false
+    for _,link in ipairs(support.links or {}) do
+        if link==guid and not found then found=true
+        elseif link~=proof.boostMana.guid then return false end
+    end
+    if not found then return false end
+    for _,value in pairs(support.resources or {}) do
+        if type(value)=="number" and value~=0 then return false end
+    end
+    local paid=false
+    for token,owner in pairs(usedMana or {}) do
+        if owner==guid then return false end
+        if owner==proof.boostGUID then
+            if paid or token~=proof.boostMana.guid then return false end
+            paid=true
+        end
+    end
+    return paid
+end
+
 function M.sameLatePayment(a,b)
     if a==nil or b==nil then return a==b end
     return a.guid==b.guid and a.color==b.color and a.kind==b.kind
