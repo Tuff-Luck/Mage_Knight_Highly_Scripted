@@ -367,3 +367,41 @@ assert(policy.newLateCard(lateLock,lateReceipt,"counter",data,counterattack,"upr
 lateLock.coopBlockedEnemies=nil
 assert(not policy.newLateCard(lateLock,lateReceipt,"counter",data,counterattack,"upright"))
 print("Committed Counterattack bonus passed")
+
+-- A single casting mana pays the normal Spell, not the stronger side.
+local catalogFile=assert(io.open("src/Data.lua","r"))
+local catalogText=catalogFile:read("*a")
+catalogFile:close()
+local spellStart=assert(catalogText:find("    -- Spell resources are independent",1,true))
+local spellEnd=assert(catalogText:find("    -- Full-size Artifacts use a saved Break toggle",spellStart,true))
+local spellRules=assert(load("return {\n"..catalogText:sub(spellStart,spellEnd-1).."\n}"))()
+local snow={cardType="Spell",color={"Blue"},name={"Snowstorm","Blizzard"}}
+local blue={guid="blue",kind="Figurine",color="Blue"}
+local spellProof=assert(policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",blue,true))
+assert(spellProof.family=="ranged" and spellProof.amount==5 and spellProof.resources.rangedIce==5)
+assert(spellProof.resources.siegeIce==nil and spellProof.mana.guid=="blue")
+assert(policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",blue,false).amount==5)
+assert(policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",gold,true).amount==5)
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",gold,false))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",red,true))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",nil,true))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",
+    {guid="black",kind="Dice",color="Black"},false))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",
+    {guid="storm",kind="Dice",color="StormGold"},true))
+assert(not policy.newLateCard(lateLock,lateReceipt,"bolt",snow,spellRules.spellManaBolt,"upright",blue,true))
+assert(not policy.newLateCard(lateLock,lateReceipt,"chill",snow,spellRules.spellChill,"upright",blue,true))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,{normal={rangedIce=5,block=2}},"upright",blue,true))
+local withStrongChoice={normal={rangedIce=5},poweredChoices={{siegeIce=8},{attackIce=9}}}
+assert(policy.newLateCard(lateLock,lateReceipt,"snow",snow,withStrongChoice,"upright",blue,true).amount==5)
+lateLock.coopPreDamageObjects.snow=true
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",blue,true))
+lateLock.coopPreDamageObjects.snow=nil
+
+local spellReceipt={status="complete",scope=scope2,lateAddedCards={snow=spellProof},lateTargets={["snow#ranged"]="b"}}
+local spellPreview=assert(combat.committedAttackPreview(locked,spellReceipt,scope2,function(guid) return guid=="snow" end))
+assert(spellPreview.enemies[1].attack==0 and spellPreview.enemies[2].attack==5)
+assert(spellPreview.enemies[3].rangeDefeat and spellPreview.enemies[1].armour==5)
+assert(#spellPreview.attackRows==1 and spellPreview.attackRows[1].target.phase=="attack")
+assert(spellRules.spellSnowstorm.normal.rangedIce==5 and spellRules.spellSnowstorm.powered.siegeIce==8)
+print("Ordinary late Spell casting and committed melee projection passed")
