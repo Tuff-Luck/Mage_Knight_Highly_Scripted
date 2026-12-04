@@ -159,6 +159,9 @@ finish(recovery)
 equal(env.gStates.coopCombatHandoffReady,nil,"Interrupted object blocks handoff")
 recovery.playAreaInFlight=nil
 finish(recovery)
+equal(env.gStates.coopCombatHandoffReady,nil,"Physical settlement not yet confirmed")
+recovery.physicalCleanupDone=true
+finish(recovery)
 equal(env.gStates.combatPreEndTurnRecovery,nil,"Completed receipt retired")
 equal(env.gStates.coopCombatHandoffReady,true,"Recovered state refresh publishes handoff")
 equal(#callbacks,1,"Exactly one handoff scheduled")

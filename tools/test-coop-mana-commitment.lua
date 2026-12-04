@@ -77,4 +77,19 @@ assert(#queueState.coopAssaultDice==1 and queueState.coopAssaultDice[1]=="n")
 assert(queueState.coopAssaultDiceReturning=="n")
 assert(not M.sourceArrivalsReady(queueState,function() return true end),"Interrupted dispatch cannot be acknowledged by observation")
 assert(not M.flushDice(queueState,function() error("interrupted dispatch must not repeat") end))
-print("Cooperative mana reservation and deferred Source queue passed")
+local cleanupState={combatWoundApplication={seat=3,coopCommit={status="complete"},
+    phaseLock={coopManaPayments={m={kind="Dice"},crystal={kind="Figurine"}}}},coopAssaultDice={"m"}}
+local physicalObjects={m={type="Dice",resting=true},crystal={type="Figurine",resting=true},
+    skill={type="Tile",resting=false},unrelated={resting=false}}
+local function lookup(guid) return physicalObjects[guid] end
+assert(not M.cleanupSettled(cleanupState,3,{skill=true},lookup),"Loose committed crystal blocks cleanup")
+physicalObjects.crystal=nil
+assert(not M.cleanupSettled(cleanupState,3,{skill=true},lookup),"Moving Skill blocks cleanup")
+physicalObjects.skill.resting=true
+physicalObjects.skill.isSmoothMoving=function() return true end
+assert(not M.cleanupSettled(cleanupState,3,{skill=true},lookup),"Smooth movement blocks cleanup")
+physicalObjects.skill.isSmoothMoving=function() return false end
+assert(M.cleanupSettled(cleanupState,3,{skill=true},lookup),"Unrelated motion does not block")
+cleanupState.coopAssaultDice={}
+assert(not M.cleanupSettled(cleanupState,3,{skill=true},lookup),"Unqueued die blocks cleanup")
+print("Cooperative mana reservation, Source queue and physical cleanup passed")

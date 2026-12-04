@@ -687,11 +687,19 @@ rewardClaimDelayActive=false
 local rewardClaimDelayWait=nil
 --local slightPause=true
 
+-- Persist GUIDs before dispatch; reload observes settlement without replay.
+local function combatCoopTrackCleanupObject(recovery,guid)
+    if recovery and recovery.coop and guid then
+        recovery.settleObjects=recovery.settleObjects or {}
+        recovery.settleObjects[guid]=true
+    end
+end
+
 local function combatPreEndTurnRecoveryTryFinish(recovery)
 	if recovery==nil or gStates.combatPreEndTurnRecovery~=recovery then return end
 	if recovery.rewardBoundaryDone==true and recovery.avatarDropDone==true and recovery.stateRefreshDone==true and recovery.skillCleanupDone==true and recovery.unitCleanupDone==true then
 		if recovery.cleanupFailure or recovery.playAreaInFlight or recovery.cleanupStageInFlight then return end
-		if recovery.coop and recovery.playAreaDone~=true then return end
+		if recovery.coop and (recovery.playAreaDone~=true or recovery.physicalCleanupDone~=true) then return end
 		gStates.combatPreEndTurnRecovery=nil
 		-- Publish handoff only when every cleanup owner has finished, including
 		-- recovery after a save whose state refresh was already complete.
@@ -736,12 +744,47 @@ local function combatScheduleRewardBoundary(cleanupPlayer,coopCombatCleanup,reco
 		--The reward/turn boundary must never overtake delayed Combat cleanup. Otherwise
 		--endRound may sort turnOrder while those callbacks still use cleanupPlayer's index.
 		local function waitForCleanup()
-			safeWaitCondition("Combat",finishRewardDelay,function()
-				return recovery~=nil and gStates.combatPreEndTurnRecovery==recovery and
-					recovery.avatarDropDone==true and recovery.stateRefreshDone==true and
+			local function current()
+				return recovery~=nil and gStates.combatPreEndTurnRecovery==recovery
+			end
+			local function dispatched()
+				return current() and recovery.avatarDropDone==true and recovery.stateRefreshDone==true and
 					recovery.skillCleanupDone==true and recovery.unitCleanupDone==true
 					and not recovery.cleanupFailure and not recovery.playAreaInFlight and not recovery.cleanupStageInFlight
 					and (not recovery.coop or recovery.playAreaDone==true)
+			end
+			local function afterDispatch()
+				if not current() then return end
+				if recovery.cleanupFailure then
+					rewardClaimDelayActive=false
+					rewindTransactionFinish("Pre-end-turn cleanup")
+					return
+				end
+				if not recovery.coop then finishRewardDelay() return end
+				-- Give smooth movement at least two frames to begin. The wait
+				-- is bounded and only polls the affected GUIDs.
+				safeWaitFrames("Combat",function()
+					local function settled()
+						return require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").cleanupSettled(
+							gStates,turnOrder[cleanupPlayer].seatPos,recovery.settleObjects,getObjectFromGUID)
+					end
+					safeWaitCondition("Combat",function()
+						if not current() then return end
+						recovery.physicalCleanupDone=true
+						finishRewardDelay()
+					end,function() return not current() or settled() end,12,function()
+						if not current() then return end
+						local _,reason=settled()
+						recovery.cleanupFailure=reason or "Physical cleanup did not settle"
+						gStates.coopCombatHandoffReady=false
+						rewardClaimDelayActive=false
+						safeBroadcastToColor("Cooperative cleanup did not settle: "..recovery.cleanupFailure..". Use Rewind Time.",positionToColor(cleanupPlayer),warningColor)
+						rewindTransactionFinish("Pre-end-turn cleanup")
+					end)
+				end,2)
+			end
+			safeWaitCondition("Combat",afterDispatch,function()
+				return not current() or recovery.cleanupFailure or dispatched()
 			end)
 		end
 		--Preserve the existing five-second Dragon level timeout independently of cleanup.
@@ -981,6 +1024,7 @@ local function combatTrackReturningObject(state,obj)
 	if state==nil or obj==nil or obj.guid==nil then return end
 	state.returningObjects=state.returningObjects or {}
 	state.returningObjects[obj.guid]=true
+	combatCoopTrackCleanupObject(state.recovery,obj.guid)
 end
 
 local function combatReturningObjectsSettled(state)
@@ -1098,7 +1142,17 @@ local function combatSchedulePreEndTurnSkillCleanup(cleanupPlayer,tokenWait,reco
 	local nextPlayer=nextTurnMerged("nextMageSkipDummy")
 	safeWaitFrames("Combat",function()
 		local function perform()
+		if recovery and recovery.coop then
+			for guid,details in pairs(skillTokens) do
+				local skill=getObjectFromGUID(guid)
+				if skill and ((gStates.doingTheRounds or {})[guid]~=nil
+					or (details.skillType=="Turn" and skill.is_face_down==true)) then
+					combatCoopTrackCleanupObject(recovery,guid)
+				end
+			end
+		end
 		local keepSafe=prepareEndTurnSkillRotation(cleanupPlayer,nextPlayer)
+		for guid in pairs(keepSafe or {}) do combatCoopTrackCleanupObject(recovery,guid) end
 		local playArea=getObjectFromGUID(playerPlayAreas[turnOrder[cleanupPlayer].seatPos])
 		local trash=getObjectFromGUID(trashCan)
 		for _, playAreaObj in pairs(playArea~=nil and playArea.getObjects() or {}) do
@@ -1106,7 +1160,10 @@ local function combatSchedulePreEndTurnSkillCleanup(cleanupPlayer,tokenWait,reco
 			and ((playAreaObj.type=="Figurine" and keepSafe[playAreaObj.guid]~=true)
 			or scriptObjectId(playAreaObj)=="Blue Defender Bonus Reminder" or scriptObjectId(playAreaObj)=="Green Defender Bonus Reminder"
 			or scriptObjectId(playAreaObj)=="White Defender Bonus Reminder" or scriptObjectId(playAreaObj)=="Red Defender Bonus Reminder") then
-				if trash~=nil then trash.putObject(playAreaObj) end
+				if trash~=nil then
+					combatCoopTrackCleanupObject(recovery,playAreaObj.guid)
+					trash.putObject(playAreaObj)
+				end
 			end
 		end
 		end
@@ -1129,6 +1186,9 @@ local function combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
 		if unitAreaObj.type=="Dice" and not manaClaimDieHeld(unitAreaObj.guid) then
 			combatReturnPreEndTurnDie(cleanupPlayer,unitAreaObj.guid)
 		end
+		if skillTokens[unitAreaObj.guid]~=nil or unitAreaObj.type=="Dice" then
+			combatCoopTrackCleanupObject(recovery,unitAreaObj.guid)
+		end
 		cleanupUnitAreaSkillAtEndTurn(unitAreaObj,cleanupPlayer)
 		--Record Crystals in the Unit Area. Registered skill tokens are never disposable crystals.
 		if unitAreaObj.type=="Figurine" and unitAreaObj.getGMNotes()~="Unit Wound" and skillTokens[unitAreaObj.guid]==nil and monsterPugs[unitAreaObj.guid]==nil then crystalsToDestroy[#crystalsToDestroy+1]=unitAreaObj.guid end
@@ -1141,7 +1201,10 @@ local function combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
 			local nearestUnit, distance=unitLayoutNearestUnit(unitAreaObjects,crystal.getPosition()[1])
 			if nearestUnit~=nil and distance<=1.5 and (nearestUnit.guid=="0a2e0b" or nearestUnit.guid=="d8e49b") then delete=false end
 		end
-		if delete==true and crystal~=nil then getObjectFromGUID(trashCan).putObject(crystal) end
+		if delete==true and crystal~=nil then
+			combatCoopTrackCleanupObject(recovery,crystals)
+			getObjectFromGUID(trashCan).putObject(crystal)
+		end
 	end
 
 	--Fame and Reputation are held until every participant has finished a co-op assault.
@@ -1166,6 +1229,7 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 		--Get objects from player area to clean them up
 		local state={
 			returningObjects={},
+			recovery=recovery,
 			spawningGroundMonstersReturned=0,
 			cleanupContext={player=cleanupPlayer,coopCombatReward=coopCombatReward,avatarPos=avatarPos,volkareCityShield=0,volkarePaused=false,spawningGroundMonstersBeat=0,mapSpatial=runtimeMapSpatialSnapshot()}
 		}
@@ -1332,6 +1396,9 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 			playAreaCleanup.schedule(queue,function(guid)
 				if recovery.processedObjects[guid] then return end
 				recovery.playAreaInFlight=guid
+				if require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").cleanupAllowed(gStates,turnOrder[cleanupPlayer].seatPos,guid) then
+					combatCoopTrackCleanupObject(recovery,guid)
+				end
 				processObject(guid)
 				recovery.processedObjects[guid]=true
 				recovery.playAreaInFlight=nil
@@ -1384,7 +1451,8 @@ function combatRecoverPreEndTurn()
 	local cleanupPlayer=tonumber(recovery.player)
 	if recovery.coop and (recovery.cleanupFailure or recovery.playAreaInFlight or recovery.cleanupStageInFlight
 		or cleanupPlayer~=gStates.turnNumber or gStates.coopAssaultPhase~="combat"
-		or (recovery.playAreaDone~=true and recovery.playAreaQueue==nil and next(recovery.processedObjects or {}))) then
+		or (recovery.playAreaDone~=true and recovery.playAreaQueue==nil and next(recovery.processedObjects or {}))
+		or (recovery.playAreaDone==true and recovery.settleObjects==nil)) then
 		recovery.cleanupFailure=recovery.cleanupFailure or "Ambiguous cooperative cleanup recovery"
 		gStates.coopCombatHandoffReady=false
 		setUIButtonEnabled("EndTurnButton",false)
@@ -1410,7 +1478,9 @@ function combatRecoverPreEndTurn()
 	end
 	combatPreEndTurnRecoveryTryFinish(recovery)
 	if gStates.combatPreEndTurnRecovery~=recovery then return true end
-	if recovery.rewardBoundaryDone~=true then combatScheduleRewardBoundary(cleanupPlayer,coopCombatCleanup,recovery) end
+	if recovery.rewardBoundaryDone~=true or (recovery.coop and recovery.physicalCleanupDone~=true) then
+		combatScheduleRewardBoundary(cleanupPlayer,coopCombatCleanup,recovery)
+	end
 	local avatarModel=recovery.avatarModelGUID~=nil and getObjectFromGUID(recovery.avatarModelGUID) or nil
 	if avatarModel==nil and (recovery.tokenRaised or 0)>0 then avatarModel=mageKnightAvatarObject(cleanupPlayer,false) end
 	local avatarPos=recovery.avatarPos or {}
@@ -1475,6 +1545,7 @@ function __preEndTurn_raw(player, mouseButton, id, rewindReady)
 	recovery.tokenRaised=tokenRaised
 	recovery.avatarPos={avatarPos[1],avatarPos[2],avatarPos[3]}
 	recovery.avatarModelGUID=avatarModel~=nil and avatarModel.guid or nil
+	combatCoopTrackCleanupObject(recovery,recovery.avatarModelGUID)
 	local cardDestination,pendingSettle=combatPreEndTurnPreparePlayArea(cleanupPlayer,recovery)
 	combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatReward,tokenRaised,avatarPos,avatarModel,cardDestination,pendingSettle,recovery)
 end

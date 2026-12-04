@@ -194,6 +194,32 @@ function M.checkCleanup(state,seat,deps)
     return M.liveCheck(state,seat,ledger.phaseLock and ledger.phaseLock.coopManaPayments,
         deps or M.liveDeps(),false)
 end
+-- Observe only the saved cleanup objects, not another player's board.
+-- A disappeared ordinary object may have merged into a deck or bag; a
+-- committed die must instead exist in the deferred Source queue, and a
+-- committed non-die payment must no longer exist as a loose object.
+function M.cleanupSettled(state,seat,pending,lookup)
+    local ledger=storage.peek(state,seat)
+    local payments=ledger and ledger.coopCommit and ledger.phaseLock
+        and ledger.phaseLock.coopManaPayments or {}
+    for guid,record in pairs(payments) do
+        local obj=lookup(guid)
+        if record.kind=="Dice" then
+            if not obj or obj.type~="Dice" or not M.heldForReturn(state,guid) then
+                return false,"Committed die not queued: "..guid
+            end
+        elseif obj then return false,"Committed mana still loose: "..guid end
+    end
+    for guid in pairs(pending or {}) do
+        local obj=lookup(guid)
+        if obj and (obj.spawning==true or obj.resting~=true
+            or (obj.held_by_color~=nil and obj.held_by_color~="")
+            or (obj.isSmoothMoving and obj.isSmoothMoving())) then
+            return false,"Cleanup object still moving: "..guid
+        end
+    end
+    return true
+end
 function M.liveDeps()
     local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
     return {
