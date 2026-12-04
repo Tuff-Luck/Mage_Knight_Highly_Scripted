@@ -291,11 +291,12 @@ local function readBasic(context)
                     context.combatPreview.locked=true
                     context.combatPreview.coopLocked=context.phaseLock.coopScope~=nil
                     if context.phaseLock.coopScope then
-                        -- Diagnostic only. Staged discard ownership still
-                        -- needs production reconstruction before commitment.
+                        -- First compute an inert consequence candidate;
+                        -- derive staged discards from the production source
+                        -- partition, then bind the actual list to the plan.
                         local hero=turnOrder[context.phaseLock.coopScope.index]
                         context.coopWoundPlan,context.coopWoundReason=coopWounds.prepare(
-                            context.phaseLock,candidate,hero,context.coopOtherWounds,nil)
+                            context.phaseLock,candidate,hero,context.coopOtherWounds,{})
                         if context.coopWoundPlan and context.coopWoundPlan.complete then
                             context.coopProductionPhase,context.coopProductionReason=combatRead.productionSnapshot(
                                 context.phaseLock,candidate,context.coopWoundPlan,context.combatPreview,result,enemies,gStates.turnNumber,
@@ -305,6 +306,14 @@ local function readBasic(context)
                                 end,function(guid) return (gameCards or {})[guid] end,
                                 function(key) return (cardResourceDefinitions or {})[key] end,
                                 function(guid) return (unitResourceDefinitions or {})[guid] end)
+                            if context.coopProductionPhase then
+                                local staged=context.coopProductionPhase.attackDiscards or {}
+                                context.coopWoundPlan,context.coopWoundReason=coopWounds.prepare(
+                                    context.phaseLock,candidate,hero,context.coopOtherWounds,staged)
+                                if not context.coopWoundPlan or not context.coopWoundPlan.complete then
+                                    context.coopProductionPhase=nil
+                                end
+                            end
                         end
                     end
                     context.combatPreview.damagePreview=phase.copy(context.phaseLock.damage)

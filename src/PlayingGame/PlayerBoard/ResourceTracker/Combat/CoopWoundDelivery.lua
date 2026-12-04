@@ -13,7 +13,7 @@ local function copy(value)
 end
 local function pending(ledger)
     local allocations,hand,discard,changed,effects=consequences.pending(ledger)
-    if changed or effects.handDiscard or effects.stagedDiscardCount>0 then return nil end
+    if changed then return nil end
     return allocations,hand+discard,effects
 end
 local function prepare(state,order,seat,read)
@@ -28,7 +28,10 @@ local function prepare(state,order,seat,read)
     -- payment and Unit transaction implementations are available.
     if next((phase.coopLinks or {}).objects or {}) or next(phase.coopEffectObjects or {})
         or next(phase.coopManaPayments or {}) or phase.coopPaymentVerified~=true
-        or #(phase.attackDiscards or {})>0 then return nil,"Special commitments deferred" end
+        then return nil,"Special commitments deferred" end
+    if fingerprint(phase.attackDiscards or {})~=fingerprint(plan.ledger.previewStagedDiscards or {}) then
+        return nil,"Staged discard plan differs"
+    end
     local ledger=copy(plan.ledger)
     ledger.seat=seat
     ledger.phaseLock=copy(phase)
@@ -46,7 +49,7 @@ local function prepare(state,order,seat,read)
             return nil,"Unit consequence receipt differs"
         end
     end
-    if total==0 and #units==0 then return nil,"No supported wound delivery" end
+    if total==0 and #units==0 and not effects.handDiscard and effects.stagedDiscardCount==0 then return nil,"No supported wound delivery" end
     if not storage.validCoopReceipt(state,order,ledger) then return nil,"Assault receipt not verified" end
     return ledger
 end
@@ -63,9 +66,36 @@ function M.start(state,order,seat,color,read,deps)
         local ok,valid,problem=pcall(deps.preflightUnits,seat,unitPlan,candidate.phaseLock.coopUnits.proof)
         if not ok or valid~=true then return false,problem or "Unit preflight failed" end
     end
+    local _,_,discardEffects=pending(candidate)
+    local handGUIDs
+    local function inspectDiscards(effects)
+        if not effects.handDiscard and effects.stagedDiscardCount==0 then return true end
+        if type(deps.inspectHand)~="function" or type(deps.applyHand)~="function"
+            or type(deps.inspectStaged)~="function" or type(deps.applyStaged)~="function" then
+            return false,"Discard helpers unavailable"
+        end
+        if effects.handDiscard then
+            local ok,guids=deps.inspectHand(seat,color)
+            if ok~=true or type(guids)~="table" then return false,"Hand inspection failed" end
+            if handGUIDs and fingerprint(guids)~=fingerprint(handGUIDs) then return false,"Hand changed" end
+            handGUIDs=copy(guids)
+            for _,guid in ipairs(handGUIDs) do
+                if candidate.phaseLock.objectKeys[guid] then return false,"Committed card found in hand" end
+            end
+        end
+        for _,guid in ipairs(effects.stagedDiscards or {}) do
+            if candidate.phaseLock.objectKeys[guid] then return false,"Committed card in staged discard" end
+        end
+        if deps.inspectStaged(seat,effects.stagedDiscards)~=true then return false,"Staged discard inspection failed" end
+        return true
+    end
+    local inspected,valid,problem=pcall(inspectDiscards,discardEffects)
+    if not inspected or valid~=true then return false,problem or "Discard preflight failed" end
+    candidate.coopCommit.handGUIDs=copy(handGUIDs or {})
     local existing=storage.peek(state,seat)
     if existing and (not existing.coopCommit or existing.coopCommit.status~="applying"
-        or existing.coopCommit.uncertain or existing.coopCommit.unitsStarted
+        or existing.coopCommit.uncertain or existing.coopCommit.unitsStarted or existing.coopCommit.discardsStarted
+        or fingerprint(existing.coopCommit.handGUIDs or {})~=fingerprint(candidate.coopCommit.handGUIDs)
         or not storage.validCoopReceipt(state,order,existing)
         or existing.coopCommit.signature~=candidate.coopCommit.signature
         or existing.coopCommit.phaseSignature~=candidate.coopCommit.phaseSignature) then
@@ -97,6 +127,9 @@ function M.start(state,order,seat,color,read,deps)
         local ledger=existing or fresh
         local allocations,total,effects=pending(ledger)
         if not allocations then finish(false,"Receipt changed") return end
+        local inspected,valid,problem=pcall(inspectDiscards,effects)
+        if not inspected or valid~=true then finish(false,problem or "Discard preflight changed") return end
+        ledger.coopCommit.handGUIDs=copy(handGUIDs or {})
         if #unitPlan>0 then
             local ok,valid,problem=pcall(deps.preflightUnits,seat,unitPlan,ledger.phaseLock.coopUnits.proof)
             if not ok or valid~=true then finish(false,problem or "Unit preflight changed") return end
@@ -128,6 +161,37 @@ function M.start(state,order,seat,color,read,deps)
             receipt.delivered[guid]={key=key,destination=destination}
             if destination=="hand" then ledger.cards[guid]=true end
             touched[guid]=true
+        end
+        local function applyDiscards()
+            local _,_,effects=pending(ledger)
+            if not effects then return false,"Invalid discard receipt" end
+            if not effects.handDiscard and effects.stagedDiscardCount==0 then return true end
+            if not authorized() then return false,"Participant changed before discards" end
+            local ok,problem=inspectDiscards(effects)
+            if not ok then return false,problem end
+            receipt.discardsStarted=true
+            if effects.handDiscard then
+                local done,count,moved,partial=deps.applyHand(seat,color,receipt.handGUIDs)
+                for _,guid in ipairs(type(moved)=="table" and moved or type(partial)=="table" and partial or {}) do touched[guid]=true end
+                if done~=true then return false,count end
+                ledger.handDiscardApplied=true
+                for _,key in ipairs(effects.paralyse) do
+                    local applied=ledger.applied[key] or {hand=0,discard=0}
+                    ledger.applied[key]=applied applied.paralyse=true
+                end
+            end
+            if effects.stagedDiscardCount>0 then
+                if not authorized() then return false,"Participant changed before staged discards" end
+                local done,count,moved,partial=deps.applyStaged(seat,effects.stagedDiscards)
+                for _,guid in ipairs(type(moved)=="table" and moved or type(partial)=="table" and partial or {}) do
+                    touched[guid]=true ledger.playDiscardApplied[guid]=true
+                end
+                if done~=true then return false,count end
+                for _,guid in ipairs(effects.stagedDiscards) do
+                    if not ledger.playDiscardApplied[guid] then return false,"Missing staged discard acknowledgment" end
+                end
+            end
+            return true
         end
         local function applyUnits()
             if #unitPlan==0 then return true end
@@ -163,15 +227,17 @@ function M.start(state,order,seat,color,read,deps)
             completed=true
             local _,remaining=pending(ledger)
             if success and remaining==0 then
-                local ok,valid,reason=pcall(applyUnits)
+                local ok,valid,reason=pcall(applyDiscards)
+                if ok and valid==true then ok,valid,reason=pcall(applyUnits) end
                 if not ok or valid~=true then
                     success=false problem=ok and reason or valid
-                    if receipt.unitsStarted then receipt.uncertain=true end
+                    if receipt.unitsStarted or receipt.discardsStarted then receipt.uncertain=true end
                 end
             end
             local _,remainingAfter,remainingEffects=pending(ledger)
             local function settled(ok)
                 if success and ok and remainingAfter==0 and remainingEffects
+                    and not remainingEffects.handDiscard and remainingEffects.stagedDiscardCount==0
                     and not remainingEffects.unitCommitPending and remainingEffects.destroyCount==0
                     and not receipt.uncertain and authorized() then
                     receipt.status="complete"

@@ -2019,7 +2019,7 @@ end
 -- already-played cards. Validate the zones and held objects before moving
 -- anything. A mixed physical Deck can occur when hand cards are stacked;
 -- extract only its non-Wound cards, leaving any Wounds behind.
-function combatDiscardParalyzedHand(seat,ownerColor)
+function combatDiscardParalyzedHand(seat,ownerColor,coopOptions)
     local hand=getObjectFromGUID(handZones~=nil and handZones[seat] or nil)
     local discard=getObjectFromGUID(deedDeckDiscardZones~=nil and deedDeckDiscardZones[seat] or nil)
     if discard==nil then return false,"Discard zone is missing",0 end
@@ -2048,7 +2048,13 @@ function combatDiscardParalyzedHand(seat,ownerColor)
         for _,obj in ipairs(objects or {}) do include(obj) end
     end
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    if current~=nil and current.seatPos==seat and Player~=nil then
+    local coop=type(coopOptions)=="table"
+    if coop and (not resourceCardsCoopPlanningIndex or not resourceCardsCoopPlanningIndex(seat,ownerColor)
+        or not getZoneObjects or not Player or not Player[ownerColor]
+        or not Player[ownerColor].getHandObjects) then
+        return false,"Cooperative hand ownership unavailable",0
+    end
+    if ((current~=nil and current.seatPos==seat) or coop) and Player~=nil then
         -- The commit callback knows the real player colour. Prefer it to
         -- reconstructing ownership from an approximate hand transform, which
         -- can resolve to Black while the player still has cards in TTS's hand.
@@ -2072,10 +2078,19 @@ function combatDiscardParalyzedHand(seat,ownerColor)
         return false,"Neither a scripting hand zone nor TTS hand is available",0
     end
     local transfers={}
+    local expectedGUIDs,seenCards={},{}
+    local function addGUID(guid)
+        if type(guid)~="string" or seenCards[guid] then return false end
+        seenCards[guid]=true expectedGUIDs[#expectedGUIDs+1]=guid
+        return true
+    end
     for _,obj in ipairs(handObjects) do
         if obj.type=="Card" and obj.getGMNotes()~="Wound" then
             if obj.held_by_color~=nil and obj.held_by_color~="" then
                 return false,"A hand card is being held",0
+            end
+            if coop and (not addGUID(obj.guid) or (obj.isSmoothMoving and obj.isSmoothMoving())) then
+                return false,"Hand card not settled or duplicate",0
             end
             transfers[#transfers+1]={object=obj}
         elseif obj.type=="Deck" then
@@ -2085,8 +2100,12 @@ function combatDiscardParalyzedHand(seat,ownerColor)
             local contents=obj.getObjects() or {}
             local nonWounds={}
             for _,card in ipairs(contents) do
-                if card.gm_notes~="Wound" then nonWounds[#nonWounds+1]=card.guid end
+                if card.gm_notes~="Wound" then
+                    if coop and not addGUID(card.guid) then return false,"Duplicate hand card",0 end
+                    nonWounds[#nonWounds+1]=card.guid
+                end
             end
+            if coop and (obj.isSmoothMoving and obj.isSmoothMoving()) then return false,"Hand deck moving",0 end
             if #nonWounds>0 then
                 if #nonWounds==#contents then
                     transfers[#transfers+1]={object=obj}
@@ -2095,6 +2114,13 @@ function combatDiscardParalyzedHand(seat,ownerColor)
                 end
             end
         end
+    end
+    if coop then
+        table.sort(expectedGUIDs)
+        if coopOptions.inspect then return true,expectedGUIDs end
+        local expected=coopOptions.expected
+        if type(expected)~="table" or #expected~=#expectedGUIDs then return false,"Hand contents changed",0 end
+        for i,guid in ipairs(expectedGUIDs) do if expected[i]~=guid then return false,"Hand contents changed",0 end end
     end
     local pos=discard.getPosition()
     local x,y,z=pos.x or pos[1],pos.y or pos[2],pos.z or pos[3]
@@ -2158,7 +2184,7 @@ end
 -- Discard only the Attack-only GUIDs captured by the confirmed Damage
 -- snapshot. Do not sweep the play zone or remove a mixed-effect card just
 -- because it also has an Attack source. Validate *all* candidates first.
-function combatDiscardStagedAttackCards(seat,guids)
+function combatDiscardStagedAttackCards(seat,guids,inspectOnly)
     if guids==nil or #guids==0 then return true,0,{} end
     local play=getObjectFromGUID(playerPlayAreas~=nil and playerPlayAreas[seat] or nil)
     local discard=getObjectFromGUID(deedDeckDiscardZones~=nil
@@ -2189,9 +2215,13 @@ function combatDiscardStagedAttackCards(seat,guids)
                 or card.getGMNotes()=="Wound" then
                 return false,"A staged Attack card is no longer eligible",0,{}
             end
+            if inspectOnly and card.isSmoothMoving and card.isSmoothMoving() then
+                return false,"A staged Attack card is moving",0,{}
+            end
             queue[#queue+1]=card
         end
     end
+    if inspectOnly then return true,#queue,{} end
     local pos=discard.getPosition()
     local x,y,z=pos.x or pos[1],pos.y or pos[2],pos.z or pos[3]
     local moved,movedGUIDs=0,{}

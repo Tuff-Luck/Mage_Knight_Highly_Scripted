@@ -1224,6 +1224,7 @@ local function combatPhaseLockSources(lock,live)
         local dodgeLimit=lock.coopDodgeSources and lock.coopDodgeSources[source.guid]
         local linked=lock.coopLinkedSources and lock.coopLinkedSources[source.guid]
         local allowed=not injured[source.guid] and not (lock.coopLinkCosts or {})[source.guid]
+            and not (lock.coopUnavailableAttack or {})[source.guid]
         if linked then
             local saved=linked[source.key]
             allowed=allowed and saved~=nil
@@ -3084,6 +3085,10 @@ function resourceCardsStartCoopWoundDelivery(seat,color,readFresh,onComplete)
         deal=function(s,allocations,onCard,onDone,guard)
             combatDealCalculatedWounds(s,allocations,onCard,onDone,nil,guard)
         end,
+        inspectHand=function(s,c) return combatDiscardParalyzedHand(s,c,{inspect=true}) end,
+        applyHand=function(s,c,expected) return combatDiscardParalyzedHand(s,c,{expected=expected}) end,
+        inspectStaged=function(s,guids) return combatDiscardStagedAttackCards(s,guids,true) end,
+        applyStaged=combatDiscardStagedAttackCards,
         preflightUnits=attackAssignmentsCoopUnitPreflight,
         applyUnit=attackAssignmentsCoopUnitApply,
         settle=function(guids,done)

@@ -28,7 +28,6 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     if not lock or not lock.coopScope or not phase.check(lock,candidate)
         or not plan or not plan.complete or not preview or preview.deferred
         or fingerprint(plan.scope)~=fingerprint(lock.coopScope) then return nil,"Complete verified wound plan required" end
-    if plan.consequences.handDiscard then return nil,"Physical hand discard deferred" end
     local unitProof,unitReason=unitCommitment.describe(result,lock.units)
     if not unitProof or fingerprint(unitProof)~=fingerprint(lock.coopDefence.unitProof or {}) then
         return nil,unitReason or "Unit ownership changed"
@@ -435,6 +434,23 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     for guid in pairs(unitSources) do snapshot.objectKeys[guid]=true end
     snapshot.defenseOutcome=preparation.defenseOutcome(items)
     snapshot.attackDiscards={}
+    if plan.consequences.handDiscard then
+        -- Use the production classification with a private scan adapter;
+        -- never consult the active hero's live card scan or phase state.
+        local cards={}
+        for guid,record in pairs(observed) do
+            if record.resources and record.rule~="unit" then
+                cards[guid]={kind="card",complete=not record.skipped and not record.partial,
+                    resources=record.resources,links=(result.linkState and result.linkState.links[guid]) or {},
+                    enemyGUID=record.enemyEffect and guid or nil}
+            end
+        end
+        local policy=require(root.."Combat.AttackEligibility")({},function() return {cards=cards} end,
+            cardData,ruleOf,function(guid) return getObjectFromGUID(guid) end)
+        snapshot.coopUnavailableAttack=policy.paralysisAttackCards(snapshot.sources,results,nil,plan.knockout,snapshot)
+        snapshot.attackDiscards=policy.knockoutStagedAttackCards(snapshot.sources,snapshot.coopUnavailableAttack,
+            snapshot.seat,snapshot)
+    end
     snapshot.coopManaPayments=phase.copy(lock.coopDefence.payments or {})
     -- An empty, fully observed mana assignment is the only supported
     -- physical-payment case for the initial delivery transaction.

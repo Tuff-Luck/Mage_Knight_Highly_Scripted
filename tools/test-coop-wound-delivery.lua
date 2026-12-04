@@ -85,3 +85,35 @@ local failed=assert(storage.peek(state,3))
 assert(not success and failed.coopCommit.uncertain and failed.coopCommit.status=="applying")
 assert(not M.start(state,order,3,"Red",read,deps))
 print("Unit-only delivery and partial failure protection passed")
+
+-- Hand discard is frozen by GUID and checked across the rewind checkpoint.
+storage.clearSeat(state,3)
+phase.coopUnits=nil phase.coopUnitCommitPending=nil
+phase.attackDiscards={"attack"}
+plan.signature="knockout" plan.units={}
+plan.ledger.preview={["a:1"]={hand=0,discard=0,paralyse=true}}
+plan.ledger.previewUnitAssignments=0
+plan.ledger.previewStagedDiscards={"attack"}
+local hand={"h1","h2"}
+deps.inspectHand=function(seat,color) assert(seat==3 and color=="Red") return true,hand end
+deps.inspectStaged=function(seat,guids) assert(seat==3 and guids[1]=="attack") return true end
+local discardCalls=0
+deps.applyHand=function(seat,color,expected)
+    assert(seat==3 and color=="Red" and expected[1]=="h1" and expected[2]=="h2")
+    discardCalls=discardCalls+1
+    return true,2,{"h1","h2"}
+end
+deps.applyStaged=function(seat,guids) assert(seat==3) return true,1,guids end
+assert(M.start(state,order,3,"Red",read,deps))
+hand={"h1","changed"}
+checkpoint()
+assert(not success and discardCalls==0 and storage.peek(state,3)==nil)
+hand={"h1","h2"}
+assert(M.start(state,order,3,"Red",read,deps))
+checkpoint()
+local discarded=assert(storage.peek(state,3))
+assert(discardCalls==1 and discarded.handDiscardApplied and discarded.applied["a:1"].paralyse)
+assert(discarded.playDiscardApplied.attack)
+settled(true)
+assert(success and discarded.coopCommit.status=="complete")
+print("Cooperative hand and staged discard commitment passed")
