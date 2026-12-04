@@ -357,14 +357,21 @@ function M.committedTargets(ledger,sources,entries,state,available,accepts,clear
     for guid,record in pairs(lateUnits or {}) do
         local source=byKey[guid]
         local saved=record.source
-        local target=record.target
+        local target=(receipt.lateTargets or {})[guid.."#"..record.family] or record.target
+        if not assigned[target] or not survivors[target] then target=record.target end
         if not duplicate[guid] and source and source.kind=="unit" and source.guid==guid
             and source.activationIndex==1 and saved and live[target] and assigned[target] and survivors[target]
             and not state.explicit[guid] and accepts(source,target)
-            and sameSpec(source.resources or {},saved.resources or {}) then
+            and sameSpec(source.resources or {},saved.resources or {})
+            and (record.family=="attack" or phasePolicy.canReserve(source,record.family)) then
             if clearArrow then clearArrow(guid) end
             state.targets[guid]=target
             state.explicit[guid]=true
+            if record.family~="attack" then
+                state.rangeMelee=state.rangeMelee or {}
+                state.rangeMelee[guid]={target=target,family=record.family}
+                phasePolicy.apply(source,state)
+            end
         end
     end
     -- Do not overwrite later active-player edits or repeat the import on reload.

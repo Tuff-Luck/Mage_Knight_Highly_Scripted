@@ -225,3 +225,15 @@ targetState={targets={},explicit={}}
 assert(M.committedTargets(committed,liveSources,{{guid="a"},{guid="b"},{guid="dead"}},targetState,yes,yes))
 assert(targetState.targets.fresh=="a","New late source preference reaches production")
 print("New late card handover passed")
+
+-- Retarget a verified surviving ordinary Unit on the active scan.
+committed.coopCommit.lateTargetsImported=nil
+committed.phaseLock.joined={}
+committed.phaseLock.earlyGroups={{members={1}},{members={2}},{members={3},rangeDefeated=true}}
+committed.coopCommit.lateTargets={["unit#attack"]="b"}
+local unitSource={guid="unit",key="unit",kind="unit",activationIndex=1,attack=4,resources={attack=4}}
+local unitProof={unit={source=unitSource,target="a",family="attack",ability=1}}
+targetState={targets={},explicit={}}
+assert(M.committedTargets(committed,{unitSource},{{guid="a"},{guid="b"},{guid="dead"}},targetState,yes,yes,nil,unitProof))
+assert(targetState.targets.unit=="b")
+print("Committed Unit retargeting handover passed")

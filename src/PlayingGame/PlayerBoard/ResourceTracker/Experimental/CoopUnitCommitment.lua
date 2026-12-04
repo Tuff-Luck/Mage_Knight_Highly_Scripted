@@ -132,7 +132,7 @@ function M.lateSources(lock,layout,definitions,ready)
     for _,entry in ipairs(units.consequences or {}) do
         if entry.destroyed or (entry.wounds or 0)>0 then injured[entry.guid]=true end
     end
-    local destinations=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase").committedDestinations(lock)
+    local destinations=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CommittedDestinations").resolve(lock)
     for _,source in ipairs(lock.sources or {}) do
         local guid=source.guid
         local saved=(units.sources or {})[guid]

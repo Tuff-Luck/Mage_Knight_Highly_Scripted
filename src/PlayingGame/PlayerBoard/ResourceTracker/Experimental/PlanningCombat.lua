@@ -73,18 +73,41 @@ function M.committedAttackPreview(lock,receipt,scope,available,lateUnits)
             if #row.options>1 then editable[#editable+1]=row end
         end
     end
-    -- Unit contributions retain the original verified target; this slice
-    -- does not create a second Unit activation or offer retargeting.
+    -- The same bounded melee targeting UI can move an existing Unit's
+    -- offensive allocation without changing its saved ability or activation.
     local unitCount=0
-    for _,record in pairs(lateUnits or {}) do
-        local list=allocated[record.target] or {}
-        allocated[record.target]=list
-        list[#list+1]=phase.copy(record.source)
-        unitCount=unitCount+1
+    local destinations=phase.committedDestinations(lock)
+    for guid,record in pairs(lateUnits or {}) do
+        local key=guid.."#"..record.family
+        local wanted=(receipt.lateTargets or {})[key] or record.target
+        local row={guid=guid,key=key,family=record.family,kind="unit",
+            label=record.source.name or guid,options={}}
+        for _,enemy in ipairs(scope.enemies or {}) do
+            if destinations[enemy] then
+                local option={enemy=enemy,phase="attack",key=enemy.."#attack",label=destinations[enemy]}
+                row.options[#row.options+1]=option
+                if enemy==wanted then row.target=option end
+            end
+        end
+        if not row.target then
+            for _,option in ipairs(row.options) do
+                if option.enemy==record.target then row.target=option break end
+            end
+        end
+        if row.target then
+            local target=row.target.enemy
+            local list=allocated[target] or {}
+            allocated[target]=list
+            list[#list+1]=phase.copy(record.source)
+            rows[#rows+1]=row
+            if #row.options>1 then editable[#editable+1]=row end
+            unitCount=unitCount+1
+        end
     end
+    table.sort(rows,function(a,b) return a.key<b.key end)
+    table.sort(editable,function(a,b) return a.key<b.key end)
     local bonuses=vampiricArmour.byOwner(lock.defenseOutcome,lock.damageResults)
     local enemies={}
-    local destinations=phase.committedDestinations(lock)
     for _,group in ipairs(lock.earlyGroups) do
         if #(group.members or {})==0 or group.bossSpecial or not group.entry
             or type(group.attackArmour)~="number" then return nil end

@@ -330,3 +330,21 @@ assert(not latePhase.lateManaAvailable({manaMirror={mana="real"}},2,"mana","Dice
 assert(not latePhase.lateManaAvailable({coopAssaultDice={"mana"}},2,"mana","Dice"))
 assert(latePhase.lateManaAvailable({},2,"mana","Dice"))
 print("New sideways and powered late-card policy passed")
+
+-- A surviving Unit can retarget independently without changing its frozen ability.
+locked.joined={}
+locked.earlyGroups={{members={1},entry={data={pResist=true},perks={}},attackArmour=4,rangeTotal=0},
+    {members={2},entry={data={},perks={}},attackArmour=3,rangeTotal=0},
+    {members={3},entry={data={},perks={}},attackArmour=2,rangeTotal=2,rangeDefeated=true}}
+locked.earlyEntries[2].attackPhaseDestroyed=nil
+local unitProof={unit={source={guid="unit",key="unit",kind="unit",name="Unit",attack=4,resources={attack=4}},target="a",family="attack",ability=1}}
+local unitReceipt={status="complete",scope=scope2,lateTargets={["unit#attack"]="b"}}
+local unitPreview=assert(combat.committedAttackPreview(locked,unitReceipt,scope2,function() return false end,unitProof))
+assert(unitPreview.enemies[1].attack==0 and unitPreview.enemies[2].attack==4)
+assert(#unitPreview.attackRows==1 and unitPreview.attackRows[1].target.enemy=="b")
+assert(#unitPreview.attackRows[1].options==2)
+assert(latePhase.saveCommittedAttackTarget(unitReceipt,unitPreview.attackRows,{assignments={["unit#attack"]="a#attack"}}))
+unitPreview=assert(combat.committedAttackPreview(locked,unitReceipt,scope2,function() return false end,unitProof))
+assert(unitPreview.enemies[1].attack==2 and unitPreview.enemies[2].attack==0)
+assert(unitProof.unit.target=="a" and unitProof.unit.ability==1)
+print("Committed Unit retargeting projection passed")
