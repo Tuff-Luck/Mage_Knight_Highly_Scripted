@@ -92,7 +92,7 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
             if earlyOwners[record.guid] then
                 resources[record.guid]={rule=record.rule,posture=record.posture,powered=record.powered,
                     linkedBy=record.linkedBy,linkedTarget=record.linkedTarget,consumedBy=record.consumedBy,
-                    dodgeCount=record.dodgeCount}
+                    dodgeCount=record.dodgeCount,splitTargets=record.splitTargets}
             end
         end
         for guid,owner in pairs(result.manaAssigned or {}) do

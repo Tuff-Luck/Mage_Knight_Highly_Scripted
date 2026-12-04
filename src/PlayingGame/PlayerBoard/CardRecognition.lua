@@ -1217,7 +1217,10 @@ local function combatPhaseLockSources(lock,live)
         end
     end
     for _,source in ipairs(live) do
-        if not frozenKeys[source.key] then
+        local dodgeLimit=lock.coopDodgeSources and lock.coopDodgeSources[source.guid]
+        if not frozenKeys[source.key] and (dodgeLimit==nil or (source.key==source.guid
+            and source.dodgeConditional and (source.attack or 0)==dodgeLimit
+            and (source.ranged or 0)==0 and (source.siege or 0)==0)) then
             local flexible=lock.flexibleDefense
             local scan=resourceCardScanBySeat~=nil and resourceCardScanBySeat[lock.seat] or nil
             if flexible~=nil and not (lock.objectKeys or {})[source.guid]

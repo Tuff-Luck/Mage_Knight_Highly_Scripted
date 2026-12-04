@@ -2,7 +2,8 @@
 -- draft. No active calculator state, saved ledger or TTS object is changed.
 -- Bounded numeric Deeds, contiguous groups and defensive Move/Influence.
 -- Supported direct enemy effects and same-target numeric mixes are rebuilt.
--- Conditional/link effects, independent numeric splits and special consequences defer.
+-- Printed independent Block/Attack splits and Dodge reductions are supported.
+-- Linked costs and other conditional consequences remain deferred.
 local root="PlayingGame.PlayerBoard.ResourceTracker."
 local phase=require(root.."Experimental.PlanningPhase")
 local properties=require(root.."Combat.EnemyProperties")
@@ -19,7 +20,7 @@ local M={}
 local families={"ranged","siege","block","attack"}
 local allowedRule={normal=true,powered=true,normalChoices=true,poweredChoices=true,
     enemyEffect=true,separateEffectTarget=true,separateEffectTargetAllSides=true,
-    normalTrackerNeutral=true}
+    normalTrackerNeutral=true,poweredTargetBonuses=true,dodgeAttackSplit=true,conditionalAttackNoWounds=true}
 local effectPolicy=require(root.."Experimental.PlanningEnemyEffects")
 function M.build(config,lock,candidate,plan,preview,result,entries,turn,position,cardData,ruleOf)
     if not lock or not lock.coopScope or not phase.check(lock,candidate)
@@ -82,7 +83,7 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         sources={},enemyEffects={},sourceKeys={},objectKeys={},positions={},joined={},targets={},explicit={}}
     local allocated={}
     for i=1,#liveEntries do allocated[i]={sources={},details={}} end
-    local effectObjects,slotChecks={},{}
+    local effectObjects,slotChecks,dodgeCounts={}, {}, {}
     -- Reapply the actual production effect accumulator with explicit enemy
     -- observations. Derive source keys from the printed rule, not UI row IDs.
     table.sort(effectRows,function(a,b) return a.key<b.key end)
@@ -90,16 +91,31 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         local record=observed[row.guid]
         local data=cardData(row.guid)
         local rule=data and ruleOf(data.resourceKey)
-        if not record or not rule or not rule.enemyEffect or record.dodgeCount
-            or record.posture~="upright" or record.linkedBy or record.consumedBy
-            or fingerprint(record.enemyEffect)~=fingerprint(row.effect) then
+        if not record or not rule or not rule.enemyEffect
+            or record.posture~="upright" or record.linkedBy or record.consumedBy then
             return nil,"Unsupported effect source"
         end
+        local dodgeIndex
+        if record.dodgeCount then
+            local count=record.powered and 2 or 1
+            dodgeIndex=tonumber(row.key:match("#effect(%d+)$"))
+            if rule.dodgeAttackSplit~=true or rule.conditionalAttackNoWounds~=true
+                or count~=record.dodgeCount or not dodgeIndex or dodgeIndex<1 or dodgeIndex>count
+                or row.key~=row.guid.."#effect"..dodgeIndex
+                or fingerprint(record.enemyEffect)~=fingerprint({attackReduce=2*count})
+                or fingerprint(row.effect)~=fingerprint({attackReduce=2}) then
+                return nil,"Unsupported conditional reduction"
+            end
+            local seen=dodgeCounts[row.guid] or {}
+            if seen[dodgeIndex] then return nil,"Duplicate conditional reduction" end
+            seen[dodgeIndex]=true
+            dodgeCounts[row.guid]=seen
+        elseif fingerprint(record.enemyEffect)~=fingerprint(row.effect) then return nil,"Effect specification changed" end
         for key in pairs(rule) do if not allowedRule[key] then return nil,"Special effect rule deferred" end end
         local frozen=(lock.coopDefence.effects or {})[row.key]
         if not frozen or frozen.source~=row.guid or frozen.slot~=row.attackSlot
             or fingerprint(frozen.spec)~=fingerprint(row.effect) then return nil,"Effect intent changed" end
-        local key=rule.separateEffectTargetAllSides and row.guid.."#effect1"
+        local key=dodgeIndex and row.key or rule.separateEffectTargetAllSides and row.guid.."#effect1"
             or (rule.separateEffectTarget and not record.powered and row.guid.."#effect" or row.guid)
         local target=row.target and row.target.enemy
         local function apply(entry)
@@ -169,6 +185,14 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         end
     end
     snapshot.entries=phase.copy(liveEntries)
+    snapshot.coopDodgeSources={}
+    for guid,seen in pairs(dodgeCounts) do
+        local record=observed[guid]
+        for index=1,record.dodgeCount do if not seen[index] then return nil,"Missing conditional reduction" end end
+        local expected=lock.damage.heroWounds==0 and record.dodgeCount or 0
+        if not record.resources or record.resources.attack~=expected then return nil,"Conditional Attack differs" end
+        snapshot.coopDodgeSources[guid]=expected
+    end
     local groupIDs,leader,previous={},nil,nil
     for i,entry in ipairs(liveEntries) do
         if (lock.group or {})[entry.guid] then
@@ -189,20 +213,38 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     for guid,record in pairs(observed) do
         local data=cardData(guid)
         if record.linkedBy or record.linkedTarget or record.consumedBy
-            or (record.enemyEffect and not effectObjects[guid]) or record.dodgeCount or record.posture=="skill" or record.posture=="face up"
+            or (record.enemyEffect and not effectObjects[guid]) or (record.dodgeCount and not dodgeCounts[guid]) or record.posture=="skill" or record.posture=="face up"
             or (record.resources and not data) then return nil,"Special resource reconstruction deferred" end
+        local rule=data and ruleOf(data.resourceKey)
         if record.resources and record.posture~="sideways" then
-            local rule=data and ruleOf(data.resourceKey)
             if not rule or (data.cardType~="Starting" and data.cardType~="Advanced Action"
                 and not (data.cardType=="Spell" and effectObjects[guid])) then
                 return nil,"Unsupported Deed source"
             end
             for key in pairs(rule) do if not allowedRule[key] then return nil,"Special Deed rule deferred" end end
+            if rule.poweredTargetBonuses and record.powered then return nil,"Powered target bonus deferred" end
         elseif record.resources and (not data or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType]) then
             return nil,"Unsupported sideways source"
         end
         if rows[guid] then
-            local parts=rows[guid]
+            local partitions={}
+            if record.splitTargets then
+                -- A physical split is legal only if the printed basic choice
+                -- really defines this exact pair; never invent a split key.
+                local matches=0
+                for _,choice in ipairs(rule and rule.normalChoices or {}) do
+                    if not record.powered and choice.splitTargets and #choice.splitTargets==2
+                        and choice.splitTargets[1]=="block" and choice.splitTargets[2]=="attack"
+                        and choice.block==record.resources.block and choice.attack==record.resources.attack then matches=matches+1 end
+                end
+                if matches~=1 or not rows[guid].block or not rows[guid].attack
+                    or effectObjects[guid] then return nil,"Unverified printed split" end
+                partitions={{key=guid.."#block",part="block",rows={block=rows[guid].block}},
+                    {key=guid.."#attack",part="attack",rows={attack=rows[guid].attack}}}
+                for family in pairs(rows[guid]) do if family~="block" and family~="attack" then return nil,"Mixed split deferred" end end
+            else partitions={{key=guid,rows=rows[guid]}} end
+            for _,partition in ipairs(partitions) do
+            local parts=partition.rows
             local destination,melee,familyCount=nil,nil,0
             for family,row in pairs(parts) do
                 familyCount=familyCount+1
@@ -227,7 +269,8 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
             local index=indexByGUID[destination]
             local pos=position(guid)
             if not index or not pos then return nil,"Source destination unavailable" end
-            local source={guid=guid,key=guid,name=tostring(record.label or record.rule or guid),
+            local source={guid=guid,key=partition.key,part=partition.part,name=tostring(record.label or record.rule or guid),
+                dodgeConditional=record.dodgeCount~=nil,
                 kind="card",resources={},details={},attack=0,ranged=0,siege=0,block=0,move=0,psychicInfluence=0}
             if melee then source.planningMeleeOnly=true end
             for key,amount in pairs(record.resources or {}) do
@@ -235,7 +278,9 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
                 if amount>0 then
                     local field=fieldMap[key]
                     local row=parts[field and field.family or key]
-                    if not row then return nil,"Mixed or noncombat source" end
+                    if not row then
+                        if not record.splitTargets or not field or not rows[guid][field.family] then return nil,"Mixed or noncombat source" end
+                    else
                     if key=="move" and row.family=="move" and row.resources.move==amount then
                         if record.moveRole~="combat" or not movement.cumbersome(rawEntries[destination]) then
                             return nil,"Illegal Combat Move destination"
@@ -269,20 +314,26 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
                     source.details[#source.details+1]={key=key,family=field.family,typeKey=field.typeKey,
                         text=field.type.." "..amount,amount=amount,icon=field.icon}
                     end
+                    end
                 end
             end
             snapshot.sources[#snapshot.sources+1]=source
-            snapshot.targets[guid]=destination
-            snapshot.explicit[guid]=true
-            snapshot.positions[guid]={pos.x or pos[1],pos.y or pos[2],pos.z or pos[3]}
+            snapshot.targets[partition.key]=destination
+            snapshot.explicit[partition.key]=true
+            snapshot.positions[partition.key]={pos.x or pos[1],pos.y or pos[2],pos.z or pos[3]}
             allocated[index].sources[#allocated[index].sources+1]=source
+            end
         elseif record.resources then
             for key,value in pairs(record.resources) do
                 if type(value)=="number" and value>0 and fieldMap[key] then return nil,"Missing combat source" end
             end
         end
     end
-    for guid in pairs(rows) do if not snapshot.targets[guid] then return nil,"Missing source record" end end
+    for guid in pairs(rows) do
+        if not snapshot.targets[guid] and not (snapshot.targets[guid.."#block"] and snapshot.targets[guid.."#attack"]) then
+            return nil,"Missing source record"
+        end
+    end
     table.sort(snapshot.sources,function(a,b) return a.key<b.key end)
     for _,target in ipairs(allocated) do table.sort(target.sources,function(a,b) return a.key<b.key end) end
     -- Mirror automatic Psychic allocation's minimum successful spend.

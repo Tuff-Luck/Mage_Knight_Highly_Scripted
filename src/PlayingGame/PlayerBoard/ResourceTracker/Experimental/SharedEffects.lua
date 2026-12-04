@@ -13,7 +13,7 @@ local allowed={normal=true,powered=true,normalChoices=true,poweredChoices=true,n
     poweredPartial=true,partial=true,normalTrackerNeutral=true,
     fameRep=true,interactionReward=true,manualSecondary=true,terrainEffects=true,enemyEffect=true,
     separateEffectTarget=true,separateEffectTargetAllSides=true,
-    dodgeAttackSplit=true,conditionalAttackNoWounds=true}
+    dodgeAttackSplit=true,conditionalAttackNoWounds=true,poweredTargetBonuses=true}
 local sideOptions={{move=1},{block=1},{attack=1},{influence=1}}
 function M.ruleAllowed(rule)
     if type(rule)~="table" then return false end
@@ -60,6 +60,9 @@ function M.new(choices,physical,day,allowLinks)
         local allowedRule=M.ruleAllowed
         if allowLinks then allowedRule=M.linkedRuleAllowed end
         if not allowedRule(rule) then return false,{},false end
+        -- Basic Tempered Steel has genuine split targets. Its powered
+        -- enemy-dependent bonuses require a different production pass.
+        if rule.poweredTargetBonuses and powered then return false,{},true end
         local guid=card.guid
         local boost,links,discarded,paid=nil,{},false,false
         if allowLinks and linkState then
@@ -96,17 +99,24 @@ function M.new(choices,physical,day,allowLinks)
         if spec or deferred then return false,{},true end
         -- Do not export rewards, conditional combat metadata, or terrain effects.
         local amounts,found={},false
+        local split
+        if selected and selected.splitTargets then
+            if not result.complete or result.compositeAction or #links>0 or discarded
+                or #selected.splitTargets~=2 or selected.splitTargets[1]~="block"
+                or selected.splitTargets[2]~="attack" then return false,{},true end
+            split=true
+        end
         for key,value in pairs(result.resources or {}) do
             if keys[key] and type(value)=="number" and value>=0 then
                 amounts[key]=value found=true
-            elseif key~="key" then
+            elseif key~="key" and not (split and (key=="splitTargets" or key=="stackedIcons" or key=="icon")) then
                 -- Unsupported selected effect is not a valid numeric estimate.
                 return false,{},true
             end
         end
         local partial=rule.fameRep~=nil or rule.interactionReward~=nil
             or rule.manualSecondary~=nil or rule.terrainEffects~=nil or rule.partial==true
-        return found,amounts,partial
+        return found,amounts,partial,nil,nil,nil,split
     end
 end
 return M

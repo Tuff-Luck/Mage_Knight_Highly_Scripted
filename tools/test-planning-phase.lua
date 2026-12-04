@@ -208,3 +208,21 @@ local mixed=assert(effectSnapshot({{guid="mixed",posture="upright",resources={bl
     {["mixed#block"]="a#block",["mixed#attack"]="a#attack"},{normal={block=4,attack=2}}))
 assert(#mixed.sources==1 and mixed.sources[1].attack==2 and mixed.sources[1].block==4)
 print("Shared effect and mixed numeric reconstruction fixtures passed")
+
+-- Basic printed split must preserve the two distinct production keys.
+local splitRule={normalChoices={{block=2,attack=1,splitTargets={"block","attack"}}},
+    poweredTargetBonuses={}}
+local split=assert(effectSnapshot({{guid="steel",posture="upright",powered=false,
+    resources={block=2,attack=1},splitTargets=true}},
+    {["steel#block"]="a#block",["steel#attack"]="a#attack"},splitRule))
+assert(#split.sources==2 and split.targets["steel#block"]=="a" and split.targets["steel#attack"]=="a")
+assert(not split.targets.steel)
+local dodgeRule={normal={attack=1},powered={attack=2},enemyEffect={normal={attackReduce=2},powered={attackReduce=4}},
+    dodgeAttackSplit=true,conditionalAttackNoWounds=true,separateEffectTargetAllSides=true}
+local dodge=assert(effectSnapshot({{guid="dodge",posture="upright",powered=true,
+    resources={attack=2},enemyEffect={attackReduce=4},dodgeCount=2}},
+    {["dodge#effect1"]="a#effect1",["dodge#effect2"]="a#effect2",["dodge#attack"]="a#attack"},dodgeRule))
+assert(dodge.targets["dodge#effect1"]=="a" and dodge.targets["dodge#effect2"]=="a")
+assert(#dodge.enemyEffects.a.attackReductions==2 and dodge.coopDodgeSources.dodge==2)
+assert(dodge.objectKeys.dodge and dodge.sources[1].dodgeConditional)
+print("Printed split and Dodge conditional snapshot fixtures passed")
