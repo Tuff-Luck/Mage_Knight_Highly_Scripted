@@ -211,7 +211,7 @@ local function offensiveChoices(choices)
     return options
 end
 
-function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
+function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana)
     if not lock or not receipt or receipt.status~="complete"
         or lock.coopLateNewAllowed~=true or type(lock.coopPreDamageObjects)~="table"
         or lock.coopPreDamageObjects[guid] or (lock.objectKeys or {})[guid]
@@ -219,7 +219,7 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         or not data then return nil end
     local name=type(data.name)=="table" and data.name[1] or data.name or guid
     if posture=="sideways" then
-        if mana or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
+        if mana or blackMana or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
         return {family="attack",posture="sideways",name=name,resources={attack=1},amount=1}
     end
     local spell=data.cardType=="Spell"
@@ -227,8 +227,8 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         or (not spell and data.cardType~="Starting" and data.cardType~="Advanced Action")
         or type(rule)~="table" then return nil end
     for key in pairs(rule) do
-        -- A single ordinary casting token cannot activate a stronger Spell
-        -- choice. Only fixed, independent normal effects are admitted here.
+        -- Only fixed, independent Spell effects are admitted here; choices
+        -- and conditional effects require their own payment/effect policy.
         if key~="normal" and key~="powered" and key~="normalChoices"
             and not (key=="poweredChoices")
             and not (not spell and key=="normalPartial")
@@ -236,7 +236,10 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
             and not (not spell and key=="blockedEnemyAttackBonus") then return nil end
     end
     local effect=rule.normal
-    if spell and (not mana or rule.normalChoices) then return nil end
+    if spell and (not mana or rule.normalChoices or (blackMana and rule.poweredChoices)) then return nil end
+    if blackMana and (not spell or day~=false or blackMana.color~="Black"
+        or not blackMana.guid or blackMana.guid==mana.guid
+        or (blackMana.kind~="Dice" and blackMana.kind~="Figurine")) then return nil end
     if not spell and not mana and rule.normalTrackerNeutral then return nil end
     if mana then
         if not ({Red=true,Blue=true,White=true,Green=true,Gold=true})[mana.color] then return nil end
@@ -247,11 +250,13 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         end
         if not matched or not mana.guid or (mana.kind~="Dice" and mana.kind~="Figurine") then return nil end
         if spell then
-            -- The physical proof contains only one token. Never treat
-            -- Black (or a virtual Mana Storm wildcard) as casting mana.
-            if not ({Red=true,Blue=true,White=true,Green=true,Gold=true})[mana.color] then return nil end
-            local cast,strong=payment.ordinarySpellRoles({mana},day~=true)
-            if not cast or strong then return nil end
+            -- A stronger ordinary Spell requires a distinct physical Black
+            -- token, not a virtual wildcard or a second casting token.
+            local payments={mana}
+            if blackMana then payments[2]=blackMana end
+            local cast,strong=payment.ordinarySpellRoles(payments,day==false)
+            if not cast or strong~=(blackMana~=nil) then return nil end
+            if strong then effect=rule.powered end
         else
             effect=rule.powered
         end
@@ -283,6 +288,10 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
     vector.posture="upright"
     vector.name=name
     vector.mana=mana and M.copy(mana) or nil
+    if spell then
+        vector.spell=true
+        vector.blackMana=blackMana and M.copy(blackMana) or nil
+    end
     if selected then
         vector.choice=selected.key
         vector.options=options
@@ -307,6 +316,25 @@ function M.matchesLateChoicePayment(proof,guid,powered,usedMana,powerColors)
     if count~=1 or not powerColors or powerColors[mana.color]~=true then return false end
     for color in pairs(powerColors) do if color~=mana.color then return false end end
     return true
+end
+
+-- A normal/strong Spell proof must match the actual production cast,
+-- side and complete set of assigned physical mana GUIDs.
+function M.matchesLateSpellPayment(proof,guid,record,usedMana)
+    if not proof or not proof.spell or not proof.mana or not record
+        or record.spellCastPaid~=true or (record.powered==true)~=(proof.blackMana~=nil) then return false end
+    local expected={[proof.mana.guid]=true}
+    if proof.blackMana then
+        if expected[proof.blackMana.guid] then return false end
+        expected[proof.blackMana.guid]=true
+    end
+    for token,owner in pairs(usedMana or {}) do
+        if owner==guid then
+            if not expected[token] then return false end
+            expected[token]=nil
+        end
+    end
+    return next(expected)==nil
 end
 
 function M.lateCardChoiceRows(proofs)
@@ -343,6 +371,41 @@ function M.lateManaAvailable(state,seat,guid,kind)
     if claim and claim.round==state.currentRound then return false end
     return kind~="Dice" or policy.sourcePaymentReady(state,seat,guid)
 end
+-- Shared settled-card payment observation for private preview and handover.
+-- A Spell may have one casting token and one Black token, in either order.
+-- Everything else retains the original one-token independent-card limit.
+function M.observeLateCardPayment(state,seat,obj,zone,objects,posture,spell,physical,skills)
+    if not obj or not zone or obj.type~="Card" or obj.is_face_down
+        or not physical.readyForXZ(obj) or physical.cardPosture(obj)~=posture
+        or not physical.zoneFootprintContainsXZ(obj,zone) then return false end
+    local footprint=physical.footprint(obj)
+    local mana,black=nil,nil
+    for _,other in ipairs(objects or {}) do
+        if other.guid~=obj.guid and (other.type=="Card" or other.type=="Dice"
+            or physical.manaColor(other)~=nil or (skills or {})[other.guid])
+            and physical.overlaps(footprint,physical.footprint(other)) then
+            local color=physical.readyForXZ(other) and physical.manaColor(other)
+            if posture~="upright" or not color or (other.type~="Dice" and other.type~="Figurine")
+                or not physical.zoneFootprintContainsXZ(other,zone)
+                or not M.lateManaAvailable(state,seat,other.guid,other.type) then return false end
+            for _,card in ipairs(objects or {}) do
+                if card.guid~=obj.guid and card.type=="Card"
+                    and physical.overlaps(physical.footprint(card),physical.footprint(other)) then return false end
+            end
+            local token={guid=other.guid,color=color,kind=other.type}
+            if spell and color=="Black" then
+                if black then return false end
+                black=token
+            else
+                if mana then return false end
+                mana=token
+            end
+        end
+    end
+    if black and not mana then return false end
+    return true,mana,black
+end
+
 function M.committedLateProofs(lock,receipt)
     local proofs={}
     for guid,proof in pairs(lock.coopLateCards or {}) do proofs[guid]=proof end
