@@ -443,3 +443,7 @@ GitHub Actions Lua 5.2 validation at 17768a6 completed with 22 failing regressio
 ### Integration audit: second corrective pass
 
 CI at b7f4684 passed 148 of 159 Lua regression files (11 remaining failures versus 22 at 17768a6). Repair the malformed numeric snapshot fixture, use the actual RangeResult and RangePhasePolicy dependencies in isolated production wrappers, extract definition tables at their own closing delimiter, and register the two intentionally exposed coordinator functions in the assembly test. The failing Expose fixture used the same GUID for two different enemies; give the second enemy its own GUID without weakening the armour/Attack assertions. Guard the experimental reconstruction call against an unexpected error: retain the reversible planning display and record the reason without publishing a production snapshot. Independent physical Give Wounds remains disabled. New CI results and actual TTS behavior still require verification.
+
+### Integration audit: third corrective pass
+
+CI at 1f68b319 passed 156 of 159 Lua regression files. The remaining three failures were definition-table extraction in the action-link and Skill fixtures, and the public coordinator allowlist. Extract the balanced table constructor independent of line indentation and register both production highlight ownership/color functions explicitly; retain the private-helper and unexpected-public-function assertions. This pass changes fixtures and documentation only. Keep public independent Give Wounds disabled until a successful full validation and live TTS checks.
