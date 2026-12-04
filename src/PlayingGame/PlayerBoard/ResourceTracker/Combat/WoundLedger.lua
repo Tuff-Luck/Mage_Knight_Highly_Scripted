@@ -86,6 +86,10 @@ local function coopReceiptMatches(state,order,ledger)
     return true
 end
 
+function M.validCoopReceipt(state,order,ledger)
+    return state~=nil and coopReceiptMatches(state,order,ledger)
+end
+
 local function promote(state,order,ledger)
     if not coopReceiptMatches(state,order,ledger) then return nil end
     local scope=ledger.coopCommit.scope

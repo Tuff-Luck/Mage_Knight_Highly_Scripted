@@ -1946,7 +1946,7 @@ end
 -- Wound/Poison bag draws. Each successful card is acknowledged by GUID.
 -- The selected manual bag retains its own template; calculated costs use
 -- the player's normal Wound bag.
-function combatDealCalculatedWounds(seat,allocations,onCard,onDone,sourceBag)
+function combatDealCalculatedWounds(seat,allocations,onCard,onDone,sourceBag,canContinue)
     local bag=sourceBag
     if bag==nil then
         for _,obj in ipairs(getObjects()) do
@@ -1972,6 +1972,13 @@ function combatDealCalculatedWounds(seat,allocations,onCard,onDone,sourceBag)
         index=index+1
         local entry=queue[index]
         if entry==nil then if onDone then onDone(true) end return end
+        if canContinue then
+            local ok,allowed=pcall(canContinue)
+            if not ok or allowed~=true then
+                if onDone then onDone(false,"Wound delivery authorization changed") end
+                return
+            end
+        end
         local hand=entry.to=="hand"
         local position=hand and {(seat*40)-91,2.98+0.08*((index-1)%5),-48.40}
             or {(seat*40)-110.54,2+0.08*((index-1)%5),-43.20}

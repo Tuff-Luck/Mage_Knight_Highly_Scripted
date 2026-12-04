@@ -435,6 +435,12 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     for guid in pairs(unitSources) do snapshot.objectKeys[guid]=true end
     snapshot.defenseOutcome=preparation.defenseOutcome(items)
     snapshot.attackDiscards={}
+    snapshot.coopManaPayments=phase.copy(lock.coopDefence.payments or {})
+    -- An empty, fully observed mana assignment is the only supported
+    -- physical-payment case for the initial delivery transaction.
+    snapshot.coopPaymentVerified=result.manaEvaluated==true and not result.manaDeferred
+        and not result.unitManaDeferred and not next(result.manaAssigned or {})
+        and not next(result.unitManaOwners or {})
     return snapshot
 end
 return M

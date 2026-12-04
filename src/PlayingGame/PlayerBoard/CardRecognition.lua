@@ -3060,6 +3060,44 @@ function resourceCardsApplyCombatWounds(player,onComplete,transaction)
     return true
 end
 
+-- Internal bridge for the independently observed co-op plan. No public
+-- button invokes this until physical payment and handover tests pass.
+function resourceCardsStartCoopWoundDelivery(seat,color,readFresh,onComplete)
+    if type(readFresh)~="function" or type(color)~="string" then return false end
+    local delivery=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundDelivery")
+    return delivery.start(gStates,turnOrder,seat,color,readFresh,{
+        busy=function() return combatConfig.woundApplying or combatConfig.woundTransactionPending
+            or combatConfig.woundConfirmation~=nil end,
+        authorize=function(s,c) return resourceCardsCoopPlanningIndex(s,c)~=nil end,
+        canRewind=function() return type(storeRewindState)=="function"
+            and type(rewindTransactionStart)=="function" and type(rewindTransactionCanStartFresh)=="function"
+            and rewindTransactionCanStartFresh() end,
+        setBusy=function(value) combatConfig.woundTransactionPending=value end,
+        startRewind=function(callback,owner,failed) return rewindTransactionStart(callback,owner,failed) end,
+        finishRewind=function(owner)
+            if rewindTransactionOwnerActive and rewindTransactionOwnerActive(owner) then rewindTransactionFinish(owner) end
+        end,
+        deal=function(s,allocations,onCard,onDone,guard)
+            combatDealCalculatedWounds(s,allocations,onCard,onDone,nil,guard)
+        end,
+        settle=function(guids,done)
+            if next(guids)==nil then done(true) return end
+            safeWaitFrames("PlayerBoard.CardRecognition",function()
+                safeWaitCondition("PlayerBoard.CardRecognition",function() done(true) end,function()
+                    for guid in pairs(guids) do
+                        local obj=getObjectFromGUID(guid)
+                        if obj and (obj.resting==false or (obj.isSmoothMoving and obj.isSmoothMoving())) then return false end
+                    end
+                    return true
+                end,45,function() done(false) end)
+            end,3)
+        end,
+        done=function(success,reason)
+            if not success then safeBroadcastToColor("Co-op Wounds: "..tostring(reason),color,warningColor) end
+            if onComplete then onComplete(success,reason) end
+        end})
+end
+
 -- A soft two-click acknowledgement also works if the tracker was minimized.
 -- An in-progress physical transfer is always held until its queue finishes.
 function combatWoundsEndTurnReminder(color)
@@ -3083,14 +3121,20 @@ function combatWoundsEndTurnReminder(color)
             color,warningColor)
         return true
     end
-    local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
-    local ledger=current~=nil and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,current.seatPos) or nil
-    if current==nil or ledger==nil or ledger.seat~=current.seatPos then return false end
     if combatConfig.woundApplying then
         safeBroadcastToColor("Combat consequences are still being applied. Finish before ending combat.",
             color,warningColor)
         return true
     end
+    for _,other in pairs(gStates and gStates.combatWoundApplicationsBySeat or {}) do
+        if other.coopCommit and other.coopCommit.status=="applying" then
+            safeBroadcastToColor("A cooperative damage receipt is incomplete. Finish it or use Rewind Time before ending combat.",color,warningColor)
+            return true
+        end
+    end
+    local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
+    local ledger=current~=nil and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,current.seatPos) or nil
+    if current==nil or ledger==nil or ledger.seat~=current.seatPos then return false end
     if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then
         local seat=current.seatPos
         local pending=trackerPrivate.pendingSeatRender~=nil and trackerPrivate.pendingSeatRender[seat]~=nil
