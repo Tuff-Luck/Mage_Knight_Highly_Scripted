@@ -322,7 +322,7 @@ local poweredData={cardType="Starting",color="Red"}
 local red={guid="mana",color="Red",kind="Dice"}
 local stronger=assert(latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",red,true))
 assert(stronger.amount==4 and stronger.resources.attackFire==4 and stronger.mana.guid=="mana")
-assert(not latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",nil,true))
+assert(latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",nil,true).choice=="attack")
 local gold={guid="gold",color="Gold",kind="Dice"}
 assert(latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",gold,true))
 assert(not latePhase.newLateCard(locked,receipt2,"strong",poweredData,poweredRule,"upright",gold,false))
@@ -405,3 +405,40 @@ assert(spellPreview.enemies[3].rangeDefeat and spellPreview.enemies[1].armour==5
 assert(#spellPreview.attackRows==1 and spellPreview.attackRows[1].target.phase=="attack")
 assert(spellRules.spellSnowstorm.normal.rangedIce==5 and spellRules.spellSnowstorm.powered.siegeIce==8)
 print("Ordinary late Spell casting and committed melee projection passed")
+
+-- New normal Deed choices use the production catalogue's stable IDs.
+-- The static definitions are evaluated independently of the live tracker.
+local defsEnv={}
+setmetatable(defsEnv,{__index=_G})
+assert(loadfile("src/Data.lua","t",defsEnv))()
+local versatility=assert(defsEnv.cardResourceDefinitions.battleVersatility)
+local choiceData={cardType="Advanced Action",color={"Red"}}
+local choiceReceipt={status="complete",scope=scope2}
+local choiceLock={coopLateNewAllowed=true,coopPreDamageObjects={}}
+local proof=assert(policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright"))
+assert(proof.choice=="attack" and proof.amount==2 and #proof.options==2)
+choiceReceipt.lateAddedCards={versatile=proof}
+local choiceRows=policy.lateCardChoiceRows(choiceReceipt.lateAddedCards)
+assert(#choiceRows==1 and choiceRows[1].lateCard and choiceRows[1].selected=="attack")
+assert(not policy.selectLateCardChoice(choiceReceipt,choiceRows[1],"block"))
+assert(policy.selectLateCardChoice(choiceReceipt,choiceRows[1],"ranged"))
+local changed=assert(policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright"))
+assert(changed.choice=="ranged" and changed.amount==1 and changed.family=="ranged" and not changed.resources.block)
+assert(proof.choice=="attack" and proof.resources.attack==2)
+choiceReceipt.lateAddedCards.versatile=changed
+local fakeRow={lateCard=true,guid="missing",options={{key="attack"}}}
+assert(not policy.selectLateCardChoice(choiceReceipt,fakeRow,"attack"))
+choiceReceipt.status="applying"
+assert(not policy.selectLateCardChoice(choiceReceipt,choiceRows[1],"attack"))
+choiceReceipt.status="complete"
+assert(not policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright",red,true))
+assert(not policy.newLateCard(choiceLock,choiceReceipt,"linked",choiceData,defsEnv.cardResourceDefinitions.improvisation,"upright"))
+assert(not policy.newLateCard(choiceLock,choiceReceipt,"wound",choiceData,defsEnv.cardResourceDefinitions.bloodRage,"upright"))
+local rage=assert(policy.newLateCard(choiceLock,choiceReceipt,"rage",choiceData,defsEnv.cardResourceDefinitions.rage,"upright"))
+assert(rage.choice=="attack" and rage.amount==2 and #rage.options==1)
+assert(#policy.lateCardChoiceRows({rage=rage})==0)
+choiceReceipt.lateCardChoices.versatile="block"
+assert(policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright").choice=="attack")
+choiceLock.coopPreDamageObjects.versatile=true
+assert(not policy.newLateCard(choiceLock,choiceReceipt,"versatile",choiceData,versatility,"upright"))
+print("Committed independent normal Deed choice policy passed")
