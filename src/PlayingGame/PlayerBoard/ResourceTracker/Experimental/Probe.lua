@@ -121,36 +121,14 @@ local function readBasic(context)
                 local onMat={}
                 for _,obj in ipairs(objects) do onMat[obj.guid]=obj end
                 local function physicalProof(guid,posture)
-                    local obj=onMat[guid]
-                    if not obj or obj.type~="Card" or obj.is_face_down
-                        or not physical.readyForXZ(obj) or physical.cardPosture(obj)~=posture
-                        or not physical.zoneFootprintContainsXZ(obj,zone) then return false end
-                    -- Only the previously verified unpowered, independent
-                    -- card is counted. Overlapping cards/mana/Skills might
-                    -- change the resource vector; defer rather than guess.
-                    local footprint=physical.footprint(obj)
-                    local mana=nil
-                    for _,other in ipairs(objects) do
-                        if other.guid~=guid and (other.type=="Card" or other.type=="Dice"
-                            or physical.manaColor(other)~=nil or (skillTokens or {})[other.guid])
-                            and physical.overlaps(footprint,physical.footprint(other)) then
-                            local color=physical.readyForXZ(other) and physical.manaColor(other)
-                            if posture~="upright" or not color or mana
-                                or not physical.zoneFootprintContainsXZ(other,zone)
-                                or not phase.lateManaAvailable(gStates,context.seat,other.guid,other.type) then return false end
-                            -- A token overlapping multiple cards is ambiguous.
-                            for _,card in ipairs(objects) do
-                                if card.guid~=guid and card.type=="Card"
-                                    and physical.overlaps(physical.footprint(card),physical.footprint(other)) then return false end
-                            end
-                            mana={guid=other.guid,color=color,kind=other.type}
-                        end
-                    end
-                    return true,mana
+                    local data=(gameCards or {})[guid]
+                    return phase.observeLateCardPayment(gStates,context.seat,onMat[guid],zone,objects,
+                        posture,data and data.cardType=="Spell",physical,skillTokens)
                 end
                 local function available(guid,proof)
-                    local ok,mana=physicalProof(guid,proof.posture)
+                    local ok,mana,black=physicalProof(guid,proof.posture)
                     return ok and fingerprint(mana)==fingerprint(proof.mana)
+                        and fingerprint(black)==fingerprint(proof.blackMana)
                 end
                 if scope and fingerprint(scope)==fingerprint(ledger.coopCommit.scope) then
                     local additions={}
@@ -159,10 +137,10 @@ local function readBasic(context)
                         local rule=data and (cardResourceDefinitions or {})[data.resourceKey]
                         if obj.type=="Card" and not obj.is_face_down and physical.readyForXZ(obj) then
                             local posture=physical.cardPosture(obj)
-                            local ok,mana=physicalProof(guid,posture)
+                            local ok,mana,black=physicalProof(guid,posture)
                             local hero=turnOrder[context.coopIndex]
                             local day=gStates.dayRound==true and hero.avatarLocation~="dungeon" and hero.avatarLocation~="tomb"
-                            local proof=ok and phase.newLateCard(ledger.phaseLock,ledger.coopCommit,guid,data,rule,posture,mana,day)
+                            local proof=ok and phase.newLateCard(ledger.phaseLock,ledger.coopCommit,guid,data,rule,posture,mana,day,black)
                             if proof then additions[guid]=proof end
                         end
                     end
