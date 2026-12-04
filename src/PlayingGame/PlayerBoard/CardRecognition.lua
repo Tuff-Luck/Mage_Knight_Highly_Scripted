@@ -2244,7 +2244,7 @@ end
 -- source and every confirmed consequence per printed attack, not hand contents.
 combatConfig.woundLedger=function(seat)
     local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
-    return storage.ensure(gStates,seat,storage.activeSeat(gStates,turnOrder))
+    return storage.ensure(gStates,seat,storage.activeSeat(gStates,turnOrder),turnOrder)
 end
 
 -- Extra Wounds from "take a Wound" card effects count toward Knockout.

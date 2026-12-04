@@ -131,6 +131,7 @@ function coopAssaultPendingCombat()
 end
 
 clearCoopAssaultRuntime=function(keepAssignments)
+	require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").clearCoop(gStates)
 	gStates.coopAssaultPhase=nil
 	gStates.coopCombatHandoffReady=nil
 	if keepAssignments~=true then

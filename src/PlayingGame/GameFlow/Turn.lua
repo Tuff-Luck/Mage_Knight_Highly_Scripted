@@ -266,9 +266,9 @@ function startOfTurn()
     gStates.resourceCardPlayOrder={}
     gStates.resourceCardPlaySerial=0
     gStates.resourceCardWoundSnapshots={}
-    -- New turns start fresh; a save/reload within the turn preserves the ledger.
-    gStates.combatWoundApplication=nil
-    gStates.combatWoundApplicationsBySeat=nil
+    -- Ordinary turns start fresh. Verified cooperative damage receipts
+    -- belong to their participant until the assault finishes.
+    require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").advanceTurn(gStates,turnOrder)
     gStates.zigguratPyramidEncounter=nil
 	if currentPlayer~=nil then
         currentPlayer.puppetMasterUsed=false

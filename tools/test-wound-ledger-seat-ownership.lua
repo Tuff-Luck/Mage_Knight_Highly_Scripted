@@ -47,3 +47,65 @@ local legacy=M.ensure(s,2,2)
 assert(legacy.cards.old and legacy.handDiscardApplied==false and legacy.applied~=nil)
 assert(M.peek(s,4)==nil)
 print("Wound ledger seat ownership passed")
+
+-- A production-shaped receipt is distinct from a private defence draft.
+local heroes={{seatPos=2,mage="Tovak"},{seatPos=4,mage="Krang"},{seatPos=1,mage="Goldyx"}}
+local state={turnNumber=1,currentRound=2,dayRound=true,coopAssaultPhase="combat",
+    coopAssaultType="city",coopAssaultCityGUID="city",coopAssaultInitiator=1,
+    coopAssaultParticipants={},skipTurn={}}
+local function receipt(index,guid,status)
+    local hero=heroes[index]
+    local scope={index=index,seat=hero.seatPos,hero=hero.mage,city="city",round=2,day=true,initiator=1,enemies={guid}}
+    state.coopAssaultParticipants[index]={planningCityScope={index=index,seat=hero.seatPos,
+        hero=hero.mage,city="city",round=2,day=true,initiator=1,defenders={[guid]=true}}}
+    local ledger=M.ensure(state,hero.seatPos,2,heroes)
+    ledger.coopCommit={scope=scope,status=status}
+    ledger.phaseLock={seat=hero.seatPos,turn=1,entries={{guid=guid,data={armour=3}}},
+        sources={},sourceKeys={},objectKeys={},damageResults={},defenseOutcome={},
+        targets={},joined={},damage={targets={}}}
+    ledger.hasPreview=true
+    ledger.preview={[guid..":1"]={hand=2,discard=2}}
+    ledger.applied[guid..":1"]={hand=1,discard=2}
+    ledger.cards[guid.."Wound"]=true
+    return ledger
+end
+local first=receipt(2,"a","applying")
+local second=receipt(3,"b","complete")
+local oldActive=M.ensure(state,2,2,heroes)
+local unrelated=M.ensure(state,3,2,heroes)
+unrelated.hasPreview=true
+state.turnNumber=2 state.skipTurn[2]=true
+assert(M.advanceTurn(state,heroes)==first)
+assert(M.peek(state,4)==first and M.peek(state,1)==second and not M.peek(state,3))
+assert(not M.peek(state,2) and first.phaseLock.turn==2 and first.applied["a:1"].hand==1)
+assert(first.cards.aWound and first.coopCommit.status=="applying")
+assert(M.ensure(state,4,4,heroes)==first and M.advanceTurn(state,heroes)==first)
+state.turnNumber=3 state.skipTurn[3]=true
+assert(M.advanceTurn(state,heroes)==second)
+assert(second.phaseLock.turn==3 and not M.peek(state,4))
+assert(second.cards.bWound and second.applied["b:1"].discard==2)
+M.clearCoop(state)
+assert(not M.peek(state,1))
+-- Simulate the earlier UI ensure path, without allowing unverified
+-- or nonproduction snapshots to be treated as authoritative.
+state.turnNumber=1 state.skipTurn={}
+first=receipt(2,"a","complete")
+state.turnNumber=2 state.skipTurn[2]=true
+assert(M.ensure(state,4,4,heroes)==first)
+assert(M.advanceTurn(state,heroes)==first)
+M.clearTurn(state)
+state.turnNumber=1 state.skipTurn={}
+first=receipt(2,"a","complete")
+first.coopCommit.scope.city="wrong"
+state.turnNumber=2 state.skipTurn[2]=true
+assert(not M.advanceTurn(state,heroes) and not M.peek(state,4))
+state.turnNumber=1 state.skipTurn={}
+first=receipt(2,"a","complete")
+first.phaseLock={seat=4,turn=1,damage={items={}}}
+state.turnNumber=2 state.skipTurn[2]=true
+assert(not M.advanceTurn(state,heroes))
+state.turnNumber=1 state.skipTurn={}
+first=receipt(2,"a","complete")
+state.turnNumber=2
+assert(not M.advanceTurn(state,heroes),"Missing skip marker cannot promote")
+print("Co-op wound receipt retention, promotion and retirement passed")
