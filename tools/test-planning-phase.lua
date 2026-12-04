@@ -485,3 +485,73 @@ assert(policy.matchesLateChoicePayment(reverted,"versatile",nil,{},nil))
 assert(not policy.matchesLateChoicePayment(reverted,"versatile",nil,used,nil))
 assert(not policy.matchesLateChoicePayment(reverted,"versatile",true,{},nil))
 print("Committed powered Deed choices and exact payment matching passed")
+
+-- Strong ordinary Spells require two independent physical payments.
+local black={guid="night",kind="Dice",color="Black"}
+local strongSnow=assert(policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,
+    "upright",blue,false,black))
+assert(strongSnow.spell and strongSnow.family=="siege" and strongSnow.amount==8
+    and strongSnow.resources.siegeIce==8 and strongSnow.resources.rangedIce==nil)
+assert(strongSnow.mana.guid==blue.guid and strongSnow.blackMana.guid==black.guid)
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",blue,true,black))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",blue,nil,black))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",nil,false,black))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",gold,false,black))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",blue,false,
+    {guid=blue.guid,kind="Dice",color="Black"}))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,spellRules.spellSnowstorm,"upright",blue,false,
+    {guid="other",kind="Dice",color="StormBlack"}))
+assert(not policy.newLateCard(lateLock,lateReceipt,"snow",snow,withStrongChoice,"upright",blue,false,black))
+assert(not policy.newLateCard(lateLock,lateReceipt,"bolt",snow,spellRules.spellManaBolt,"upright",blue,false,black))
+assert(not policy.newLateCard(powerLock,powerReceipt,"versatile",choiceData,versatility,"upright",red,false,black))
+local spellUsed={[blue.guid]="snow",[black.guid]="snow"}
+local spellRecord={spellCastPaid=true,powered=true}
+assert(policy.matchesLateSpellPayment(strongSnow,"snow",spellRecord,spellUsed))
+assert(not policy.matchesLateSpellPayment(strongSnow,"snow",{spellCastPaid=true,powered=false},spellUsed))
+assert(not policy.matchesLateSpellPayment(strongSnow,"snow",{spellCastPaid=false,powered=true},spellUsed))
+assert(not policy.matchesLateSpellPayment(strongSnow,"snow",spellRecord,{[blue.guid]="snow"}))
+assert(not policy.matchesLateSpellPayment(strongSnow,"snow",spellRecord,{[blue.guid]="snow",other="snow"}))
+assert(not policy.matchesLateSpellPayment(strongSnow,"snow",spellRecord,{[blue.guid]="snow",[black.guid]="other"}))
+assert(not policy.matchesLateSpellPayment(strongSnow,"snow",spellRecord,{[blue.guid]="snow",[black.guid]="snow",extra="snow"}))
+assert(policy.matchesLateSpellPayment(spellProof,"snow",{spellCastPaid=true},{[blue.guid]="snow"}))
+assert(not policy.matchesLateSpellPayment(spellProof,"snow",spellRecord,spellUsed))
+local strongReceipt={status="complete",scope=scope2,lateAddedCards={snow=strongSnow},lateTargets={["snow#siege"]="b"}}
+local strongPreview=assert(combat.committedAttackPreview(locked,strongReceipt,scope2,function(guid) return guid=="snow" end))
+assert(strongPreview.enemies[1].attack==0 and strongPreview.enemies[2].attack==8)
+assert(strongPreview.enemies[3].rangeDefeat and strongPreview.enemies[1].armour==5)
+assert(strongPreview.attackRows[1].target.phase=="attack")
+-- Physical observation is shared between private preview and active handover.
+local mat={}
+local spellObj={guid="snow",type="Card",x=0}
+local castObj={guid=blue.guid,type=blue.kind,color=blue.color,x=0}
+local powerObj={guid=black.guid,type=black.kind,color=black.color,x=0}
+local physical={
+    readyForXZ=function(obj) return not obj.moving end,
+    cardPosture=function(obj) return obj.posture or "upright" end,
+    zoneFootprintContainsXZ=function(obj,zone) return zone==mat and not obj.outside end,
+    footprint=function(obj) return obj.x end,
+    overlaps=function(a,b) return math.abs(a-b)<1 end,
+    manaColor=function(obj) return obj.color end
+}
+local function observe(list,spell,state)
+    return policy.observeLateCardPayment(state or {},2,spellObj,mat,list,"upright",spell,physical,{})
+end
+local ok,castToken,powerToken=observe({spellObj,powerObj,castObj},true)
+assert(ok and castToken.guid==blue.guid and powerToken.guid==black.guid)
+ok,castToken,powerToken=observe({spellObj,castObj,powerObj},true)
+assert(ok and castToken.guid==blue.guid and powerToken.guid==black.guid)
+assert(not observe({spellObj,castObj,powerObj},false))
+assert(not observe({spellObj,powerObj},true))
+assert(not observe({spellObj,castObj,powerObj,{guid="extra",type="Dice",color="Black",x=0}},true))
+assert(not observe({spellObj,castObj,powerObj,{guid="extra",type="Dice",color="Blue",x=0}},true))
+assert(not observe({spellObj,castObj,powerObj,{guid="otherCard",type="Card",x=0.8}},true))
+assert(not observe({spellObj,castObj,powerObj},true,{coopAssaultDice={black.guid}}))
+powerObj.moving=true
+assert(not observe({spellObj,castObj,powerObj},true))
+powerObj.moving=nil
+powerObj.outside=true
+assert(not observe({spellObj,castObj,powerObj},true))
+powerObj.outside=nil
+ok,castToken,powerToken=observe({spellObj,castObj},true)
+assert(ok and castToken.guid==blue.guid and powerToken==nil)
+print("Committed stronger Spell payment, physical observation and melee projection passed")
