@@ -50,6 +50,13 @@ function manaSourceMarkDieUsedForCurrentTurn(dieGUID,sourceGUID)
     if gStates==nil or gStates.firstStarted~=true or dieGUID==nil then return end
     if scriptedSourceReturns[dieGUID] or coopMana.heldForReturn(gStates,dieGUID) then return end
     local mapped=(gStates.manaMirror or {})[dieGUID]
+    -- Destruction of the real die by a successful mirror claim can emit a
+    -- real-Source zone exit. That is not a second player's consumption.
+    if not mapped then
+        for physical,record in pairs(gStates.sourceDiceSpentByGUID or {}) do
+            if physical~=dieGUID and record.source==dieGUID then return end
+        end
+    end
     if not manaSourceDieGUID(dieGUID) and not mapped then return end
     local active=turnOrder~=nil and turnOrder[gStates.turnNumber] or nil
     local seat=sourcePickupSeats[dieGUID] or mirrorOwnerSeats[dieGUID] or (active and active.seatPos)
@@ -339,7 +346,6 @@ function mirrorSourceUpdate(from)
 	for _, die in ipairs(sourceDice) do
 		currentSourceGUIDs[die.manaDie]=true
 		spentSourceDice[die.manaDie]=nil
-		sourcePickupSeats[die.manaDie]=nil
 		if gStates.sourceDiceSpentByGUID then gStates.sourceDiceSpentByGUID[die.manaDie]=nil end
 	end
 	for guid in pairs(gStates.sourceDiceSpentByGUID or {}) do
