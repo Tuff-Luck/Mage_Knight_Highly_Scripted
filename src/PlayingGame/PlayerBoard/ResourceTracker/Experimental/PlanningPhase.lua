@@ -162,8 +162,8 @@ end
 -- The authoritative destination is the first member of the frozen group.
 -- No individual member of a joined group can receive a second allocation.
 M.committedDestinations=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CommittedDestinations").resolve
--- New late cards must be absent from the original observation, unpowered
--- and independent. A fixed normal effect is read from the real catalogue,
+-- New late cards must be absent from the original observation and
+-- independent. A fixed printed effect is read from the real catalogue,
 -- not inferred from a stale target preference.
 function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
     if not lock or not receipt or receipt.status~="complete"
@@ -176,14 +176,19 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         if mana or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
         return {family="attack",posture="sideways",name=name,resources={attack=1},amount=1}
     end
+    local spell=data.cardType=="Spell"
     if (posture and posture~="upright") or data.resourceTracked==false or data.resourceAlwaysNeutral
-        or (data.cardType~="Starting" and data.cardType~="Advanced Action")
+        or (not spell and data.cardType~="Starting" and data.cardType~="Advanced Action")
         or type(rule)~="table" then return nil end
     for key in pairs(rule) do
+        -- A single ordinary casting token cannot activate a stronger Spell
+        -- choice. Only fixed, independent normal effects are admitted here.
         if key~="normal" and key~="powered" and key~="normalChoices"
-            and key~="blockedEnemyAttackBonus" then return nil end
+            and not (spell and key=="poweredChoices")
+            and not (not spell and key=="blockedEnemyAttackBonus") then return nil end
     end
     local effect=rule.normal
+    if spell and (not mana or rule.normalChoices) then return nil end
     if mana then
         local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
         local matched=false
@@ -191,7 +196,15 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
             if payment.basicPayment(mana.color,color,day==true) then matched=true end
         end
         if not matched or not mana.guid or (mana.kind~="Dice" and mana.kind~="Figurine") then return nil end
-        effect=rule.powered
+        if spell then
+            -- The physical proof contains only one token. Never treat
+            -- Black (or a virtual Mana Storm wildcard) as casting mana.
+            if not ({Red=true,Blue=true,White=true,Green=true,Gold=true})[mana.color] then return nil end
+            local cast,strong=payment.ordinarySpellRoles({mana},day~=true)
+            if not cast or strong then return nil end
+        else
+            effect=rule.powered
+        end
     elseif rule.normalChoices then return nil end
     if type(effect)~="table" then return nil end
     if rule.blockedEnemyAttackBonus then
