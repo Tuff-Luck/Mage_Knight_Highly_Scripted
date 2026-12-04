@@ -4456,6 +4456,17 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                                 or not policy.sameLatePayment(extra,proof.effectMana)
                                 or not policy.matchesLateSpellPayment(proof,guid,(seatScan.cards or {})[guid],
                                     seatScan.defenseManaPayments) then return false end
+                        elseif proof.discardGUID then
+                            local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+                            local data=gameCards[guid]
+                            if not data or data.resourceKey~="improvisation" or not zone then return false end
+                            local ok,mana,_,_,discard=policy.observeLateCardPayment(gStates,currentSeat,obj,zone,
+                                zone.getObjects(),proof.posture,false,physical,skillTokens,false,function(id) return gameCards[id] end)
+                            local record=(seatScan.cards or {})[guid]
+                            local cost=(seatScan.cards or {})[proof.discardGUID]
+                            if not ok or discard~=proof.discardGUID or not policy.sameLatePayment(mana,proof.mana)
+                                or not record or not cost or not policy.matchesLateDiscardRecords(proof,guid,record,cost,
+                                    seatScan.defenseManaPayments) then return false end
                         elseif proof.mana then
                             local payment=proof.mana
                             local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
@@ -6821,19 +6832,23 @@ local function renderSeat(seatPos)
                     or (proof.choice and proof.effectMana and policy.matchesLateSpellPayment(proof,guid,
                         {powered=powered[guid],spellCastPaid=spellCastingPaid[guid]},usedMana)))
                 if paid and not boostBy[guid] and not repeatByTarget[guid] and not discarded[guid]
-                    and not skillLinksByTarget[guid] and not linkedCardBySource[guid]
+                    and not skillLinksByTarget[guid]
+                    and (not linkedCardBySource[guid] and not proof.discardGUID
+                        or (proof.discardGUID and policy.matchesLateDiscard(proof,guid,linkedCardBySource[guid],
+                            discarded[proof.discardGUID],hasDiscard[guid])))
                     and obj.is_face_down~=true and physical.readyForXZ(obj)
                     and cardPosture(obj)=="upright" and zone and physical.zoneFootprintContainsXZ(obj,zone) then
                     local data=gameCards[guid]
                     local rule=data and cardResourceDefinitions[data.resourceKey]
-                    local isolated,mana,black,extra=policy.observeLateCardPayment(gStates,seatPos,obj,zone,objects,
+                    local isolated,mana,black,extra,discard=policy.observeLateCardPayment(gStates,seatPos,obj,zone,objects,
                         "upright",data and data.cardType=="Spell",physical,skillTokens,
-                        data and data.resourceKey=="spellManaBolt")
-                    local same=isolated and policy.sameLatePayment(mana,proof.mana)
+                        data and data.resourceKey=="spellManaBolt",
+                        data and data.resourceKey=="improvisation" and function(id) return gameCards[id] end or nil)
+                    local same=isolated and discard==proof.discardGUID and policy.sameLatePayment(mana,proof.mana)
                         and policy.sameLatePayment(black,proof.blackMana)
                         and policy.sameLatePayment(extra,proof.effectMana)
                     local fresh=same and policy.newLateCard(ledger.phaseLock,receipt,guid,data,rule,"upright",
-                        mana,resourceCardsUsesDayMana(),black,extra)
+                        mana,resourceCardsUsesDayMana(),black,extra,discard)
                     if fresh and fresh.choice==proof.choice and fresh.family==proof.family
                         and fresh.amount==proof.amount then
                         local choice=selectedResourceByGUID[guid] or {}
