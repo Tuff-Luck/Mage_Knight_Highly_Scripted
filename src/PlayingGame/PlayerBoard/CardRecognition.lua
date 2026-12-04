@@ -1151,7 +1151,11 @@ end
 local function combatPhaseLockSources(lock,live)
     if lock==nil then return live end
     local results,byKey={},{}
-    for _,source in ipairs(live) do byKey[source.key]=source end
+    local injured={}
+    for _,unit in ipairs((lock.coopUnits or {}).consequences or {}) do
+        if unit.wounds>0 or unit.destroyed then injured[unit.guid]=true end
+    end
+    for _,source in ipairs(live) do if not injured[source.guid] then byKey[source.key]=source end end
     local frozenKeys=lock.sourceKeys or {}
     for _,original in ipairs(lock.sources or {}) do
         if frozenKeys[original.key] then
@@ -1219,10 +1223,10 @@ local function combatPhaseLockSources(lock,live)
     for _,source in ipairs(live) do
         local dodgeLimit=lock.coopDodgeSources and lock.coopDodgeSources[source.guid]
         local linked=lock.coopLinkedSources and lock.coopLinkedSources[source.guid]
-        local allowed=not (lock.coopLinkCosts or {})[source.guid]
+        local allowed=not injured[source.guid] and not (lock.coopLinkCosts or {})[source.guid]
         if linked then
             local saved=linked[source.key]
-            allowed=saved~=nil
+            allowed=allowed and saved~=nil
             for key,value in pairs(source.resources or {}) do
                 if type(value)=="number" and value>0 and (not saved or saved[key]~=value) then allowed=false end
             end
@@ -3080,6 +3084,8 @@ function resourceCardsStartCoopWoundDelivery(seat,color,readFresh,onComplete)
         deal=function(s,allocations,onCard,onDone,guard)
             combatDealCalculatedWounds(s,allocations,onCard,onDone,nil,guard)
         end,
+        preflightUnits=attackAssignmentsCoopUnitPreflight,
+        applyUnit=attackAssignmentsCoopUnitApply,
         settle=function(guids,done)
             if next(guids)==nil then done(true) return end
             safeWaitFrames("PlayerBoard.CardRecognition",function()
@@ -3090,7 +3096,7 @@ function resourceCardsStartCoopWoundDelivery(seat,color,readFresh,onComplete)
                     end
                     return true
                 end,45,function() done(false) end)
-            end,3)
+            end,18)
         end,
         done=function(success,reason)
             if not success then safeBroadcastToColor("Co-op Wounds: "..tostring(reason),color,warningColor) end

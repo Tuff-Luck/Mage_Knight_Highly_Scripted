@@ -1284,9 +1284,12 @@ function attackAssignmentsUnitPreviewSync(seat,results,selfWounds)
         or (gStates~=nil and gStates.preEndTurn==true) then return end
     previewSweepOrphans()
     local wanted={}
+    local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+    local ledger=storage.peek(gStates,seat)
+    local committed=ledger and ledger.coopCommit and ledger.coopCommit.unitApplied or {}
     for _,result in pairs(results or {}) do
         for _,entry in ipairs(result.units or {}) do
-            if entry.wounded==true and entry.unit~=nil then
+            if entry.wounded==true and entry.unit~=nil and not committed[entry.unit.guid] then
                 local guid=entry.unit.guid
                 wanted[guid]={kind=entry.destroyed and "destroyed" or
                     ((entry.wounds or 1)>1 and "poison" or "normal"),seat=seat}
@@ -1296,7 +1299,7 @@ function attackAssignmentsUnitPreviewSync(seat,results,selfWounds)
     -- Some Units wound themselves when their selected ability is used.
     -- Enemy damage takes precedence: one Unit never receives duplicate ghosts.
     for guid in pairs(selfWounds or {}) do
-        if wanted[guid]==nil then wanted[guid]={kind="normal",seat=seat} end
+        if wanted[guid]==nil and not committed[guid] then wanted[guid]={kind="normal",seat=seat} end
     end
     for guid,entry in pairs(previewWoundsByUnit) do
         local desired=wanted[guid]
@@ -1368,6 +1371,77 @@ function attackAssignmentsUnitPreviewApplyDestroyed(seat,guid)
     if preview~=nil then preview.committed=true previewWoundsByUnit[guid]=nil end
     if scheduleUnitLayoutRefresh~=nil then scheduleUnitLayoutRefresh(seat) end
     return true,movedGUIDs
+end
+
+-- Verify an off-turn Unit from its actual slot, not the active preview
+-- registry. Never allow an existing ghost to become a second wound.
+local function coopUnitPhysical(seat,decision,proof)
+    local guid=decision.guid
+    local expected=proof and proof.units and proof.units[guid]
+    if not expected or not expected.unwounded or expected.attached then return nil,"Invalid Unit proof" end
+    if previewWoundsByUnit[guid]~=nil then return nil,"Unit already has a damage preview" end
+    local layout=unitLayoutSnapshot(seat)
+    if not layout or not layout.unitSlotByGuid or not layout.unitSlotByGuid[guid] then return nil,"Unit slot changed" end
+    local state=unitLayoutResourceState(seat)
+    for _,entry in ipairs(state and state.units or {}) do
+        if entry.guid==guid then
+            local unit=entry.unit
+            local banners=(state.bannersByUnit or {})[guid]
+            if not unit or entry.ready~=expected.ready or not entry.unwounded
+                or (entry.woundCount or 0)~=expected.woundCount or (banners and next(banners))
+                or (unit.held_by_color and unit.held_by_color~="")
+                or (unit.isSmoothMoving and unit.isSmoothMoving()) then return nil,"Unit state changed" end
+            return unit
+        end
+    end
+    return nil,"Unit not owned by participant"
+end
+
+function attackAssignmentsCoopUnitPreflight(seat,decisions,proof)
+    local seen={}
+    for _,decision in ipairs(decisions or {}) do
+        if seen[decision.guid] or type(decision.wounds)~="number" or decision.wounds%1~=0
+            or decision.wounds<0 or decision.wounds>2 or (decision.destroyed and decision.wounds==0) then
+            return false,"Invalid Unit consequence"
+        end
+        seen[decision.guid]=true
+        local unit,reason=coopUnitPhysical(seat,decision,proof)
+        if not unit then return false,reason end
+        if decision.destroyed then
+            if not getObjectFromGUID(trashCan) or not unitReplacementDetachAccessories then return false,"Unit cleanup unavailable" end
+        elseif decision.wounds>0 and not previewWoundBag(seat) then return false,"Unit Wound bag missing" end
+    end
+    return true
+end
+
+-- The transaction records successful GUIDs immediately. An exception during
+-- physical mutation is deliberately not retryable without rewind/reconcile.
+function attackAssignmentsCoopUnitApply(seat,decision,proof,onTouched)
+    local unit,reason=coopUnitPhysical(seat,decision,proof)
+    if not unit then return false,reason end
+    if decision.destroyed then
+        local ok,moved=attackAssignmentsUnitPreviewApplyDestroyed(seat,decision.guid)
+        if not ok then return false,moved end
+        for _,guid in ipairs(type(moved)=="table" and moved or {}) do onTouched(guid) end
+        local zone=getObjectFromGUID(playerUnitAreas and playerUnitAreas[seat])
+        for _,obj in ipairs(zone and zone.getObjects() or {}) do
+            if obj.guid then onTouched(obj.guid) end
+        end
+        return true
+    end
+    if decision.wounds==0 then return true end
+    local bag=previewWoundBag(seat)
+    if not bag then return false,"Unit Wound bag missing" end
+    local slots=decision.wounds==2 and {1,3} or {2}
+    for _,slot in ipairs(slots) do
+        local pos=previewWoundPosition(unit,seat,slot)
+        local token=safeTakeObject("Combat.CoopUnitWounds",bag,{position=pos,smooth=false})
+        if not token or not token.guid then return false,"Unit Wound draw failed" end
+        onTouched(token.guid)
+        previewMakePermanent(token)
+        token.setPosition(pos)
+    end
+    return true
 end
 
 -- Normal Unit Wound ghosts still become official at End Turn. A Paralyzed

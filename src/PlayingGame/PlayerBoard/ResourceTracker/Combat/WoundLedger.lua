@@ -47,7 +47,8 @@ local function coopReceiptMatches(state,order,ledger)
         or not valid(scope.seat) or ledger.seat~=scope.seat
         or type(scope.index)~="number" or type(scope.enemies)~="table"
         or type(lock)~="table" or lock.seat~=scope.seat or ledger.hasPreview~=true
-        or (lock.coopUnitCommitPending==true and ledger.damageAssignmentsCommitted~=true)
+        or (receipt.status=="complete" and lock.coopUnitCommitPending==true
+            and ledger.damageAssignmentsCommitted~=true)
         or type(lock.entries)~="table" or type(lock.sources)~="table"
         or type(lock.sourceKeys)~="table" or type(lock.objectKeys)~="table"
         or type(lock.damageResults)~="table" or type(lock.defenseOutcome)~="table"

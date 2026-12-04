@@ -47,3 +47,41 @@ plan.signature="changed"
 checkpoint()
 assert(not success and not busy and storage.peek(state,3)==nil and dealt==1)
 print("Cooperative wound delivery transaction passed")
+
+-- A Unit-only commitment uses the same rewind gate and does not draw hero
+-- cards. Partial physical failure remains an applying receipt, never a new plan.
+local unit={guid="u",attackKey="a:1",wounds=2,destroyed=true,absorbed=3}
+plan.signature="unit-only"
+plan.units={unit}
+plan.ledger.preview={["a:1"]={hand=0,discard=0,destroyed={u=3}}}
+plan.ledger.previewUnitAssignments=1
+phase.coopUnits={consequences={unit},proof={units={u={unwounded=true}}},sources={}}
+phase.coopUnitCommitPending=true
+deps.preflightUnits=function(seat,units,proof)
+    assert(seat==3 and units[1].guid=="u" and proof.units.u.unwounded)
+    return true
+end
+local applied=0
+deps.applyUnit=function(seat,unit,_,touched)
+    assert(seat==3 and unit.destroyed)
+    applied=applied+1
+    touched("accessory")
+    return true
+end
+assert(M.start(state,order,3,"Red",read,deps))
+checkpoint()
+local unitReceipt=assert(storage.peek(state,3))
+assert(applied==1 and dealt==1 and unitReceipt.damageAssignmentsCommitted)
+assert(unitReceipt.applied["a:1"].destroyed.u==3 and unitReceipt.coopCommit.unitApplied.u.destroyed)
+settled(true)
+assert(success and unitReceipt.coopCommit.status=="complete")
+assert(storage.peek(state,1)==active)
+storage.clearSeat(state,3)
+deps.applyUnit=function() return false,"partial transfer" end
+assert(M.start(state,order,3,"Red",read,deps))
+checkpoint()
+settled(true)
+local failed=assert(storage.peek(state,3))
+assert(not success and failed.coopCommit.uncertain and failed.coopCommit.status=="applying")
+assert(not M.start(state,order,3,"Red",read,deps))
+print("Unit-only delivery and partial failure protection passed")
