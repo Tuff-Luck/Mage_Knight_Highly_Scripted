@@ -555,3 +555,60 @@ powerObj.outside=nil
 ok,castToken,powerToken=observe({spellObj,castObj},true)
 assert(ok and castToken.guid==blue.guid and powerToken==nil)
 print("Committed stronger Spell payment, physical observation and melee projection passed")
+
+-- Mana Bolt and Thunderbolt enumerate distinct cast, effect and power roles
+-- using the same shared resolver as the live card calculator.
+do
+    local boltData={cardType="Spell",resourceKey="spellManaBolt",color={"Blue"}}
+    local boltRule=spellRules.spellManaBolt
+    local boltLock={coopLateNewAllowed=true,coopPreDamageObjects={}}
+    local boltReceipt={status="complete",scope=scope2}
+    local function bolt(a,b,day,power)
+        return policy.newLateCard(boltLock,boltReceipt,"bolt",boltData,boltRule,"upright",a,day,power,b)
+    end
+    local basic=assert(bolt(blue,red,true))
+    assert(basic.choice=="red" and basic.family=="attack" and basic.amount==7 and basic.resources.attackColdFire==7)
+    assert(#basic.options==1 and basic.effectMana.guid==red.guid)
+    local reverse=assert(bolt(red,blue,true))
+    assert(reverse.choice==basic.choice and reverse.amount==basic.amount)
+    local strong=assert(bolt(blue,red,false,black))
+    assert(strong.amount==10 and strong.resources.attackColdFire==10 and strong.blackMana.guid==black.guid)
+    assert(not bolt(blue,red,true,black))
+    assert(not bolt(blue,nil,false,black))
+    assert(not bolt(blue,blue,true))
+    assert(not bolt(red,{guid="green",kind="Dice",color="Green"},true))
+    assert(not bolt(blue,gold,false))
+    assert(not bolt(blue,{guid="virtual",kind="Dice",color="StormGold"},true))
+    local wildcard=assert(bolt(blue,gold,true))
+    assert(#wildcard.options==4)
+    boltReceipt.lateAddedCards={bolt=wildcard}
+    local row=policy.lateCardChoiceRows(boltReceipt.lateAddedCards)[1]
+    assert(row.lateCard and policy.selectLateCardChoice(boltReceipt,row,"green"))
+    local selected=assert(bolt(blue,gold,true))
+    assert(selected.family=="siege" and selected.amount==5 and selected.resources.siegeIce==5)
+    assert(not policy.selectLateCardChoice(boltReceipt,row,"block"))
+    local white={guid="white",kind="Figurine",color="White"}
+    local whiteBolt=assert(bolt(blue,white,false,black))
+    assert(whiteBolt.choice=="white" and whiteBolt.family=="ranged" and whiteBolt.amount==9)
+    assert(policy.matchesLateSpellPayment(strong,"bolt",{powered=true,spellCastPaid=true},
+        {[blue.guid]="bolt",[red.guid]="bolt",[black.guid]="bolt"}))
+    assert(not policy.matchesLateSpellPayment(strong,"bolt",{powered=true,spellCastPaid=true},
+        {[blue.guid]="bolt",[red.guid]="other",[black.guid]="bolt"}))
+    assert(not policy.matchesLateChoicePayment(basic,"bolt",true,{[blue.guid]="bolt"},{Blue=true}))
+    local extraObj={guid=red.guid,type=red.kind,color=red.color,x=0}
+    local a,m,p,e=policy.observeLateCardPayment({},2,spellObj,mat,
+        {spellObj,extraObj,powerObj,castObj},"upright",true,physical,{},true)
+    assert(a and m.guid==blue.guid and p.guid==black.guid and e.guid==red.guid)
+    local b,m2,p2,e2=policy.observeLateCardPayment({},2,spellObj,mat,
+        {spellObj,castObj,powerObj,extraObj},"upright",true,physical,{},true)
+    assert(b and policy.sameLatePayment(m,m2) and policy.sameLatePayment(p,p2) and policy.sameLatePayment(e,e2))
+    assert(not policy.observeLateCardPayment({},2,spellObj,mat,
+        {spellObj,castObj,powerObj,extraObj,{guid="fourth",type="Dice",color="White",x=0}},
+        "upright",true,physical,{},true))
+    boltReceipt.lateAddedCards={bolt=whiteBolt}
+    boltReceipt.lateTargets={["bolt#ranged"]="b"}
+    local result=assert(combat.committedAttackPreview(locked,boltReceipt,scope2,function(guid) return guid=="bolt" end))
+    assert(result.enemies[2].attack==9 and result.enemies[3].rangeDefeat)
+    assert(result.attackRows[1].target.phase=="attack")
+end
+print("Selectable Mana Bolt/Thunderbolt distinct payment and late melee tests passed")
