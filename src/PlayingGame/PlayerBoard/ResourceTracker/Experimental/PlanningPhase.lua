@@ -211,7 +211,7 @@ local function offensiveChoices(choices)
     return options
 end
 
-function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana,effectMana)
+function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana,effectMana,discardGUID)
     if not lock or not receipt or receipt.status~="complete"
         or lock.coopLateNewAllowed~=true or type(lock.coopPreDamageObjects)~="table"
         or lock.coopPreDamageObjects[guid] or (lock.objectKeys or {})[guid]
@@ -219,7 +219,7 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana,ef
         or not data then return nil end
     local name=type(data.name)=="table" and data.name[1] or data.name or guid
     if posture=="sideways" then
-        if mana or blackMana or effectMana or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
+        if mana or blackMana or effectMana or discardGUID or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
         return {family="attack",posture="sideways",name=name,resources={attack=1},amount=1}
     end
     local spell=data.cardType=="Spell"
@@ -227,12 +227,21 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana,ef
         or (not spell and data.cardType~="Starting" and data.cardType~="Advanced Action")
         or type(rule)~="table" then return nil end
     local special=spell and data.resourceKey=="spellManaBolt" and rule.effectManaChoice
+    local discardRule=not spell and data.resourceKey=="improvisation"
+        and rule.requiredLink and rule.requiredLink.mode=="discard"
+    if discardRule then
+        if type(discardGUID)~="string" or discardGUID==guid or lock.coopPreDamageObjects[discardGUID]
+            or (lock.objectKeys or {})[discardGUID] or (lock.sourceKeys or {})[discardGUID]
+            or (lock.coopUnavailableAttack or {})[discardGUID] or (receipt.delivered or {})[discardGUID]
+            or (lock.rangeObjectKeys or {})[discardGUID] or (lock.coopLinks and (lock.coopLinks.objects or {})[discardGUID]) then return nil end
+    elseif discardGUID then return nil end
     for key in pairs(rule) do
         -- Only fixed, independent Spell effects are admitted here; choices
         -- and conditional effects require their own payment/effect policy.
         if key~="normal" and key~="powered" and key~="normalChoices"
             and not (key=="poweredChoices")
             and not (special and key=="effectManaChoice")
+            and not (discardRule and key=="requiredLink")
             and not (not spell and key=="normalPartial")
             and not (not spell and key=="normalTrackerNeutral")
             and not (not spell and key=="blockedEnemyAttackBonus") then return nil end
@@ -316,6 +325,7 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana,ef
     vector.posture="upright"
     vector.name=name
     vector.mana=mana and M.copy(mana) or nil
+    vector.discardGUID=discardGUID
     if spell then
         vector.spell=true
         vector.blackMana=blackMana and M.copy(blackMana) or nil
@@ -407,16 +417,31 @@ end
 -- Shared settled-card payment observation for private preview and handover.
 -- A Spell may have one casting token and one Black token, in either order.
 -- Everything else retains the original one-token independent-card limit.
-function M.observeLateCardPayment(state,seat,obj,zone,objects,posture,spell,physical,skills,special)
+function M.observeLateCardPayment(state,seat,obj,zone,objects,posture,spell,physical,skills,special,discardData)
     if not obj or not zone or obj.type~="Card" or obj.is_face_down
         or not physical.readyForXZ(obj) or physical.cardPosture(obj)~=posture
         or not physical.zoneFootprintContainsXZ(obj,zone) then return false end
     local footprint=physical.footprint(obj)
-    local mana,black,extra=nil,nil,nil
+    local mana,black,extra,discard=nil,nil,nil,nil
     for _,other in ipairs(objects or {}) do
         if other.guid~=obj.guid and (other.type=="Card" or other.type=="Dice"
             or physical.manaColor(other)~=nil or (skills or {})[other.guid])
             and physical.overlaps(footprint,physical.footprint(other)) then
+            if discardData and posture=="upright" and other.type=="Card" then
+                local data=discardData(other.guid)
+                if discard or not data or data.full~=nil or not ({Starting=true,["Advanced Action"]=true,Spell=true})[data.cardType]
+                    or other.is_face_down or not physical.readyForXZ(other) or physical.cardPosture(other)~="discard"
+                    or not physical.zoneFootprintContainsXZ(other,zone)
+                    or (other.getGMNotes and (other.getGMNotes()=="Quest" or other.getGMNotes()=="Wound")) then return false end
+                local area=physical.footprint(other)
+                for _,candidate in ipairs(objects or {}) do
+                    if candidate.guid~=obj.guid and candidate.guid~=other.guid
+                        and (candidate.type=="Card" or candidate.type=="Dice" or physical.manaColor(candidate)~=nil
+                            or (skills or {})[candidate.guid])
+                        and physical.overlaps(area,physical.footprint(candidate)) then return false end
+                end
+                discard=other.guid
+            else
             local color=physical.readyForXZ(other) and physical.manaColor(other)
             if posture~="upright" or not color or (other.type~="Dice" and other.type~="Figurine")
                 or not physical.zoneFootprintContainsXZ(other,zone)
@@ -435,12 +460,21 @@ function M.observeLateCardPayment(state,seat,obj,zone,objects,posture,spell,phys
                     extra=token
                 else mana=token end
             end
+            end
         end
     end
     if black and not mana then return false end
     -- Canonical ordering is only identity storage; roles are enumerated.
     if extra and extra.guid<mana.guid then mana,extra=extra,mana end
-    return true,mana,black,extra
+    if discardData and not discard then return false end
+    return true,mana,black,extra,discard
+end
+
+-- Verify production actually consumed the precise discard, not merely a
+-- geometrically nearby card. No repeated or boosted link is permitted.
+function M.matchesLateDiscard(proof,guid,linked,discarded,hasDiscard)
+    return proof and proof.discardGUID~=nil and hasDiscard==true
+        and linked==proof.discardGUID and discarded==guid
 end
 
 function M.sameLatePayment(a,b)
