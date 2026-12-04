@@ -222,6 +222,7 @@ local cleanupEnv={
         eq(recovery.processedObjects.cardA,true,"recovered cleanup ledger")
         return nil,{}
     end,
+    combatPreEndTurnRecoveryTryFinish=function() end,
     combatSchedulePreEndTurnCleanup=function(...)
         cleanupCount=cleanupCount+1
     end

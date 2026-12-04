@@ -166,4 +166,24 @@ finish(recovery)
 equal(#callbacks,1,"Repeated completion is idempotent")
 callbacks[1]()
 equal(handed,1,"Recovered handoff advances once")
+local stageEnv=setmetatable({finishRecovery=finish},{__index=env})
+local receipt={player=1,coop=true}
+stageEnv.gStates={combatPreEndTurnRecovery=receipt,coopAssaultPhase="combat",preEndTurn=true,turnNumber=1}
+stageEnv.safeBroadcastToColor=function() end
+local runStage=assert(load("local combatPreEndTurnRecoveryTryFinish=_ENV.finishRecovery\n"..
+    slice("local function combatRunCoopCleanupStage(recovery,stage,run)",
+        "local function combatSchedulePreEndTurnSkillCleanup")..
+    "\nreturn combatRunCoopCleanupStage","cooperative cleanup stage","t",stageEnv))()
+local uses=0
+equal(runStage(receipt,"unit",function()
+    equal(receipt.cleanupStageInFlight,"unit","Saved marker before Unit mutation")
+    uses=uses+1
+end),true,"Unit stage success")
+equal(receipt.unitCleanupDone,true,"Unit stage acknowledged")
+equal(runStage(receipt,"unit",function() uses=uses+1 end),true,"Completed stage idempotent")
+equal(uses,1,"Unit circulation not repeated")
+equal(runStage(receipt,"skill",function() error("partial circulation") end),false,"Interrupted Skill stage")
+equal(receipt.cleanupStageInFlight,"skill","Ambiguous stage retained")
+equal(runStage(receipt,"skill",function() uses=uses+1 end),false,"Failed Skill stage cannot replay")
+equal(uses,1,"No second mutation")
 print("Combat verdict-based cleanup regression checks passed")

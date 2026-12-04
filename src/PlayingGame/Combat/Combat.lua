@@ -690,7 +690,7 @@ local rewardClaimDelayWait=nil
 local function combatPreEndTurnRecoveryTryFinish(recovery)
 	if recovery==nil or gStates.combatPreEndTurnRecovery~=recovery then return end
 	if recovery.rewardBoundaryDone==true and recovery.avatarDropDone==true and recovery.stateRefreshDone==true and recovery.skillCleanupDone==true and recovery.unitCleanupDone==true then
-		if recovery.cleanupFailure or recovery.playAreaInFlight then return end
+		if recovery.cleanupFailure or recovery.playAreaInFlight or recovery.cleanupStageInFlight then return end
 		if recovery.coop and recovery.playAreaDone~=true then return end
 		gStates.combatPreEndTurnRecovery=nil
 		-- Publish handoff only when every cleanup owner has finished, including
@@ -740,7 +740,7 @@ local function combatScheduleRewardBoundary(cleanupPlayer,coopCombatCleanup,reco
 				return recovery~=nil and gStates.combatPreEndTurnRecovery==recovery and
 					recovery.avatarDropDone==true and recovery.stateRefreshDone==true and
 					recovery.skillCleanupDone==true and recovery.unitCleanupDone==true
-					and not recovery.cleanupFailure and not recovery.playAreaInFlight
+					and not recovery.cleanupFailure and not recovery.playAreaInFlight and not recovery.cleanupStageInFlight
 					and (not recovery.coop or recovery.playAreaDone==true)
 			end)
 		end
@@ -1070,11 +1070,34 @@ local function combatSchedulePreEndTurnStateRefresh(player,cleanupPlayer,state,t
 	end,tokenWait+50)
 end
 
+-- Unit and Skill services can mutate circulation state, spawn reminders
+-- and initiate physical movement. A partial callback is not safe to replay.
+local function combatRunCoopCleanupStage(recovery,stage,run)
+    if not recovery or not recovery.coop then run() return true end
+    if gStates.combatPreEndTurnRecovery~=recovery or gStates.preEndTurn~=true
+        or gStates.turnNumber~=recovery.player or gStates.coopAssaultPhase~="combat"
+        or recovery.cleanupFailure or recovery.cleanupStageInFlight then return false end
+    if recovery[stage.."CleanupDone"] then return true end
+    recovery.cleanupStageInFlight=stage
+    local ok,problem=pcall(run)
+    if not ok then
+        recovery.cleanupFailure=stage..": "..tostring(problem)
+        gStates.coopCombatHandoffReady=false
+        safeBroadcastToColor("Cooperative "..stage.." cleanup failed. Use Rewind Time.",positionToColor(recovery.player),warningColor)
+        return false
+    end
+    recovery[stage.."CleanupDone"]=true
+    recovery.cleanupStageInFlight=nil
+    combatPreEndTurnRecoveryTryFinish(recovery)
+    return true
+end
+
 local function combatSchedulePreEndTurnSkillCleanup(cleanupPlayer,tokenWait,recovery)
 	if recovery~=nil and recovery.skillCleanupDone==true then return end
 	--Skills own circulation/return rules; Combat retains the same delayed cleanup boundary.
 	local nextPlayer=nextTurnMerged("nextMageSkipDummy")
 	safeWaitFrames("Combat",function()
+		local function perform()
 		local keepSafe=prepareEndTurnSkillRotation(cleanupPlayer,nextPlayer)
 		local playArea=getObjectFromGUID(playerPlayAreas[turnOrder[cleanupPlayer].seatPos])
 		local trash=getObjectFromGUID(trashCan)
@@ -1086,7 +1109,8 @@ local function combatSchedulePreEndTurnSkillCleanup(cleanupPlayer,tokenWait,reco
 				if trash~=nil then trash.putObject(playAreaObj) end
 			end
 		end
-		if recovery~=nil then
+		end
+		if combatRunCoopCleanupStage(recovery,"skill",perform) and recovery and not recovery.coop then
 			recovery.skillCleanupDone=true
 			combatPreEndTurnRecoveryTryFinish(recovery)
 		end
@@ -1095,6 +1119,7 @@ end
 
 local function combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
 	if recovery~=nil and recovery.unitCleanupDone==true then return end
+	local function perform()
 	--Remove crystals and dice used to power Units
 	local crystalsToDestroy={}
 	local unitAreaObjects=getObjectFromGUID(playerUnitAreas[turnOrder[cleanupPlayer].seatPos]).getObjects()
@@ -1125,7 +1150,8 @@ local function combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
 	--Use the player whose cleanup started, not whatever turn happens to be current when
 	--this delayed callback fires. This prevents two Mage Knights being left on the portal.
 	if coopAssaultVirtualPlayer(cleanupPlayer)==false then portalSwap("endOfTurn", cleanupPlayer) end
-	if recovery~=nil then
+	end
+	if combatRunCoopCleanupStage(recovery,"unit",perform) and recovery and not recovery.coop then
 		recovery.unitCleanupDone=true
 		combatPreEndTurnRecoveryTryFinish(recovery)
 	end
@@ -1356,7 +1382,7 @@ function combatRecoverPreEndTurn()
 	local recovery=gStates~=nil and gStates.combatPreEndTurnRecovery or nil
 	if recovery==nil or gStates.preEndTurn~=true then return false end
 	local cleanupPlayer=tonumber(recovery.player)
-	if recovery.coop and (recovery.cleanupFailure or recovery.playAreaInFlight
+	if recovery.coop and (recovery.cleanupFailure or recovery.playAreaInFlight or recovery.cleanupStageInFlight
 		or cleanupPlayer~=gStates.turnNumber or gStates.coopAssaultPhase~="combat"
 		or (recovery.playAreaDone~=true and recovery.playAreaQueue==nil and next(recovery.processedObjects or {}))) then
 		recovery.cleanupFailure=recovery.cleanupFailure or "Ambiguous cooperative cleanup recovery"
