@@ -4449,13 +4449,11 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                             local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
                             local data=gameCards[guid]
                             if not data or data.cardType~="Spell" or not zone then return false end
-                            local ok,mana,black=policy.observeLateCardPayment(gStates,currentSeat,obj,zone,
-                                zone.getObjects(),proof.posture,true,physical,skillTokens)
-                            local function samePayment(a,b)
-                                if a==nil or b==nil then return a==b end
-                                return a.guid==b.guid and a.color==b.color and a.kind==b.kind
-                            end
-                            if not ok or not samePayment(mana,proof.mana) or not samePayment(black,proof.blackMana)
+                            local ok,mana,black,extra=policy.observeLateCardPayment(gStates,currentSeat,obj,zone,
+                                zone.getObjects(),proof.posture,true,physical,skillTokens,data.resourceKey=="spellManaBolt")
+                            if not ok or not policy.sameLatePayment(mana,proof.mana)
+                                or not policy.sameLatePayment(black,proof.blackMana)
+                                or not policy.sameLatePayment(extra,proof.effectMana)
                                 or not policy.matchesLateSpellPayment(proof,guid,(seatScan.cards or {})[guid],
                                     seatScan.defenseManaPayments) then return false end
                         elseif proof.mana then
@@ -6819,40 +6817,23 @@ local function renderSeat(seatPos)
             for _,obj in ipairs(cards) do
                 local guid=obj.guid
                 local proof=(receipt.lateAddedCards or {})[guid]
-                if proof and policy.matchesLateChoicePayment(proof,guid,powered[guid],usedMana,powerManaColorsByCard[guid])
-                    and not boostBy[guid] and not repeatByTarget[guid] and not discarded[guid]
+                local paid=proof and (policy.matchesLateChoicePayment(proof,guid,powered[guid],usedMana,powerManaColorsByCard[guid])
+                    or (proof.choice and proof.effectMana and policy.matchesLateSpellPayment(proof,guid,
+                        {powered=powered[guid],spellCastPaid=spellCastingPaid[guid]},usedMana)))
+                if paid and not boostBy[guid] and not repeatByTarget[guid] and not discarded[guid]
                     and not skillLinksByTarget[guid] and not linkedCardBySource[guid]
                     and obj.is_face_down~=true and physical.readyForXZ(obj)
                     and cardPosture(obj)=="upright" and zone and physical.zoneFootprintContainsXZ(obj,zone) then
-                    local isolated=true
-                    local area=physical.footprint(obj)
-                    local mana=nil
-                    for _,other in ipairs(objects) do
-                        if other.guid~=guid and (other.type=="Card" or other.type=="Dice"
-                            or physical.manaColor(other)~=nil or (skillTokens or {})[other.guid])
-                            and physical.overlaps(area,physical.footprint(other)) then
-                            local saved=proof.mana
-                            if not saved or mana or other.guid~=saved.guid or other.type~=saved.kind
-                                or not physical.readyForXZ(other) or physical.manaColor(other)~=saved.color
-                                or not physical.zoneFootprintContainsXZ(other,zone)
-                                or not policy.lateManaAvailable(gStates,seatPos,other.guid,other.type) then
-                                isolated=false break
-                            end
-                            local manaArea=physical.footprint(other)
-                            for _,card in ipairs(cards) do
-                                if card.guid~=guid and physical.overlaps(physical.footprint(card),manaArea) then
-                                    isolated=false break
-                                end
-                            end
-                            if not isolated then break end
-                            mana={guid=other.guid,kind=other.type,color=saved.color}
-                        end
-                    end
-                    if proof.mana and not mana then isolated=false end
                     local data=gameCards[guid]
                     local rule=data and cardResourceDefinitions[data.resourceKey]
-                    local fresh=isolated and policy.newLateCard(ledger.phaseLock,receipt,guid,data,rule,"upright",
-                        mana,resourceCardsUsesDayMana())
+                    local isolated,mana,black,extra=policy.observeLateCardPayment(gStates,seatPos,obj,zone,objects,
+                        "upright",data and data.cardType=="Spell",physical,skillTokens,
+                        data and data.resourceKey=="spellManaBolt")
+                    local same=isolated and policy.sameLatePayment(mana,proof.mana)
+                        and policy.sameLatePayment(black,proof.blackMana)
+                        and policy.sameLatePayment(extra,proof.effectMana)
+                    local fresh=same and policy.newLateCard(ledger.phaseLock,receipt,guid,data,rule,"upright",
+                        mana,resourceCardsUsesDayMana(),black,extra)
                     if fresh and fresh.choice==proof.choice and fresh.family==proof.family
                         and fresh.amount==proof.amount then
                         local choice=selectedResourceByGUID[guid] or {}
