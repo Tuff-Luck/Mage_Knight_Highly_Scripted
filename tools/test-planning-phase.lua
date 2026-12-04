@@ -145,3 +145,39 @@ basicResult.observed[1].enemyEffect={attackReduce=2}
 assert(not production())
 assert(basicLock.early.card.block==4)
 print("Bounded production phase reconstruction passed")
+
+-- Grouped Range and Cumbersome Move use production keys and spent resources.
+local function buildNumeric(entries,scope,records,assignments,group)
+    local r={unsupported=0,observed=records}
+    local d={assignments=assignments,group=group}
+    local damageDraft={targets={}}
+    local pos=function(guid) return {guid=="b" and 2 or 0,1,0} end
+    local preview=combat.calculate(entries,r,d,{position=pos})
+    preview.damagePreview=damageReader.calculate(preview,damageDraft,{},2,{})
+    local candidate=assert(phase.candidate(preview,r,d,damageDraft,{},2,"turn",scope,entries))
+    local lock=phase.begin(candidate)
+    local plan=assert(woundPlan.prepare(lock,candidate,hero,0,nil))
+    return combat.productionSnapshot(lock,candidate,plan,preview,r,entries,1,pos,
+        function() return {cardType="Starting",resourceKey="test"} end,
+        function() return {normal={move=2}} end)
+end
+local groupEntries={{guid="a",settled=true,data={name="A",pugType="green",armour=3,attack={P={3}}}},
+    {guid="b",settled=true,data={name="B",pugType="green",armour=3,attack={P={3}}}}}
+local groupScope={seat=1,index=2,hero="Krang",city="city",enemies={"a","b"}}
+local grouped=assert(buildNumeric(groupEntries,groupScope,
+    {{guid="r",posture="upright",resources={siege=6}}},
+    {["r#siege"]="group:a,b#range"},{a=true,b=true}))
+assert(grouped.joined.b and not grouped.joined.a and grouped.targets.r=="a")
+assert(grouped.spentRange.r and grouped.earlyGroups[1].rangeDefeated)
+local moveEnemy={guid="a",settled=true,data={name="A",pugType="green",armour=3,attack={P={4}},cumbersome=true}}
+local moved=assert(buildNumeric({moveEnemy},basicScope,
+    {{guid="m",posture="upright",resources={move=2},moveRole="combat"}},
+    {["m#move"]="a#move"},{}))
+assert(moved.sourceKeys.m and moved.rowBlock[1].sharedSpent.move.m==2)
+local psychicEnemy={guid="a",settled=true,data={name="A",pugType="green",armour=3,attack={M={2}}}}
+local psychic=assert(buildNumeric({psychicEnemy},basicScope,
+    {{guid="i",posture="upright",resources={influence=3},influenceRole="combat"}},
+    {["i#influence"]="a#influence"},{}))
+assert(psychic.sourceKeys.i and psychic.rowBlock[1].sharedSpent.influence.i==2)
+assert(psychic.sources[1].autoPsychicAllocations.a==2)
+print("Grouped Range, Cumbersome and bounded Psychic snapshot fixtures passed")

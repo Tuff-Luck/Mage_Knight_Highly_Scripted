@@ -1,7 +1,7 @@
 -- Build a production-shaped candidate from a verified, reversible city
 -- draft. No active calculator state, saved ledger or TTS object is changed.
--- Initial subset: ordinary single-family numeric Deed cards, no grouping,
--- direct effects, conversions, linked resources or special defence rules.
+-- Bounded numeric Deeds, contiguous groups and defensive Move/Influence.
+-- Direct effects, mixed conversions and special consequences remain deferred.
 local root="PlayingGame.PlayerBoard.ResourceTracker."
 local phase=require(root.."Experimental.PlanningPhase")
 local properties=require(root.."Combat.EnemyProperties")
@@ -11,6 +11,9 @@ local groups=require(root.."Combat.EnemyGroups")
 local damage=require(root.."Combat.DamageCalculation")
 local earlyFactory=require(root.."Combat.EarlyCombatPhase")
 local fingerprint=require(root.."Combat.WoundConfirmation").decisionFingerprint
+local automatic=require(root.."Combat.AutomaticPools")
+local movement=require(root.."Experimental.PlanningMove")
+local influence=require(root.."Experimental.PlanningInfluence")
 local M={}
 local families={"ranged","siege","block","attack"}
 local allowedRule={normal=true,powered=true,normalChoices=true,poweredChoices=true}
@@ -18,8 +21,8 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     if not lock or not lock.coopScope or not phase.check(lock,candidate)
         or not plan or not plan.complete or not preview or preview.deferred
         or fingerprint(plan.scope)~=fingerprint(lock.coopScope) then return nil,"Complete verified wound plan required" end
-    if next(lock.group or {}) or next(lock.coopDefence.effects or {}) then
-        return nil,"Grouped or enemy-effect phase reconstruction deferred"
+    if next(lock.coopDefence.effects or {}) then
+        return nil,"Enemy-effect phase reconstruction deferred"
     end
     if plan.consequences.handDiscard or plan.consequences.destroyCount>0
         or plan.consequences.unitAssignments>0 then return nil,"Physical discard or Unit commitment deferred" end
@@ -44,15 +47,16 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     local observed,rows={},{}
     for _,record in ipairs(result.observed or {}) do observed[record.guid]=record end
     for _,row in ipairs(preview.rows or {}) do
-        if row.effect or not row.target or not row.target.enemy or row.family=="move" or row.family=="influence"
-            or ((row.family=="ranged" or row.family=="siege") and row.target.phase~="range") then
+        if row.effect or not row.target or not row.target.enemy
+            or ((row.family=="ranged" or row.family=="siege") and row.target.phase~="range" and row.target.phase~="attack") then
             return nil,"Unsupported source targeting"
         end
         if rows[row.guid] then return nil,"Mixed source reconstruction deferred" end
         rows[row.guid]=row
     end
-    local liveEntries,indexByGUID={},{}
+    local liveEntries,indexByGUID,rawEntries={},{},{}
     for _,entry in ipairs(entries or {}) do
+        rawEntries[entry.guid]=entry
         if entry.data.defend or (entry.perks or {}).defend or entry.data.monsters or entry.attackOnly
             or entry.preview or entry.bossType then return nil,"Special enemy reconstruction deferred" end
         local pos=position(entry.guid)
@@ -70,6 +74,21 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         sources={},enemyEffects={},sourceKeys={},objectKeys={},positions={},joined={},targets={},explicit={}}
     local allocated={}
     for i=1,#liveEntries do allocated[i]={sources={},details={}} end
+    local groupIDs,leader,previous={},nil,nil
+    for i,entry in ipairs(liveEntries) do
+        if (lock.group or {})[entry.guid] then
+            if previous and i~=previous+1 then return nil,"Non-contiguous group" end
+            if leader then snapshot.joined[entry.guid]=true else leader=entry.guid end
+            groupIDs[#groupIDs+1]=entry.guid
+            previous=i
+        end
+    end
+    for guid in pairs(lock.group or {}) do if not indexByGUID[guid] then return nil,"Missing group member" end end
+    table.sort(groupIDs)
+    local groupKey=#groupIDs>=2 and ("group:"..table.concat(groupIDs,",")) or nil
+    if groupKey and (not preview.group or preview.group.count~=#groupIDs) then return nil,"Group membership changed" end
+    local psychicByIndex={}
+    local combatGroups,groupOf=groups.build(liveEntries,snapshot.joined)
     -- Reject nonnumeric or unsupported early modifiers rather than merely
     -- matching the final wound total. Use production physical source GUIDs.
     for guid,record in pairs(observed) do
@@ -88,14 +107,51 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         end
         if rows[guid] then
             local row=rows[guid]
-            local index=indexByGUID[row.target.enemy]
+            local destination=row.target.enemy
+            local offensive=row.family=="ranged" or row.family=="siege" or row.family=="attack"
+            if groupKey and destination==groupKey then
+                if not offensive then return nil,"Group defence target is not legal" end
+                destination=leader
+            elseif groupKey and offensive and (lock.group or {})[destination] then
+                -- Production pools all offence against a joined group.
+                -- Private individual intent is not equivalent.
+                return nil,"Aim offensive resources at the whole group"
+            end
+            local index=indexByGUID[destination]
             local pos=position(guid)
             if not index or not pos then return nil,"Source destination unavailable" end
             local source={guid=guid,key=guid,name=tostring(record.label or record.rule or guid),
-                resources={},details={},attack=0,ranged=0,siege=0,block=0,move=0,psychicInfluence=0}
+                kind="card",resources={},details={},attack=0,ranged=0,siege=0,block=0,move=0,psychicInfluence=0}
+            if (row.family=="ranged" or row.family=="siege") and row.target.phase=="attack" then
+                source.planningMeleeOnly=true
+            end
             for key,amount in pairs(record.resources or {}) do
                 if type(amount)~="number" or amount<0 then return nil,"Unsupported numeric source" end
                 if amount>0 then
+                    if key=="move" and row.family=="move" and row.resources.move==amount then
+                        if record.moveRole~="combat" or not movement.cumbersome(rawEntries[destination]) then
+                            return nil,"Illegal Combat Move destination"
+                        end
+                        source.move=amount
+                        source.autoMovePool=amount
+                        source.moveCounts=true
+                        source.resources.move=amount
+                        source.details[#source.details+1]={key="move",family="move",text="Move "..amount,amount=amount,icon="MKChoiceMove"}
+                    elseif key=="influence" and row.family=="influence" and row.resources.influence==amount then
+                        if record.influenceRole~="combat" or not influence.psychic(rawEntries[destination])
+                            or amount%1~=0 or psychicByIndex[index] then return nil,"Complex Psychic allocation deferred" end
+                        -- Multiple Psychic sources require target-event order.
+                        -- For this subset require a single source and only
+                        -- Psychic attacks, so the production minimum probe
+                        -- has an unambiguous completion condition.
+                        for _,attack in ipairs(enemyAttacks(liveEntries[index])) do
+                            if attack.key~="M" then return nil,"Mixed Psychic attacks deferred" end
+                        end
+                        source.autoInfluencePool=amount
+                        source.autoPsychic=true
+                        source.autoPsychicAllocations={}
+                        psychicByIndex[index]=source
+                    else
                     local field=fieldMap[key]
                     if not field or field.family~=row.family or row.resources[key]~=amount then
                         return nil,"Mixed or noncombat source"
@@ -104,10 +160,11 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
                     source[field.family]=source[field.family]+amount
                     source.details[#source.details+1]={key=key,family=field.family,typeKey=field.typeKey,
                         text=field.type.." "..amount,amount=amount,icon=field.icon}
+                    end
                 end
             end
             snapshot.sources[#snapshot.sources+1]=source
-            snapshot.targets[guid]=row.target.enemy
+            snapshot.targets[guid]=destination
             snapshot.explicit[guid]=true
             snapshot.positions[guid]={pos.x or pos[1],pos.y or pos[2],pos.z or pos[3]}
             allocated[index].sources[#allocated[index].sources+1]=source
@@ -120,17 +177,49 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     for guid in pairs(rows) do if not snapshot.targets[guid] then return nil,"Missing source record" end end
     table.sort(snapshot.sources,function(a,b) return a.key<b.key end)
     for _,target in ipairs(allocated) do table.sort(target.sources,function(a,b) return a.key<b.key end) end
-    local combatGroups,groupOf=groups.build(liveEntries,{})
+    -- Mirror automatic Psychic allocation's minimum successful spend.
+    -- Range is resolved first; no Influence may be committed to a killed foe.
+    for index,source in pairs(psychicByIndex) do
+        local group=groupOf[index]
+        local members,assigned=groups.collect(group,liveEntries,allocated)
+        local _,_,dead=range.resolve(defences.rangeGroupEntry(members),assigned,defences)
+        if not dead then
+            local function probe(amount)
+                local list=allocated[index].sources
+                if amount>0 then list[#list+1]=automatic.portion(source,amount,true) end
+                local _,_,_,done=blockResult(liveEntries[index],list,{})
+                if amount>0 then table.remove(list) end
+                return done,true
+            end
+            local amount=automatic.minimum(source.autoInfluencePool,probe)
+            if amount>0 then
+                source.autoPsychicAllocations[liveEntries[index].guid]=amount
+                automatic.append(allocated,index,automatic.portion(source,amount,true))
+            end
+            source.psychicInfluence=amount
+        end
+    end
     local rowBlock=early.resolve(liveEntries,combatGroups,allocated,{sources={},details={}},nil,nil)
     local byGUID={}
     for _,enemy in ipairs(preview.enemies or {preview}) do byGUID[enemy.guid]=enemy end
     for i,entry in ipairs(liveEntries) do
         local expected=byGUID[entry.guid]
         local group=groupOf[i]
-        if not expected or group.rangeDefeated~=(expected.rangeDefeat==true)
-            or group.rangeTotal~=expected.range or group.rangeArmour~=expected.rangeArmour
+        local grouped=#group.members>1
+        local expectedRange=grouped and preview.group or expected
+        if not expected or not expectedRange or group.rangeDefeated~=(expected.rangeDefeat==true)
+            or group.rangeTotal~=expectedRange.range or group.rangeArmour~=expectedRange.rangeArmour
             or (not group.rangeDefeated and (rowBlock[i].allBlocked~=(expected.blocked==true)
                 or rowBlock[i].damage~=expected.damage)) then return nil,"Production early result differs" end
+        if not group.rangeDefeated then
+            local spent=rowBlock[i].sharedSpent or {}
+            local move,psychic=0,0
+            for _,amount in pairs(spent.move or {}) do move=move+amount end
+            for _,amount in pairs(spent.influence or {}) do psychic=psychic+amount end
+            if move~=(expected.moveSpent or 0) or psychic~=(expected.influenceSpent or 0) then
+                return nil,"Production defensive pool spending differs"
+            end
+        end
     end
     early.snapshot(liveEntries,combatGroups,groupOf,rowBlock,nil,snapshot)
     local preparation=damage.preparation(function() return nil end)
