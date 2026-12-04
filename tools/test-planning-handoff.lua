@@ -204,3 +204,13 @@ targetState.targets.card="a"
 assert(not M.committedTargets(committed,liveSources,{{guid="a"},{guid="b"}},targetState,yes,yes))
 assert(targetState.targets.card=="a","Do not replay committed target over active edit")
 print("Committed attack target production import passed")
+
+-- A committed joined group is a single legal offensive destination.
+committed.coopCommit.lateTargetsImported=nil
+committed.phaseLock.joined={b=true}
+committed.phaseLock.earlyGroups={{members={1,2}},{members={3},rangeDefeated=true}}
+committed.coopCommit.lateTargets={["card#attack"]="a",["ranged#ranged"]="b"}
+targetState={targets={},explicit={}}
+assert(M.committedTargets(committed,liveSources,{{guid="a"},{guid="b"},{guid="dead"}},targetState,yes,yes))
+assert(targetState.targets.card=="a" and not targetState.targets.ranged,"Only group leader accepts committed preference")
+print("Committed joined target import passed")

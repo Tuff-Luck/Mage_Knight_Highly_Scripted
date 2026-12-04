@@ -300,13 +300,11 @@ function M.committedTargets(ledger,sources,entries,state,available,accepts,clear
     local receipt=ledger and ledger.coopCommit
     local lock=ledger and ledger.phaseLock
     if not receipt or receipt.status~="complete" or receipt.lateTargetsImported
-        or not lock or next(lock.joined or {}) then return false end
-    local live,survivors,original,byKey,duplicate={},{},{},{},{}
+        or not lock then return false end
+    local live,original,byKey,duplicate={},{},{},{}
+    local survivors=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase").committedDestinations(lock)
     for _,entry in ipairs(entries or {}) do
         if not entry.preview and not entry.attackOnly and not entry.destroyed then live[entry.guid]=true end
-    end
-    for _,entry in ipairs(lock.earlyEntries or {}) do
-        if not entry.rangeDead and not entry.destroyed and not entry.attackOnly then survivors[entry.guid]=true end
     end
     for _,source in ipairs(lock.sources or {}) do original[source.key]=source end
     for _,source in ipairs(sources or {}) do
@@ -325,6 +323,7 @@ function M.committedTargets(ledger,sources,entries,state,available,accepts,clear
             and source.guid==guid and source.kind=="card" and saved.guid==guid
             and not (lock.objectKeys or {})[guid] and not (lock.sourceKeys or {})[guid]
             and not (lock.coopUnavailableAttack or {})[guid]
+            and not (lock.spentRange or {})[guid]
             and (family=="attack" or family=="ranged" or family=="siege")
             and (tonumber(source[family]) or 0)>0 and source[family]==saved[family]
             and available(guid,proof,source) and accepts(source,target)

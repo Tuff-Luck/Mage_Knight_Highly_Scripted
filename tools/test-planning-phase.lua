@@ -277,5 +277,18 @@ assert(#preview.attackRows==3 and locked.earlyGroups[1].attackArmour==4)
 preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function(guid) return guid~="card2" end))
 assert(preview.enemies[1].attack==1,"Unavailable physical source is excluded")
 locked.joined.b=true
-assert(not combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
+locked.earlyGroups={{members={1,2},entry={data={pResist=true},perks={}},attackArmour=7,rangeTotal=0},
+    {members={3},entry={data={},perks={}},attackArmour=2,rangeTotal=2,rangeDefeated=true}}
+-- A target on a nonleader is never counted twice or silently normalized.
+locked.targets.shot="a"
+preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
+assert(#preview.enemies==2 and preview.enemies[1].groupSize==2)
+assert(preview.enemies[1].attack==6 and preview.enemies[1].armour==8)
+assert(#preview.attackRows==0,"Only one surviving group destination")
+assert(preview.enemies[2].rangeDefeat)
+locked.spentRange={shot=true}
+preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
+assert(preview.enemies[1].attack==3,"Spent Ranged excluded")
+locked.earlyEntries[2].attackPhaseDestroyed=true
+assert(not combat.committedAttackPreview(locked,receipt2,scope2,function() return true end),"Partially destroyed group deferred")
 print("Committed melee subtotal projection passed")

@@ -159,20 +159,46 @@ function M.attackRows(preview)
     end
     return rows
 end
--- Only target intent, not a new calculation: the production reader will
--- revalidate the live resource and immunity/armour outcome at handover.
+-- The authoritative destination is the first member of the frozen group.
+-- No individual member of a joined group can receive a second allocation.
+function M.committedDestinations(lock)
+    local destinations={}
+    if not lock then return destinations end
+    local entries=lock.earlyEntries or {}
+    if not lock.earlyGroups then
+        if next(lock.joined or {}) then return destinations end
+        for _,entry in ipairs(entries) do
+            if not entry.rangeDead and not entry.destroyed and not entry.attackOnly
+                and not entry.attackPhaseDestroyed and not entry.preview then
+                destinations[entry.guid]=entry.name or entry.data and entry.data.name or entry.guid
+            end
+        end
+        return destinations
+    end
+    for _,group in ipairs(lock.earlyGroups) do
+        local names,leader={},nil
+        local supported=not group.rangeDefeated and not group.destroyed and not group.bossSpecial
+        for _,index in ipairs(group.members or {}) do
+            local entry=entries[index]
+            if not entry or entry.rangeDead or entry.destroyed or entry.attackOnly
+                or entry.attackPhaseDestroyed or entry.preview then supported=false break end
+            leader=leader or entry.guid
+            names[#names+1]=entry.name or entry.data and entry.data.name or entry.guid
+        end
+        if supported and leader then destinations[leader]=table.concat(names," + ") end
+    end
+    return destinations
+end
+-- Only target intent; the production reader revalidates current sources.
 function M.committedAttackRows(lock,receipt,scope,available,includeSingle)
     local rows={}
     if not lock or not receipt or receipt.status~="complete" or not scope
-        or not equal(scope,receipt.scope) or next(lock.joined or {}) then return rows end
-    local survivors={}
-    for _,entry in ipairs(lock.earlyEntries or {}) do
-        if not entry.rangeDead and not entry.destroyed and not entry.attackOnly then
-            survivors[entry.guid]=entry.name or entry.data and entry.data.name or entry.guid
-        end
-    end
+        or not equal(scope,receipt.scope) then return rows end
+    local survivors=M.committedDestinations(lock)
     for guid,proof in pairs(lock.coopLateCards or {}) do
-        if not (lock.objectKeys or {})[guid] and available(guid,proof) then
+        if not (lock.objectKeys or {})[guid] and not (lock.sourceKeys or {})[guid]
+            and not (lock.spentRange or {})[guid] and not (lock.coopUnavailableAttack or {})[guid]
+            and available(guid,proof) then
             local row={guid=guid,key=guid.."#"..proof.family,family=proof.family,
                 label=proof.name or guid,options={}}
             for _,enemy in ipairs(scope.enemies or {}) do

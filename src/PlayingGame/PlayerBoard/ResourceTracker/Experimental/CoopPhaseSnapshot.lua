@@ -464,7 +464,7 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     snapshot.coopLateCards={}
     local paidOwners={}
     for _,payment in pairs(payments) do paidOwners[payment.owner]=true end
-    if not next(snapshot.joined) then
+    do
         for _,source in ipairs(snapshot.sources) do
             local guid=source.guid
             local record=observed[guid]
@@ -477,7 +477,7 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
                 for _,f in ipairs({"attack","ranged","siege"}) do
                     if (source[f] or 0)>0 then family=f count=count+1 end
                 end
-                if count==1 and (family=="attack" or source.planningMeleeOnly)
+                if count==1 and not (snapshot.spentRange or {})[source.key]
                     and (record.posture=="upright" or record.posture=="sideways") then
                     snapshot.coopLateCards[guid]={family=family,posture=record.posture,name=source.name}
                 end

@@ -51,7 +51,7 @@ function M.committedAttackPreview(lock,receipt,scope,available)
     if not lock or not receipt or receipt.status~="complete" or not scope
         or require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint(scope)
             ~=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint(receipt.scope)
-        or next(lock.joined or {}) or type(lock.earlyGroups)~="table"
+        or type(lock.earlyGroups)~="table"
         or type(lock.earlyEntries)~="table" or type(lock.rowBlock)~="table" then return nil end
     local rows=phase.committedAttackRows(lock,receipt,scope,available,true)
     local saved,allocated,editable={},{},{}
@@ -70,29 +70,43 @@ function M.committedAttackPreview(lock,receipt,scope,available)
     end
     local bonuses=vampiricArmour.byOwner(lock.defenseOutcome,lock.damageResults)
     local enemies={}
+    local destinations=phase.committedDestinations(lock)
     for _,group in ipairs(lock.earlyGroups) do
-        if #(group.members or {})~=1 or group.bossSpecial or not group.entry
+        if #(group.members or {})==0 or group.bossSpecial or not group.entry
             or type(group.attackArmour)~="number" then return nil end
-        local index=group.members[1]
-        local entry=lock.earlyEntries[index]
-        local block=lock.rowBlock[index]
-        if not entry or not block or entry.attackOnly or entry.preview then return nil end
-        local dead=group.rangeDefeated==true or entry.rangeDead==true
-        local destroyed=group.destroyed==true or entry.destroyed==true
-        local armour=group.attackArmour
-        if not dead and not destroyed and not entry.removeAbilities
-            and defence.hasTrait(entry.data,entry.perks,"vampiric") then
-            armour=armour+(bonuses[entry.guid] or 0)
+        local leader,names=nil,{}
+        local armour,damage=group.attackArmour,0
+        local dead=group.rangeDefeated==true
+        local destroyed=group.destroyed==true
+        for _,index in ipairs(group.members) do
+            local entry=lock.earlyEntries[index]
+            local block=lock.rowBlock[index]
+            if not entry or not block or entry.attackOnly or entry.preview then return nil end
+            leader=leader or entry.guid
+            names[#names+1]=entry.name or entry.data.name or entry.guid
+            -- Partial group destruction needs the full late-phase rebuild;
+            -- do not show a misleading frozen subtotal for a changed group.
+            if #group.members>1 and not dead and not destroyed and
+                (entry.rangeDead or entry.destroyed or entry.attackPhaseDestroyed) then return nil end
+            if #group.members==1 then
+                dead=dead or entry.rangeDead==true
+                destroyed=destroyed or entry.destroyed==true or entry.attackPhaseDestroyed==true
+            end
+            if not dead and not destroyed and not entry.removeAbilities
+                and defence.hasTrait(entry.data,entry.perks,"vampiric") then
+                armour=armour+(bonuses[entry.guid] or 0)
+            end
+            if not dead and not destroyed then damage=damage+(block.damage or 0) end
         end
-        local sources=allocated[entry.guid] or {}
-        local total=not dead and not destroyed and defence.attackTotal({
+        local sources=allocated[leader] or {}
+        local total=destinations[leader] and defence.attackTotal({
             {sources=sources,category="attack"},
             {sources=sources,category="ranged"},
             {sources=sources,category="siege"}},group.entry.data,group.entry.perks,"attack") or 0
-        enemies[#enemies+1]={guid=entry.guid,name=entry.name or entry.data.name or entry.guid,
+        enemies[#enemies+1]={guid=leader,name=table.concat(names," + "),
             armour=armour,range=group.rangeTotal or 0,rangeDefeat=dead,
-            printedAttacks="Locked",blockAmounts="Locked",damage=block.damage or 0,
-            attack=total,attackSufficient=false,
+            printedAttacks="Locked",blockAmounts="Locked",damage=damage,
+            attack=total,attackSufficient=false,groupSize=#group.members,
             committedResult=dead and "R/S defeat" or destroyed and "Defeated (locked)"
                 or ("Verified "..total.."/"..armour)}
     end
