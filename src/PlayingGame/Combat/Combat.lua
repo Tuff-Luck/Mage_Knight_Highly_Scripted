@@ -846,7 +846,8 @@ function manaClaimRegisterForTurn(playerIndex)
     local outside,inside={},{}
     for _,die in ipairs(objects) do
         if die.type=="Dice" and scriptObjectId(die)=="Mana Dice"
-            and not require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").reserved(gStates,die.guid) then
+            and not require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").reserved(gStates,die.guid)
+            and not require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").heldForReturn(gStates,die.guid) then
             local face=die.getRotationValue()
             local color=type(face)=="string" and face:match("^([%a]+) Mana$") or nil
             if color=="Red" or color=="Blue" or color=="Green" or color=="White" then
@@ -876,19 +877,27 @@ function manaClaimRegisterForTurn(playerIndex)
 end
 
 local function combatReturnPreEndTurnDie(cleanupPlayer,diceGUID)
-	gStates.coopAssaultDice=gStates.coopAssaultDice or {}
-	gStates.coopAssaultDice[#gStates.coopAssaultDice+1]=diceGUID
-	--Only a real combined assault holds dice between participants. A face-down turn token can also
-	--mean an unrelated out-of-order turn, so it is not a reliable proxy for this lifecycle.
-	if gStates.coopAssaultPhase=="combat" and coopAssaultPendingCombat()==true then return end
-	for _, diceG in pairs(gStates.coopAssaultDice) do
-		local die=getObjectFromGUID(diceG)
-		if die~=nil then
-			manaSourceReturnDie(die,{-12.5+(math.random()*7),2.7,-25.0+(math.random()*4.0)},cleanupPlayer~=nil)
-			onObjectRandomize({type="Dice"})
-		end
-	end
-	gStates.coopAssaultDice={}
+    if gStates.coopAssaultPhase=="combat" then
+        require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").enqueueDie(gStates,diceGUID)
+        return
+    end
+    local die=getObjectFromGUID(diceGUID)
+    if die~=nil then
+        manaSourceReturnDie(die,{-12.5+(math.random()*7),2.7,-25.0+(math.random()*4.0)},cleanupPlayer~=nil)
+        onObjectRandomize({type="Dice"})
+    end
+end
+
+-- Called after all physical combat cleanup, even when the final participant
+-- used no dice. Keep ordinary turn returns immediate and independent.
+function combatFlushCoopAssaultDice()
+    return require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").flushDice(gStates,function(guid)
+        local die=getObjectFromGUID(guid)
+        if die==nil or die.type~="Dice" then return false,"physical die missing" end
+        manaSourceReturnDie(die,{-12.5+(math.random()*7),2.7,-25.0+(math.random()*4.0)},true)
+        onObjectRandomize({type="Dice"})
+        return true
+    end)
 end
 
 -- Return all claimed Source dice before the new round's Source reroll.

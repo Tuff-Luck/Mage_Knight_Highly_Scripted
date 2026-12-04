@@ -44,4 +44,29 @@ assert(not M.checkCleanup(state,3,deps),"Missing payment blocks post-checkpoint 
 assert(M.reserved(state,"m").owner=="c")
 state.combatWoundApplicationsBySeat=nil
 assert(not M.reserved(state,"m"))
-print("Cooperative mana reservation passed")
+-- Saved deferred Source queue survives retirement of the damage ledger.
+local queueState={coopAssaultDice={"m","m","n"}}
+assert(M.heldForReturn(queueState,"m"))
+assert(M.enqueueDie(queueState,"m") and #queueState.coopAssaultDice==3)
+assert(M.enqueueDie(queueState,"p") and #queueState.coopAssaultDice==4)
+free,own=M.partition(queueState,3,{mana,card})
+assert(#free==1 and free[1]==card and #own==0)
+assert(not M.cleanupAllowed(queueState,3,"m"))
+local calls={}
+assert(M.flushDice(queueState,function(guid)
+    assert(queueState.coopAssaultDiceReturning==guid)
+    calls[#calls+1]=guid
+    return true
+end))
+assert(table.concat(calls,",")=="m,n,p","Legacy duplicates return once")
+assert(not M.heldForReturn(queueState,"m"))
+assert(M.flushDice(queueState,function() error("empty queue must not dispatch") end))
+queueState.coopAssaultDice={"m","n"}
+assert(not M.flushDice(queueState,function(guid)
+    if guid=="m" then return true end
+    error("ambiguous physical dispatch")
+end))
+assert(#queueState.coopAssaultDice==1 and queueState.coopAssaultDice[1]=="n")
+assert(queueState.coopAssaultDiceReturning=="n")
+assert(not M.flushDice(queueState,function() error("interrupted dispatch must not repeat") end))
+print("Cooperative mana reservation and deferred Source queue passed")

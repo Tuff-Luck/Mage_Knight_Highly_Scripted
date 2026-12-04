@@ -823,6 +823,17 @@ function turnEndTurnRawBase(player, mouseButton, id, rewindReady)
 		return
 	end
 
+	-- Flush the saved Source queue at the final combat boundary, before
+	-- resetting turn state or opening the reward queue. No final die required.
+	if gStates.coopAssaultPhase=="combat" and coopAssaultPendingCombat()==false then
+		local returned,reason=combatFlushCoopAssaultDice()
+		if not returned then
+			safeBroadcastToColor(reason,player.color,warningColor)
+			rewindTransactionFinish("End turn")
+			return
+		end
+	end
+
 	-- Capture Mountain Lore while the played card and terrain are still visible.
 	-- Co-op and end-of-round draws may occur later; save the pending bonus.
 	local seat=turnOrder[gStates.turnNumber].seatPos

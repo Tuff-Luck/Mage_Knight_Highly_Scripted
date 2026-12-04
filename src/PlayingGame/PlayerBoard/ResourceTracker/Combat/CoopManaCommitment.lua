@@ -20,7 +20,44 @@ function M.reserved(state,guid)
 end
 -- Normal cleanup may consume the active participant's own payment, but
 -- must never touch a different participant's or quarantined payment.
+-- The deferred Source queue is saved as a list for compatibility with
+-- existing co-op saves. Its entries are unavailable even after the original
+-- participant's wound ledger is retired at the next turn.
+function M.heldForReturn(state,guid)
+    for _,queued in ipairs(state and state.coopAssaultDice or {}) do
+        if queued==guid then return true end
+    end
+    return false
+end
+function M.enqueueDie(state,guid)
+    if type(guid)~="string" then return false end
+    if M.heldForReturn(state,guid) then return true end
+    state.coopAssaultDice=state.coopAssaultDice or {}
+    state.coopAssaultDice[#state.coopAssaultDice+1]=guid
+    return true
+end
+-- Persist the ambiguous dispatch marker BEFORE moving a die. On an error
+-- or reload of an interrupted dispatch, never blindly randomize it again.
+function M.flushDice(state,dispatch)
+    if state.coopAssaultDiceReturning then
+        return false,"A cooperative Source die return was interrupted. Use Rewind Time."
+    end
+    local queue=state.coopAssaultDice or {}
+    while #queue>0 do
+        local guid=queue[1]
+        state.coopAssaultDiceReturning=guid
+        local ok,returned,reason=pcall(dispatch,guid)
+        if not ok or returned~=true then
+            return false,"Cooperative Source die "..tostring(guid).." was not safely returned: "..tostring(ok and reason or returned)..". Use Rewind Time."
+        end
+        for i=#queue,1,-1 do if queue[i]==guid then table.remove(queue,i) end end
+        state.coopAssaultDiceReturning=nil
+    end
+    state.coopAssaultDice={}
+    return true
+end
 function M.cleanupAllowed(state,seat,guid)
+    if M.heldForReturn(state,guid) then return false end
     local record,owner=M.reserved(state,guid)
     if not record then return true end
     if owner~=seat or seat==nil then return false end
@@ -35,8 +72,10 @@ function M.partition(state,seat,objects)
     local free,owned={},{}
     for _,obj in ipairs(objects or {}) do
         local record,owner=M.reserved(state,obj.guid)
-        if not record then free[#free+1]=obj
-        elseif owner==seat then owned[#owned+1]=obj end
+        if not M.heldForReturn(state,obj.guid) then
+            if not record then free[#free+1]=obj
+            elseif owner==seat then owned[#owned+1]=obj end
+        end
     end
     return free,owned
 end
@@ -102,6 +141,7 @@ function M.liveCheck(state,seat,map,deps,requireOwner)
     for _,obj in ipairs(objects) do byGUID[obj.guid]=obj end
     for guid,record in pairs(map) do
         local obj=byGUID[guid]
+        if M.heldForReturn(state,guid) then return false,"Mana already awaits Source return" end
         local existing,owner=M.reserved(state,guid)
         if existing and (owner~=seat or existing.owner~=record.owner or existing.color~=record.color) then
             return false,"Mana belongs to another commitment"
