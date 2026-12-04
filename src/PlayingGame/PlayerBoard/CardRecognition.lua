@@ -1415,7 +1415,7 @@ local function combatEnemyAttacks(entry,includeCancelled)
         if entry.summonDone and draw~=nil and draw.preventAll then entry.noAttack=true end
     end
     return trackerPrivate.enemyAttacks.enemyAttacks(entry,includeCancelled,
-        combatReductionAttackChoice[entry.guid])
+        entry.coopAttackChoices or combatReductionAttackChoice[entry.guid])
 end
 
 -- Called immediately before the physical summon draw, after the rewind snapshot.

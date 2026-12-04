@@ -57,6 +57,7 @@ return function(combatGroupEntry,combatEnemyHasTrait,combatEnemyFortificationCou
         -- Pre-commit sources are excluded even if their physical cards move.
         if earlyLock~=nil and seatScan~=nil and postDamageSpecsAvailable then
             local committedSources={}
+            for guid in pairs(earlyLock.coopEffectObjects or {}) do committedSources[guid]=true end
             for _,source in ipairs(earlyLock.sources or {}) do
                 committedSources[source.guid]=true
             end

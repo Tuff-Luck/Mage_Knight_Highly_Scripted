@@ -1,7 +1,8 @@
 -- Build a production-shaped candidate from a verified, reversible city
 -- draft. No active calculator state, saved ledger or TTS object is changed.
 -- Bounded numeric Deeds, contiguous groups and defensive Move/Influence.
--- Direct effects, mixed conversions and special consequences remain deferred.
+-- Supported direct enemy effects and same-target numeric mixes are rebuilt.
+-- Conditional/link effects, independent numeric splits and special consequences defer.
 local root="PlayingGame.PlayerBoard.ResourceTracker."
 local phase=require(root.."Experimental.PlanningPhase")
 local properties=require(root.."Combat.EnemyProperties")
@@ -16,14 +17,14 @@ local movement=require(root.."Experimental.PlanningMove")
 local influence=require(root.."Experimental.PlanningInfluence")
 local M={}
 local families={"ranged","siege","block","attack"}
-local allowedRule={normal=true,powered=true,normalChoices=true,poweredChoices=true}
+local allowedRule={normal=true,powered=true,normalChoices=true,poweredChoices=true,
+    enemyEffect=true,separateEffectTarget=true,separateEffectTargetAllSides=true,
+    normalTrackerNeutral=true}
+local effectPolicy=require(root.."Experimental.PlanningEnemyEffects")
 function M.build(config,lock,candidate,plan,preview,result,entries,turn,position,cardData,ruleOf)
     if not lock or not lock.coopScope or not phase.check(lock,candidate)
         or not plan or not plan.complete or not preview or preview.deferred
         or fingerprint(plan.scope)~=fingerprint(lock.coopScope) then return nil,"Complete verified wound plan required" end
-    if next(lock.coopDefence.effects or {}) then
-        return nil,"Enemy-effect phase reconstruction deferred"
-    end
     if plan.consequences.handDiscard or plan.consequences.destroyCount>0
         or plan.consequences.unitAssignments>0 then return nil,"Physical discard or Unit commitment deferred" end
     local cfg=phase.copy(config)
@@ -39,20 +40,27 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     end
     local defences=properties.defences(cfg)
     local attackReader=properties.attacks(cfg.attackTypes,defences.hasTrait,defences.fortificationCount)
-    local function enemyAttacks(entry) return attackReader.enemyAttacks(entry) end
+    local function enemyAttacks(entry)
+        return attackReader.enemyAttacks(entry,false,entry.coopAttackChoices)
+    end
     local blockResult=block.results(cfg,block.solver(cfg),enemyAttacks,function() return 0 end,function(text) return text end)
     local early=earlyFactory(function(entry,sources) return blockResult(entry,sources,{}) end,
         defences.groupEntry,function(entry,sources) return range.resolve(entry,sources,defences) end,
         defences.rangeGroupEntry,function() return nil end,enemyAttacks,defences.hasTrait,phase.copy)
-    local observed,rows={},{}
+    local observed,rows,effectRows={}, {}, {}
     for _,record in ipairs(result.observed or {}) do observed[record.guid]=record end
     for _,row in ipairs(preview.rows or {}) do
-        if row.effect or not row.target or not row.target.enemy
-            or ((row.family=="ranged" or row.family=="siege") and row.target.phase~="range" and row.target.phase~="attack") then
-            return nil,"Unsupported source targeting"
-        end
-        if rows[row.guid] then return nil,"Mixed source reconstruction deferred" end
-        rows[row.guid]=row
+        if row.effect then effectRows[#effectRows+1]=row end
+        if not row.effect or next(row.resources or {}) then
+            if not row.target or not row.target.enemy
+                or ((row.family=="ranged" or row.family=="siege") and row.target.phase~="range" and row.target.phase~="attack") then
+                return nil,"Unsupported source targeting"
+            end
+            local parts=rows[row.guid] or {}
+            if parts[row.family] then return nil,"Duplicate source family" end
+            parts[row.family]=row
+            rows[row.guid]=parts
+        elseif not row.automatic and not row.target then return nil,"Unassigned enemy effect" end
     end
     local liveEntries,indexByGUID,rawEntries={},{},{}
     for _,entry in ipairs(entries or {}) do
@@ -74,6 +82,93 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         sources={},enemyEffects={},sourceKeys={},objectKeys={},positions={},joined={},targets={},explicit={}}
     local allocated={}
     for i=1,#liveEntries do allocated[i]={sources={},details={}} end
+    local effectObjects,slotChecks={},{}
+    -- Reapply the actual production effect accumulator with explicit enemy
+    -- observations. Derive source keys from the printed rule, not UI row IDs.
+    table.sort(effectRows,function(a,b) return a.key<b.key end)
+    for _,row in ipairs(effectRows) do
+        local record=observed[row.guid]
+        local data=cardData(row.guid)
+        local rule=data and ruleOf(data.resourceKey)
+        if not record or not rule or not rule.enemyEffect or record.dodgeCount
+            or record.posture~="upright" or record.linkedBy or record.consumedBy
+            or fingerprint(record.enemyEffect)~=fingerprint(row.effect) then
+            return nil,"Unsupported effect source"
+        end
+        for key in pairs(rule) do if not allowedRule[key] then return nil,"Special effect rule deferred" end end
+        local frozen=(lock.coopDefence.effects or {})[row.key]
+        if not frozen or frozen.source~=row.guid or frozen.slot~=row.attackSlot
+            or fingerprint(frozen.spec)~=fingerprint(row.effect) then return nil,"Effect intent changed" end
+        local key=rule.separateEffectTargetAllSides and row.guid.."#effect1"
+            or (rule.separateEffectTarget and not record.powered and row.guid.."#effect" or row.guid)
+        local target=row.target and row.target.enemy
+        local function apply(entry)
+            if not effectPolicy.eligible(rawEntries[entry.guid]) then return false end
+            local previous=snapshot.enemyEffects[entry.guid]
+            local count=previous and #previous.attackReductions or 0
+            combatEffectAdd(snapshot.enemyEffects,entry.guid,row.guid,row.effect,key,
+                {data=entry.data,perks=entry.perks,late=false})
+            local aggregate=snapshot.enemyEffects[entry.guid]
+            local reduction=aggregate and aggregate.attackReductions[count+1]
+            if reduction then
+                if row.effect.all then return false end
+                local id=reduction.id or tostring(reduction.source)
+                local checks=slotChecks[entry.guid] or {}
+                if checks[id] then return false end
+                local option
+                for _,choice in ipairs(row.attackSlots or {}) do
+                    if choice.index==row.attackSlot then option=choice break end
+                end
+                if row.attackSlot and not option then return false end
+                checks[id]={index=row.attackSlot,slot=option and option.slot,key=option and option.key}
+                slotChecks[entry.guid]=checks
+            elseif row.attackSlot then return false end
+            return true
+        end
+        if row.effect.all then
+            if not row.automatic or target then return nil,"Invalid global effect" end
+            for _,entry in ipairs(liveEntries) do if not apply(entry) then return nil,"Global effect deferred" end end
+        else
+            if frozen.target~=target or not indexByGUID[target] or not apply(liveEntries[indexByGUID[target]]) then
+                return nil,"Effect target or attack slot unavailable"
+            end
+            snapshot.targets[key]=target
+            snapshot.explicit[key]=true
+        end
+        effectObjects[row.guid]=true
+    end
+    for _,entry in ipairs(liveEntries) do
+        local effect=snapshot.enemyEffects[entry.guid]
+        if effect then
+            entry.effect=effect
+            entry.attackReductions=attackReader.orderedReductions(effect)
+            defences.applyEffects(entry,effect,enemyAttacks)
+            entry.noAttack=effect.noAttack==true or (effect.noAttackUnfortified==true
+                and (defences.fortificationCount(entry.data,entry.perks)==0 or effect.removeFortify==true))
+            entry.removeAbilities=effect.removeAbilities==true
+            local checks=slotChecks[entry.guid]
+            if checks then
+                local requested,seen,valid={},{},true
+                for id,choice in pairs(checks) do requested[id]=choice.index end
+                attackReader.enemyAttacks(entry,false,requested,function(id,options,selected)
+                    local choice=checks[id]
+                    if not choice or selected~=choice.index then valid=false return end
+                    seen[id]=true
+                    if selected then
+                        local matched=false
+                        for _,option in ipairs(options) do
+                            if option.index==selected and option.slot==choice.slot and option.key==choice.key then matched=true end
+                        end
+                        if not matched then valid=false end
+                    end
+                end)
+                for id in pairs(checks) do if not seen[id] and not entry.noAttack then valid=false end end
+                if not valid then return nil,"Production attack slot differs" end
+                entry.coopAttackChoices=requested
+            end
+        end
+    end
+    snapshot.entries=phase.copy(liveEntries)
     local groupIDs,leader,previous={},nil,nil
     for i,entry in ipairs(liveEntries) do
         if (lock.group or {})[entry.guid] then
@@ -93,12 +188,13 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     -- matching the final wound total. Use production physical source GUIDs.
     for guid,record in pairs(observed) do
         local data=cardData(guid)
-        if record.linkedBy or record.linkedTarget or record.consumedBy or record.enemyEffect
-            or record.dodgeCount or record.posture=="skill" or record.posture=="face up"
+        if record.linkedBy or record.linkedTarget or record.consumedBy
+            or (record.enemyEffect and not effectObjects[guid]) or record.dodgeCount or record.posture=="skill" or record.posture=="face up"
             or (record.resources and not data) then return nil,"Special resource reconstruction deferred" end
         if record.resources and record.posture~="sideways" then
             local rule=data and ruleOf(data.resourceKey)
-            if not rule or (data.cardType~="Starting" and data.cardType~="Advanced Action") then
+            if not rule or (data.cardType~="Starting" and data.cardType~="Advanced Action"
+                and not (data.cardType=="Spell" and effectObjects[guid])) then
                 return nil,"Unsupported Deed source"
             end
             for key in pairs(rule) do if not allowedRule[key] then return nil,"Special Deed rule deferred" end end
@@ -106,28 +202,40 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
             return nil,"Unsupported sideways source"
         end
         if rows[guid] then
-            local row=rows[guid]
-            local destination=row.target.enemy
-            local offensive=row.family=="ranged" or row.family=="siege" or row.family=="attack"
-            if groupKey and destination==groupKey then
-                if not offensive then return nil,"Group defence target is not legal" end
-                destination=leader
-            elseif groupKey and offensive and (lock.group or {})[destination] then
-                -- Production pools all offence against a joined group.
-                -- Private individual intent is not equivalent.
-                return nil,"Aim offensive resources at the whole group"
+            local parts=rows[guid]
+            local destination,melee,familyCount=nil,nil,0
+            for family,row in pairs(parts) do
+                familyCount=familyCount+1
+                local target=row.target.enemy
+                local offensive=family=="ranged" or family=="siege" or family=="attack"
+                if groupKey and target==groupKey then
+                    if not offensive then return nil,"Group defence target is not legal" end
+                    target=leader
+                elseif groupKey and offensive and (lock.group or {})[target] then
+                    return nil,"Aim offensive resources at the whole group"
+                end
+                if destination and destination~=target then return nil,"Independent numeric split deferred" end
+                destination=target
+                if family=="ranged" or family=="siege" then
+                    local late=row.target.phase=="attack"
+                    if melee~=nil and melee~=late then return nil,"Mixed R/S phases deferred" end
+                    melee=late
+                end
             end
+            if familyCount>1 and (parts.move or parts.influence or melee) then return nil,"Mixed pool or melee reservation deferred" end
+            if snapshot.targets[guid] and snapshot.targets[guid]~=destination then return nil,"Shared effect target differs" end
             local index=indexByGUID[destination]
             local pos=position(guid)
             if not index or not pos then return nil,"Source destination unavailable" end
             local source={guid=guid,key=guid,name=tostring(record.label or record.rule or guid),
                 kind="card",resources={},details={},attack=0,ranged=0,siege=0,block=0,move=0,psychicInfluence=0}
-            if (row.family=="ranged" or row.family=="siege") and row.target.phase=="attack" then
-                source.planningMeleeOnly=true
-            end
+            if melee then source.planningMeleeOnly=true end
             for key,amount in pairs(record.resources or {}) do
                 if type(amount)~="number" or amount<0 then return nil,"Unsupported numeric source" end
                 if amount>0 then
+                    local field=fieldMap[key]
+                    local row=parts[field and field.family or key]
+                    if not row then return nil,"Mixed or noncombat source" end
                     if key=="move" and row.family=="move" and row.resources.move==amount then
                         if record.moveRole~="combat" or not movement.cumbersome(rawEntries[destination]) then
                             return nil,"Illegal Combat Move destination"
@@ -222,6 +330,10 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         end
     end
     early.snapshot(liveEntries,combatGroups,groupOf,rowBlock,nil,snapshot)
+    -- Even effects without a numeric source are committed physical objects.
+    -- Prevent a spent effect card from being reused as a new late effect.
+    for guid in pairs(effectObjects) do snapshot.objectKeys[guid]=true end
+    snapshot.coopEffectObjects=effectObjects
     local preparation=damage.preparation(function() return nil end)
     local spec,items=preparation.build(liveEntries,combatGroups,rowBlock,phase.copy(lock.units),{})
     if not preparation.defenseOutcomeMatches(lock.outcome,items) then return nil,"Production damage order or traits differ" end

@@ -181,3 +181,30 @@ local psychic=assert(buildNumeric({psychicEnemy},basicScope,
 assert(psychic.sourceKeys.i and psychic.rowBlock[1].sharedSpent.influence.i==2)
 assert(psychic.sources[1].autoPsychicAllocations.a==2)
 print("Grouped Range, Cumbersome and bounded Psychic snapshot fixtures passed")
+
+-- Reconstruct a shared Block and attack reduction on the same physical key.
+-- CombatEffects provides the same global accumulator used by the game.
+dofile("src/PlayingGame/PlayerBoard/CombatEffects.lua")
+local effectEntry={guid="a",settled=true,data={name="Test",pugType="green",armour=3,attack={P={4}}}}
+local function effectSnapshot(records,assignments,rule)
+    local r={unsupported=0,observed=records}
+    local d={assignments=assignments,group={}}
+    local dd={targets={}}
+    local pos=function() return {0,1,0} end
+    local pv=combat.calculate({effectEntry},r,d,{position=pos})
+    pv.damagePreview=damageReader.calculate(pv,dd,{},2,{})
+    local c=assert(phase.candidate(pv,r,d,dd,{},2,"turn",basicScope,{effectEntry}))
+    local l=phase.begin(c)
+    local p=assert(woundPlan.prepare(l,c,hero,0,nil))
+    return combat.productionSnapshot(l,c,p,pv,r,{effectEntry},1,pos,
+        function() return {cardType="Starting",resourceKey="test"} end,function() return rule end)
+end
+local shared=assert(effectSnapshot({{guid="slow",posture="upright",powered=false,
+    resources={block=2},enemyEffect={attackReduce=2},effectFamily="block"}},
+    {["slow#block"]="a#block"},{normal={block=2},enemyEffect={normal={attackReduce=2}}}))
+assert(shared.targets.slow=="a" and shared.sourceKeys.slow and shared.coopEffectObjects.slow)
+assert(shared.entries[1].coopAttackChoices.slow==1 and shared.rowBlock[1].allBlocked)
+local mixed=assert(effectSnapshot({{guid="mixed",posture="upright",resources={block=4,attack=2}}},
+    {["mixed#block"]="a#block",["mixed#attack"]="a#attack"},{normal={block=4,attack=2}}))
+assert(#mixed.sources==1 and mixed.sources[1].attack==2 and mixed.sources[1].block==4)
+print("Shared effect and mixed numeric reconstruction fixtures passed")
