@@ -18,6 +18,19 @@ function M.reserved(state,guid)
     end
     return nil
 end
+-- Normal cleanup may consume the active participant's own payment, but
+-- must never touch a different participant's or quarantined payment.
+function M.cleanupAllowed(state,seat,guid)
+    local record,owner=M.reserved(state,guid)
+    if not record then return true end
+    if owner~=seat or seat==nil then return false end
+    local quarantine=state and state.coopWoundQuarantine or {}
+    for _,ledger in pairs(quarantine) do
+        local map=ledger.coopCommit and ledger.phaseLock and ledger.phaseLock.coopManaPayments
+        if map and map[guid] then return false end
+    end
+    return true
+end
 function M.partition(state,seat,objects)
     local free,owned={},{}
     for _,obj in ipairs(objects or {}) do
@@ -93,6 +106,10 @@ function M.liveCheck(state,seat,map,deps,requireOwner)
         if existing and (owner~=seat or existing.owner~=record.owner or existing.color~=record.color) then
             return false,"Mana belongs to another commitment"
         end
+        local claim=state and state.manaClaimHeldDice and state.manaClaimHeldDice[guid]
+        if claim and claim.round==state.currentRound then
+            return false,"Committed mana is already held by Mana Claim"
+        end
         if not obj or not deps.ready(obj) or deps.color(obj)~=record.color or obj.type~=record.kind then
             return false,"Restore committed mana "..guid.." to its original play area and colour"
         end
@@ -105,6 +122,20 @@ function M.liveCheck(state,seat,map,deps,requireOwner)
         end
     end
     return true
+end
+-- Recheck the exact active receipt after the asynchronous rewind checkpoint,
+-- without re-running the ordinary soft two-click End Turn warning.
+function M.checkCleanup(state,seat,deps)
+    if next(state and state.coopWoundQuarantine or {}) then
+        return false,"A cooperative damage receipt could not be safely restored. Use Rewind Time."
+    end
+    local ledger=storage.peek(state,seat)
+    if not ledger or not ledger.coopCommit then return true end
+    if ledger.coopCommit.status~="complete" then
+        return false,"Cooperative damage is incomplete. Use Rewind Time."
+    end
+    return M.liveCheck(state,seat,ledger.phaseLock and ledger.phaseLock.coopManaPayments,
+        deps or M.liveDeps(),false)
 end
 function M.liveDeps()
     local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")

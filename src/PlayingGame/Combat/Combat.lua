@@ -845,7 +845,8 @@ function manaClaimRegisterForTurn(playerIndex)
     local halfZ=math.max(0.5,(size~=nil and size[3] or 3)*0.5)
     local outside,inside={},{}
     for _,die in ipairs(objects) do
-        if die.type=="Dice" and scriptObjectId(die)=="Mana Dice" then
+        if die.type=="Dice" and scriptObjectId(die)=="Mana Dice"
+            and not require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").reserved(gStates,die.guid) then
             local face=die.getRotationValue()
             local color=type(face)=="string" and face:match("^([%a]+) Mana$") or nil
             if color=="Red" or color=="Blue" or color=="Green" or color=="White" then
@@ -1064,9 +1065,10 @@ local function combatSchedulePreEndTurnSkillCleanup(cleanupPlayer,tokenWait,reco
 		local playArea=getObjectFromGUID(playerPlayAreas[turnOrder[cleanupPlayer].seatPos])
 		local trash=getObjectFromGUID(trashCan)
 		for _, playAreaObj in pairs(playArea~=nil and playArea.getObjects() or {}) do
-			if (playAreaObj.type=="Figurine" and keepSafe[playAreaObj.guid]~=true)
+			if require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").cleanupAllowed(gStates,turnOrder[cleanupPlayer].seatPos,playAreaObj.guid)
+			and ((playAreaObj.type=="Figurine" and keepSafe[playAreaObj.guid]~=true)
 			or scriptObjectId(playAreaObj)=="Blue Defender Bonus Reminder" or scriptObjectId(playAreaObj)=="Green Defender Bonus Reminder"
-			or scriptObjectId(playAreaObj)=="White Defender Bonus Reminder" or scriptObjectId(playAreaObj)=="Red Defender Bonus Reminder" then
+			or scriptObjectId(playAreaObj)=="White Defender Bonus Reminder" or scriptObjectId(playAreaObj)=="Red Defender Bonus Reminder") then
 				if trash~=nil then trash.putObject(playAreaObj) end
 			end
 		end
@@ -1083,6 +1085,7 @@ local function combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
 	local crystalsToDestroy={}
 	local unitAreaObjects=getObjectFromGUID(playerUnitAreas[turnOrder[cleanupPlayer].seatPos]).getObjects()
 	for _, unitAreaObj in pairs(unitAreaObjects) do
+		if require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").cleanupAllowed(gStates,turnOrder[cleanupPlayer].seatPos,unitAreaObj.guid) then
 		--Return any Mana dice
 		if unitAreaObj.type=="Dice" and not manaClaimDieHeld(unitAreaObj.guid) then
 			combatReturnPreEndTurnDie(cleanupPlayer,unitAreaObj.guid)
@@ -1090,6 +1093,7 @@ local function combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
 		cleanupUnitAreaSkillAtEndTurn(unitAreaObj,cleanupPlayer)
 		--Record Crystals in the Unit Area. Registered skill tokens are never disposable crystals.
 		if unitAreaObj.type=="Figurine" and unitAreaObj.getGMNotes()~="Unit Wound" and skillTokens[unitAreaObj.guid]==nil and monsterPugs[unitAreaObj.guid]==nil then crystalsToDestroy[#crystalsToDestroy+1]=unitAreaObj.guid end
+		end
 	end
 	for _, crystals in pairs(crystalsToDestroy) do
 		local crystal=getObjectFromGUID(crystals)
@@ -1133,6 +1137,7 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 			if playAreaObj.type~="Deck" then queue[#queue+1]=playAreaObj.guid end
 		end
 		local tokenWait=playAreaCleanup.schedule(queue,function(cleanupObjectGUID)
+			if not require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").cleanupAllowed(gStates,turnOrder[cleanupPlayer].seatPos,cleanupObjectGUID) then return end
 			if recovery~=nil then
 				recovery.processedObjects=recovery.processedObjects or {}
 				if recovery.processedObjects[cleanupObjectGUID]==true then return end
@@ -1361,6 +1366,12 @@ function __preEndTurn_raw(player, mouseButton, id, rewindReady)
 	end
 
 	local cleanupPlayer=gStates.turnNumber
+	local manaOK,manaReason=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").checkCleanup(gStates,turnOrder[cleanupPlayer].seatPos)
+	if not manaOK then
+		safeBroadcastToColor(manaReason,player.color,warningColor)
+		rewindTransactionFinish("Pre-end-turn cleanup")
+		return
+	end
 	-- Promote only this turn\u0027s ghost Unit wounds before play-area cleanup.
 	-- Paralysis destroys the marked Unit instead of making a permanent Wound.
 	attackAssignmentsUnitPreviewCommit(turnOrder[cleanupPlayer].seatPos)
