@@ -4445,7 +4445,20 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                         if not obj or obj.type~="Card" or obj.is_face_down
                             or not physical.readyForXZ(obj) or physical.cardPosture(obj)~=proof.posture
                             or not physical.zoneFootprintContainsXZ(obj,zone) then return false end
-                        if proof.mana then
+                        if proof.spell or proof.blackMana then
+                            local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+                            local data=gameCards[guid]
+                            if not data or data.cardType~="Spell" or not zone then return false end
+                            local ok,mana,black=policy.observeLateCardPayment(gStates,currentSeat,obj,zone,
+                                zone.getObjects(),proof.posture,true,physical,skillTokens)
+                            local function samePayment(a,b)
+                                if a==nil or b==nil then return a==b end
+                                return a.guid==b.guid and a.color==b.color and a.kind==b.kind
+                            end
+                            if not ok or not samePayment(mana,proof.mana) or not samePayment(black,proof.blackMana)
+                                or not policy.matchesLateSpellPayment(proof,guid,(seatScan.cards or {})[guid],
+                                    seatScan.defenseManaPayments) then return false end
+                        elseif proof.mana then
                             local payment=proof.mana
                             local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
                             local token=getObjectFromGUID(payment.guid)
