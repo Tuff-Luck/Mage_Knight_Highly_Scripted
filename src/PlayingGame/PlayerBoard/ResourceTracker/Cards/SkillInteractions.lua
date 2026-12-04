@@ -7,6 +7,7 @@ local resourceOps=require("PlayingGame.PlayerBoard.ResourceTracker.Core.Resource
 
 function M.process(context)
     local seatPos, skills, cards = context.seatPos, context.skills, context.cards
+    local committedLinkAllowed=context.committedLinkAllowed or function() return true end
     local wounds, objects, activations = context.wounds, context.objects, context.activations
     local records, current, totals = context.records, context.current, context.totals
     local manaBySkill, skillLinksBySkill, unitState = context.manaBySkill, context.skillLinksBySkill, context.unitState
@@ -42,6 +43,7 @@ function M.process(context)
         return resourceOps.uniqueField(resources,{[family]=true})
     end
     local function skillTargetLinked(skill,target,field,amount,replaceField,phaseBonus)
+        if not committedLinkAllowed(skill.guid,target.guid,"skillBonus") then return end
         local skillRecord,targetRecord=ensureSkillRecord(skill),records[target.guid]
         if skillRecord==nil or targetRecord==nil or targetRecord.resources==nil then return end
         -- Cards often return the catalog's immutable basic-effect table.
@@ -82,6 +84,7 @@ function M.process(context)
                     local unit=objects[unitGUID]
                     local record=records[unitGUID]
                     if activation.seatPos==seatPos and unit~=nil and record~=nil
+                        and committedLinkAllowed(skill.guid,unitGUID,"skillBonus")
                         and record.complete==true then
                         local field=resourceFieldForFamily(record.resources,family)
                         local replacement=nil
@@ -135,6 +138,7 @@ function M.process(context)
                 local data=gameCards[card.guid]
                 local record=records[card.guid]
                 if data~=nil and data.cardType=="Starting"
+                    and committedLinkAllowed(skill.guid,card.guid,"skillBonus")
                     and card.is_face_down~=true and cardPosture(card)=="upright"
                     and record~=nil and record.complete==true and record.resources~=nil then
                     local field=resourceOps.uniqueField(record.resources,
@@ -199,6 +203,7 @@ function M.process(context)
             for _,card in ipairs(cards) do
                 local record=records[card.guid]
                 if cardPosture(card)=="sideways" and record~=nil
+                    and committedLinkAllowed(skill.guid,card.guid,"skillBonus")
                     and record.resources~=nil
                     and skillLinksByTarget[card.guid]==nil then
                     local area=overlapArea(footprints[skill.guid],footprints[card.guid])
@@ -233,6 +238,7 @@ function M.process(context)
                         end
                     end
                     if source.guid~=sideways.guid and data~=nil
+                        and committedLinkAllowed(skill.guid,source.guid,"skillCopySource")
                         and (data.cardType=="Starting" or data.cardType=="Advanced Action")
                         and cardPosture(source)=="upright" and source.is_face_down~=true
                         and (sideIsArtifact or sameColour) then
@@ -498,7 +504,7 @@ function M.process(context)
                 end
             end
             for _,card in ipairs(targets) do
-                if card.is_face_down~=true then
+                if card.is_face_down~=true and committedLinkAllowed(skill.guid,card.guid,"skillBonus") then
                     local record=records[card.guid]
                     if record~=nil then
                         local chosenField=resourceOps.uniqueField(record.resources,
@@ -538,7 +544,8 @@ function M.process(context)
                 for _,card in ipairs(cards) do
                     local data=gameCards[card.guid]
                     local target=records[card.guid]
-                    if data~=nil and (data.cardType=="Starting"
+                    if data~=nil and committedLinkAllowed(skill.guid,card.guid,"skillBonus")
+                        and (data.cardType=="Starting"
                             or data.cardType=="Advanced Action"
                             or data.cardType=="Spell" or data.cardType=="Artifact")
                         and powered[card.guid]==true

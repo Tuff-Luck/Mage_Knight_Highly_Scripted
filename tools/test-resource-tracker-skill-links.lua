@@ -3,6 +3,8 @@ package.path="src/?.lua;"..package.path
 local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
 local gold,black=true,false
 local selected="base"
+local commitment
+local coopLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopLinkCommitment")
 local env=setmetatable({
     gameCards={red={cardType="Starting",color="Red"},dual={cardType="Starting",color={"Blue","Red"}},
         blue={cardType="Starting",color="Blue"},a={cardType="Starting",color="Blue"},
@@ -45,7 +47,8 @@ local links=assert(loadfile("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/S
         return math.abs(pos[1]-footprint.x)<footprint.halfX
             and math.abs(pos[3]-footprint.z)<footprint.halfZ
     end,
-    matchesCardMana=matches
+    matchesCardMana=matches,
+    committedLinkAllowed=function(source,target,mode) return coopLinks.allowsPhase(commitment,source,target,mode) end
 })
 eq(links.matchingSidewaysMana(card("dual","sideways"),"Red"),true,"Dual-color printed match")
 eq(links.matchingSidewaysMana(card("red","sideways"),"Gold"),false,"Gold is not a printed color match")
@@ -119,4 +122,12 @@ eq(conversion.polar.targetGUID,nil,"Converted Black obeys permission")
 black=true
 byObject,conversion=convert({goldMana},{card("a","upright"),card("spell","upright")},{g="play"})
 eq(conversion.polar.targetGUID,"spell","Converted Black only powers Spells")
+commitment={coopLinks={objects={},boost={},discard={}},objectKeys={red=true,b=true}}
+target,bySkill,byMana=sideways({skill("universal")},{red},{redMana},{r="play"})
+eq(target.red,nil,"Committed sideways source cannot gain a new replacement value")
+eq(byMana.r,nil,"Rejected Skill link does not reserve mana")
+byObject,conversion,byCard=convert({redMana},{card("b","upright"),card("a","upright")},{r="play"})
+eq(byCard.b,nil,"Committed card cannot receive converted mana")
+eq(conversion.polar.targetGUID,"a","Uncommitted conversion target remains eligible")
+commitment=nil
 print("Physical Skill links, overlap ranking, mana reservation and Polarization passed")

@@ -146,4 +146,17 @@ function M.allows(graph,source,target,mode)
     if mode=="discard" then return graph.discard[source]==target end
     return false
 end
+-- Only a reconstructed cooperative phase carries coopLinks. Ordinary
+-- production combat keeps its existing live linking policy. Original verified
+-- ordinary Action edges are allowed; all other new links involving a frozen
+-- defence object (including unlinked sources) are deferred.
+function M.allowsPhase(lock,source,target,mode)
+    if not lock or not lock.coopLinks then return true end
+    local graph=lock.coopLinks
+    if not M.allows(graph,source,target,mode) then return false end
+    if mode=="stronger" and graph.boost[target]==source then return true end
+    if mode=="discard" and graph.discard[source]==target then return true end
+    local objects=lock.objectKeys or {}
+    return not (objects[source] or objects[target])
+end
 return M

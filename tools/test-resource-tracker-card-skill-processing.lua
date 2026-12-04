@@ -77,6 +77,14 @@ ctx.chosenEffect=function(guid,powered,choices) return choices[1] end
 ctx.choiceCategory=function(choice) return choice.key end
 ctx.footprint=function(obj) return {} end
 ctx.overlapArea=function() return 1 end
+local coopLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopLinkCommitment")
+local lock={coopLinks={objects={},boost={},discard={}},objectKeys={unit=true}}
+ctx.committedLinkAllowed=function(source,target,mode) return coopLinks.allowsPhase(lock,source,target,mode) end
+skillPass.process(ctx)
+eq(ctx.records.unit.resources.siegeFire,3,"Committed Unit retains frozen Siege")
+eq(ctx.records.unit.resources.attackFire,nil,"New Leadership link cannot modify committed Unit")
+eq(ctx.records.skill,nil,"Rejected Skill does not publish a link")
+lock=nil
 skillPass.process(ctx)
 eq(ctx.records.unit.resources.siegeFire,nil,"Leadership removes original Siege")
 eq(ctx.records.unit.resources.attackFire,5,"Leadership converts and boosts actual element")

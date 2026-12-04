@@ -1024,6 +1024,11 @@ local function combatPhaseLock(seat)
     return nil
 end
 
+trackerPrivate.coopLinkAllowed=function(source,target,mode)
+    local lock=combatPhaseLock(combatAssignmentActiveSeat())
+    return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopLinkCommitment").allowsPhase(lock,source,target,mode)
+end
+
 -- Flexible Defense accepts ordinary, direct Deed resources only.
 -- Card draw timing is the player's responsibility; preserve the committed
 -- damage outcome, physical ownership and existing mana-payment constraints.
@@ -5932,11 +5937,7 @@ local resolveActionLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Cards.
     linkedColorChoices=linkedColorChoices,
     canPayDiscard=canPayDiscard,
     resourceCardsArtifactBroken=resourceCardsArtifactBroken,
-    committedLinkAllowed=function(source,target,mode)
-        local lock=combatPhaseLock(combatAssignmentActiveSeat())
-        if not lock or not lock.coopLinks then return true end
-        return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopLinkCommitment").allows(lock.coopLinks,source,target,mode)
-    end
+    committedLinkAllowed=trackerPrivate.coopLinkAllowed
 })
 
 -- The same floating red X visualises Throw for full Artifacts and cards
@@ -6346,7 +6347,8 @@ trackerPrivate.skillLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Cards
     cardPosture=cardPosture,
     overlapArea=overlapArea,
     manaInsideFootprint=manaInsideFootprint,
-    matchesCardMana=matchesCardMana
+    matchesCardMana=matchesCardMana,
+    committedLinkAllowed=trackerPrivate.coopLinkAllowed
 })
 local matchingSidewaysMana=trackerPrivate.skillLinks.matchingSidewaysMana
 local resolveSkillCardLinks=trackerPrivate.skillLinks.resolveSkillCardLinks
@@ -6834,6 +6836,7 @@ local function renderSeat(seatPos)
         chosenEffect=chosenEffect, choiceCategory=choiceCategory, overlapArea=overlapArea, footprint=footprint,
         footprints=footprints, cardPosture=cardPosture, showChoiceButtons=showChoiceButtons,
         skillLinksByTarget=skillLinksByTarget, matchingSidewaysMana=matchingSidewaysMana,
+        committedLinkAllowed=trackerPrivate.coopLinkAllowed,
         trackerPrivate=trackerPrivate, combatConfig=combatConfig, monsters=monsters,
         combatMonsters=combatMonsters, choiceLetters=choiceLetters, combatEnemyData=combatEnemyData,
         combatEnemyPrintedAttacks=combatEnemyPrintedAttacks, combatEffectChosenEnemy=combatEffectChosenEnemy,

@@ -14,6 +14,7 @@ return function(deps)
     local overlapArea=deps.overlapArea
     local manaInsideFootprint=deps.manaInsideFootprint
     local matchesCardMana=deps.matchesCardMana
+    local committedLinkAllowed=deps.committedLinkAllowed or function() return true end
 
     local function sidewaysManaAvailable(color)
         return color~=nil and (color~="Gold" or resourceCardsGoldAllowed())
@@ -79,6 +80,7 @@ return function(deps)
                     or (gStates.doingTheRounds or {})[skill.guid]~=nil) then
                 for _,target in ipairs(targets) do
                     if target.is_face_down~=true
+                        and committedLinkAllowed(skill.guid,target.guid,"skillSideways")
                         and resourceObjectKind(target)==spec.targetKind
                         and (spec.posture==nil or cardPosture(target)==spec.posture) then
                         local size=overlapArea(footprints[skill.guid],footprints[target.guid])
@@ -156,6 +158,7 @@ return function(deps)
                 local nearest,distance=nil,nil
                 for _,mana in ipairs(manaObjects) do
                     if placements[mana.guid]=="play" and byMana[mana.guid]==nil
+                        and committedLinkAllowed(skill.guid,mana.guid,"skillMana")
                         and manaColor(mana)~=nil and manaInsideFootprint(mana,area) then
                         local p=mana.getPosition()
                         local dx,dz=p[1]-area.x,p[3]-area.z
@@ -173,7 +176,8 @@ return function(deps)
                     if converted~=nil then
                         local candidates={}
                         for _,card in ipairs(cards) do
-                            if byCard[card.guid]==nil and convertedManaMatchesCard(card,converted) then
+                            if byCard[card.guid]==nil and committedLinkAllowed(skill.guid,card.guid,"skillManaTarget")
+                                and convertedManaMatchesCard(card,converted) then
                                 candidates[#candidates+1]={card=card,overlap=overlapArea(area,footprints[card.guid])}
                             end
                         end
