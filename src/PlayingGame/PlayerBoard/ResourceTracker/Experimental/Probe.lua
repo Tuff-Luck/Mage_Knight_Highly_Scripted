@@ -107,6 +107,7 @@ local function readBasic(context)
         context.phaseCandidate=nil
         local rows,projection={},nil
         local lateChoices={}
+        local lateCardChoices={}
         local ledger=woundStorage.peek(gStates,context.seat)
         if context.coopCommitStatus=="complete" and context.coopIndex
             and woundStorage.validCoopReceipt(gStates,turnOrder,ledger) then
@@ -168,6 +169,7 @@ local function readBasic(context)
                     -- Persist only current independent observations. Removed
                     -- or newly powered cards must no longer count.
                     ledger.coopCommit.lateAddedCards=additions
+                    lateCardChoices=phase.lateCardChoiceRows(additions)
                 end
                 local lateUnits=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").liveLateSources(
                     ledger.phaseLock,gStates,context.seat,unitLayoutResourceState(context.seat),
@@ -205,6 +207,7 @@ local function readBasic(context)
         end
         context.lastRead=nil
         context.move=0
+        for _,row in ipairs(lateCardChoices) do lateChoices[#lateChoices+1]=row end
         context.choiceRows=lateChoices
         context.moveRoleControls={}
         context.influenceRoleControls={}
@@ -956,18 +959,19 @@ function resourceTrackerExperimentObjectClicked(player,button,id)
     if committed then
         if committedReceipt(context)~="complete" then return end
         local choice=objectControls.choice(context,guid)
-        if action=="options" and choice and choice.lateUnit then
+        if action=="options" and choice and (choice.lateUnit or choice.lateCard) then
             context.openChoice=context.openChoice~=guid and guid or nil
             context.pendingTarget=nil
             objectControls.sync(context,objectDeps)
             return
         end
         local key=action:match("^choose_(.+)$")
-        if key and button=="-1" and choice and choice.lateUnit and context.openChoice==guid then
+        if key and button=="-1" and choice and (choice.lateUnit or choice.lateCard) and context.openChoice==guid then
             local ledger=woundStorage.peek(gStates,seat)
+            local selectChoice=choice.lateCard and phase.selectLateCardChoice
+                or require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").selectLateChoice
             if ledger and woundStorage.validCoopReceipt(gStates,turnOrder,ledger)
-                and require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").selectLateChoice(
-                    ledger.coopCommit,choice,key) then
+                and selectChoice(ledger.coopCommit,choice,key) then
                 context.openChoice=nil
                 context.pendingTarget=nil
                 refreshBasic(context)
