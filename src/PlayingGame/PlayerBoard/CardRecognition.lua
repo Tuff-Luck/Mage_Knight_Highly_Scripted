@@ -6825,6 +6825,13 @@ local function renderSeat(seatPos)
                                 or not policy.lateManaAvailable(gStates,seatPos,other.guid,other.type) then
                                 isolated=false break
                             end
+                            local manaArea=physical.footprint(other)
+                            for _,card in ipairs(cards) do
+                                if card.guid~=guid and physical.overlaps(physical.footprint(card),manaArea) then
+                                    isolated=false break
+                                end
+                            end
+                            if not isolated then break end
                             mana={guid=other.guid,kind=other.type,color=saved.color}
                         end
                     end
