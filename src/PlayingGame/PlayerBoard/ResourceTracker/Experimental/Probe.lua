@@ -114,6 +114,8 @@ local function readBasic(context)
         context.lastRead={seat=context.seat,hero=context.hero,refresh=context.readCount,error="No play area"}
     else
         local objects=context.live and observation.objects(context,zone,observationDeps) or zone.getObjects()
+        local manaCommitment=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
+        objects=manaCommitment.partition(gStates,context.seat,objects)
         local highlightObjects={}
         if context.live then for _,obj in ipairs(objects) do highlightObjects[#highlightObjects+1]=obj end end
         local unitState=nil
@@ -132,6 +134,7 @@ local function readBasic(context)
                 local unitGUID=playerUnitAreas and playerUnitAreas[context.seat]
                 local unitZone=unitGUID and getObjectFromGUID(unitGUID)
                 local unitObjects=unitZone and unitZone.getObjects() or {}
+                unitObjects=manaCommitment.partition(gStates,context.seat,unitObjects)
                 for _,obj in ipairs(unitObjects) do
                     if obj.guid~=nil then observedMembers[obj.guid]=true end
                     if context.live then highlightObjects[#highlightObjects+1]=obj end
@@ -270,6 +273,8 @@ local function readBasic(context)
             result.unitManaDeferred=unitManaDeferred
             result.unitManaOwners=unitOwners
             if context.coopScope then
+                result.coopManaObservation=manaCommitment.observe(objects,physical)
+                result.coopManaDay=planning and planning.day==true
                 result.coopUnitObservation=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").observe(
                     unitState,context,unitCounts,unitOwners,planning and planning.day)
             end

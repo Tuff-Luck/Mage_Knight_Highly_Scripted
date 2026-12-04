@@ -27,7 +27,7 @@ local function prepare(state,order,seat,read)
     -- Do not allow irreversible delivery before the corresponding physical
     -- payment and Unit transaction implementations are available.
     if next((phase.coopLinks or {}).objects or {}) or next(phase.coopEffectObjects or {})
-        or next(phase.coopManaPayments or {}) or phase.coopPaymentVerified~=true
+        or phase.coopPaymentVerified~=true
         then return nil,"Special commitments deferred" end
     if fingerprint(phase.attackDiscards or {})~=fingerprint(plan.ledger.previewStagedDiscards or {}) then
         return nil,"Staged discard plan differs"
@@ -58,6 +58,14 @@ function M.start(state,order,seat,color,read,deps)
     if deps.busy() or not deps.authorize(seat,color) or not deps.canRewind() then return false,"Not authorized or busy" end
     local candidate,reason=prepare(state,order,seat,read)
     if not candidate then return false,reason end
+    local manaPlan=candidate.phaseLock.coopManaPayments or {}
+    local function inspectMana()
+        if not next(manaPlan) then return true end
+        if type(deps.inspectMana)~="function" then return false,"Mana preflight unavailable" end
+        return deps.inspectMana(seat,manaPlan,true)
+    end
+    local inspectedMana,manaValid,manaReason=pcall(inspectMana)
+    if not inspectedMana or manaValid~=true then return false,manaReason or "Mana preflight failed" end
     local unitPlan=(candidate.phaseLock.coopUnits or {}).consequences or {}
     if #unitPlan>0 then
         if type(deps.preflightUnits)~="function" or type(deps.applyUnit)~="function" then
@@ -124,6 +132,8 @@ function M.start(state,order,seat,color,read,deps)
             or fresh.coopCommit.phaseSignature~=candidate.coopCommit.phaseSignature then
             finish(false,problem or "Damage changed during rewind") return
         end
+        local inspectedMana,manaValid,manaReason=pcall(inspectMana)
+        if not inspectedMana or manaValid~=true then finish(false,manaReason or "Mana changed during rewind") return end
         local ledger=existing or fresh
         local allocations,total,effects=pending(ledger)
         if not allocations then finish(false,"Receipt changed") return end
@@ -236,6 +246,13 @@ function M.start(state,order,seat,color,read,deps)
             end
             local _,remainingAfter,remainingEffects=pending(ledger)
             local function settled(ok)
+                if success and next(manaPlan) then
+                    local checked,valid,reason=pcall(deps.inspectMana,seat,manaPlan,false)
+                    if not checked or valid~=true then
+                        success=false problem=reason or "Committed mana moved during delivery"
+                        receipt.uncertain=true
+                    end
+                end
                 if success and ok and remainingAfter==0 and remainingEffects
                     and not remainingEffects.handDiscard and remainingEffects.stagedDiscardCount==0
                     and not remainingEffects.unitCommitPending and remainingEffects.destroyCount==0

@@ -451,12 +451,13 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
         snapshot.attackDiscards=policy.knockoutStagedAttackCards(snapshot.sources,snapshot.coopUnavailableAttack,
             snapshot.seat,snapshot)
     end
-    snapshot.coopManaPayments=phase.copy(lock.coopDefence.payments or {})
-    -- An empty, fully observed mana assignment is the only supported
-    -- physical-payment case for the initial delivery transaction.
-    snapshot.coopPaymentVerified=result.manaEvaluated==true and not result.manaDeferred
-        and not result.unitManaDeferred and not next(result.manaAssigned or {})
-        and not next(result.unitManaOwners or {})
+    local manaCommitment=require(root.."Combat.CoopManaCommitment")
+    local payments,paymentReason=manaCommitment.describe(result)
+    if not payments then return nil,paymentReason end
+    local paid,reason=manaCommitment.validate(payments,result,snapshot,cardData,ruleOf)
+    if not paid then return nil,reason end
+    snapshot.coopManaPayments=payments
+    snapshot.coopPaymentVerified=true
     return snapshot
 end
 return M

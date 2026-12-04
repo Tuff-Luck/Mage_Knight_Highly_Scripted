@@ -1,6 +1,7 @@
 -- Ordered physical mana reservation and Action/Skill link resolution. Preserves highest eligible card selection, separate casting and effect roles, and optional terrain mana.
 local M={}
 local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
+local coopMana=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
 
 function M.resolve(context)
     local seatPos, cards, wounds = context.seatPos, context.cards, context.wounds
@@ -9,6 +10,9 @@ function M.resolve(context)
     local resolveSkillCardLinks, trackerPrivate, cardPosture = context.resolveSkillCardLinks, context.trackerPrivate, context.cardPosture
     local matchesCardMana, manaColor, effectManaPossibilities = context.matchesCardMana, context.manaColor, context.effectManaPossibilities
     local resolveActionLinks = context.resolveActionLinks
+    local free,reserved=coopMana.partition(gStates,seatPos,manaObjects)
+    manaObjects=free
+    for _,obj in ipairs(context.coopReservedMana or {}) do reserved[#reserved+1]=obj end
     -- Wounds may be Skill targets, but are not ordinary Action-link candidates.
     local skillTargets={}
     for _,card in ipairs(cards) do skillTargets[#skillTargets+1]=card end
@@ -151,6 +155,21 @@ function M.resolve(context)
         if trackerPrivate.traceEnabled then
             trackerPrivate.traceEvent("mana.assigned",seatPos,manaGUID,
                 "color="..tostring(color).." card="..card.guid)
+        end
+    end
+    -- A committed direct payment may recognize only its original ordinary
+    -- card. It never enters skill conversion, terrain or repeat allocation.
+    local restored={}
+    for _,mana in ipairs(reserved) do
+        local entry,owner=coopMana.reserved(gStates,mana.guid)
+        if entry and owner==seatPos and not restored[mana.guid] and placements[mana.guid]=="play"
+            and manaColor(mana)==entry.color then
+            restored[mana.guid]=true
+            local best=trackerPrivate.bestManaCard(mana,cards,footprints,function(card)
+                return card.guid==entry.owner and cardPosture(card)=="upright" and card.is_face_down~=true
+                    and matchesCardMana(card,entry.color)
+            end)
+            if best then spendMana(best,entry.color,mana.guid) end
         end
     end
     -- Mana physically on the Skill cannot also power the card directly.

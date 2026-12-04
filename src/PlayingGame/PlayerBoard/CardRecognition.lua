@@ -3085,6 +3085,10 @@ function resourceCardsStartCoopWoundDelivery(seat,color,readFresh,onComplete)
         deal=function(s,allocations,onCard,onDone,guard)
             combatDealCalculatedWounds(s,allocations,onCard,onDone,nil,guard)
         end,
+        inspectMana=function(s,map,requireOwner)
+            local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
+            return policy.liveCheck(gStates,s,map,policy.liveDeps(),requireOwner)
+        end,
         inspectHand=function(s,c) return combatDiscardParalyzedHand(s,c,{inspect=true}) end,
         applyHand=function(s,c,expected) return combatDiscardParalyzedHand(s,c,{expected=expected}) end,
         inspectStaged=function(s,guids) return combatDiscardStagedAttackCards(s,guids,true) end,
@@ -3146,6 +3150,11 @@ function combatWoundsEndTurnReminder(color)
     local current=turnOrder~=nil and gStates~=nil and turnOrder[gStates.turnNumber] or nil
     local ledger=current~=nil and require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger").peek(gStates,current.seatPos) or nil
     if current==nil or ledger==nil or ledger.seat~=current.seatPos then return false end
+    if ledger.coopCommit and ledger.phaseLock and next(ledger.phaseLock.coopManaPayments or {}) then
+        local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
+        local ok,reason=policy.liveCheck(gStates,current.seatPos,ledger.phaseLock.coopManaPayments,policy.liveDeps(),false)
+        if not ok then safeBroadcastToColor(reason,color,warningColor) return true end
+    end
     if ledger.phaseLock~=nil and ledger.phaseLock.flexibleDefense~=nil then
         local seat=current.seatPos
         local pending=trackerPrivate.pendingSeatRender~=nil and trackerPrivate.pendingSeatRender[seat]~=nil
@@ -6268,8 +6277,13 @@ end
 -- Physical mana is authoritative for a paid Unit ability. It is read from
 -- either overlapping board zone, even with the Resource Tracker collapsed.
 local function unitManaCounts(unit,seatPos,source,crystalsOnly,paymentColor)
+    local colorOf=crystalsOnly and manaColor or (paymentColor or trackerPrivate.paymentManaColorForSeat(seatPos))
+    local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
     return trackerPrivate.manaPayments.unitManaCounts(unit,seatPos,source,crystalsOnly,
-        footprint,crystalsOnly and manaColor or (paymentColor or trackerPrivate.paymentManaColorForSeat(seatPos)),trackerPrivate.readyForXZ,isManaTokenFigurine,manaInsideFootprint)
+        footprint,function(obj)
+            if policy.reserved(gStates,obj.guid) then return nil end
+            return colorOf(obj)
+        end,trackerPrivate.readyForXZ,isManaTokenFigurine,manaInsideFootprint)
 end
 
 local function unitAbilityPaid(ability,counts)
@@ -6626,6 +6640,13 @@ local function renderSeat(seatPos)
         combatCalcUpdate=combatCalcUpdate, footprint=footprint,
     })
 
+    local coopReservedMana
+    do
+        local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
+        manaObjects,coopReservedMana=policy.partition(gStates,seatPos,manaObjects)
+        unitPaymentMana=policy.partition(gStates,seatPos,unitPaymentMana)
+    end
+
     if handoff and not handoff.choicesApplied then
         local function eligiblePlanningSource(obj)
             local kind=resourceObjectKind(obj)
@@ -6658,6 +6679,7 @@ local function renderSeat(seatPos)
         extraTerrainManaByObject,paymentManaColor=
         trackerPrivate.scanPayments.resolve({
         seatPos=seatPos, cards=cards, wounds=wounds, skills=skills, manaObjects=manaObjects,
+        coopReservedMana=coopReservedMana,
         footprints=footprints, placements=placements, unitState=unitState,
         resolveManaSkillLinks=resolveManaSkillLinks, resolveSkillCardLinks=resolveSkillCardLinks,
         trackerPrivate=trackerPrivate, cardPosture=cardPosture, matchesCardMana=matchesCardMana,

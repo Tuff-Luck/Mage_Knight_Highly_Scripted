@@ -116,6 +116,11 @@ function M.candidate(preview,result,combatDraft,damageDraft,units,heroArmour,epo
         candidate.coopScope=M.copy(scope)
         candidate.coopDefence={effects=effects,observedEnemies=observedEnemies,resources=resources,
             links=graph,unitProof=unitProof,
+            manaObservation=(function()
+                local observed={}
+                for guid in pairs(payments) do observed[guid]=M.copy((result.coopManaObservation or {})[guid]) end
+                return observed
+            end)(),manaDay=result.coopManaDay,
             payments=payments,choices=choices,earlyResults=earlyResults,
             rangeGroup=preview.group and {range=preview.group.range,armour=preview.group.rangeArmour,
                 defeat=preview.group.rangeDefeat==true} or nil,
