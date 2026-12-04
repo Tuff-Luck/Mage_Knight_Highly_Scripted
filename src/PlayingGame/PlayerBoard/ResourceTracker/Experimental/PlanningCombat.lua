@@ -46,7 +46,7 @@ local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true
 -- arithmetic and frozen early-phase armour; never derive Damage again from
 -- the physical board. The bounded rows do not represent all possible late
 -- cards or Unit/Skill effects, so this is a verified subtotal, not a verdict.
-function M.committedAttackPreview(lock,receipt,scope,available)
+function M.committedAttackPreview(lock,receipt,scope,available,lateUnits)
     local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
     if not lock or not receipt or receipt.status~="complete" or not scope
         or require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint(scope)
@@ -72,6 +72,15 @@ function M.committedAttackPreview(lock,receipt,scope,available)
             list[#list+1]=phase.copy(source)
             if #row.options>1 then editable[#editable+1]=row end
         end
+    end
+    -- Unit contributions retain the original verified target; this slice
+    -- does not create a second Unit activation or offer retargeting.
+    local unitCount=0
+    for _,record in pairs(lateUnits or {}) do
+        local list=allocated[record.target] or {}
+        allocated[record.target]=list
+        list[#list+1]=phase.copy(record.source)
+        unitCount=unitCount+1
     end
     local bonuses=vampiricArmour.byOwner(lock.defenseOutcome,lock.damageResults)
     local enemies={}
@@ -117,7 +126,7 @@ function M.committedAttackPreview(lock,receipt,scope,available)
     end
     return {enemies=enemies,rows=rows,attackRows=editable,locked=true,coopLocked=true,
         committedSubtotal=true,multi=#enemies>1 or #editable>0,
-        text="Wounds committed | Verified melee subtotal only; additional effects checked on active turn."}
+        text="Wounds committed | Verified melee subtotal ("..unitCount.." Units); additional effects checked on active turn."}
 end
 function M.isEnemy(obj,catalog,bossLookup)
     local data=obj and catalog[obj.guid]

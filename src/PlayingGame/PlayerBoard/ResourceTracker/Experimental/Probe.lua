@@ -168,7 +168,10 @@ local function readBasic(context)
                     -- or newly powered cards must no longer count.
                     ledger.coopCommit.lateAddedCards=additions
                 end
-                projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available)
+                local lateUnits=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
+                    ledger.phaseLock,unitLayoutResourceState(context.seat),
+                    function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ)
+                projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available,lateUnits)
                 rows=projection and projection.attackRows
                     or phase.committedAttackRows(ledger.phaseLock,ledger.coopCommit,scope,available)
             end

@@ -121,4 +121,52 @@ function M.consequences(plan,results,units)
     if not same(out,expected) then return nil,"Unit consequence plan differs" end
     return out
 end
+-- Previously activated, surviving independent offensive Units. This is
+-- read-only evidence, not a new activation or permission to reuse a Unit.
+function M.lateSources(lock,layout,definitions,ready)
+    local out={}
+    local units=lock and lock.coopUnits
+    if not units or not layout then return out end
+    local live,injured={},{}
+    for _,entry in ipairs(layout.units or {}) do live[entry.guid]=entry end
+    for _,entry in ipairs(units.consequences or {}) do
+        if entry.destroyed or (entry.wounds or 0)>0 then injured[entry.guid]=true end
+    end
+    local destinations=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase").committedDestinations(lock)
+    for _,source in ipairs(lock.sources or {}) do
+        local guid=source.guid
+        local saved=(units.sources or {})[guid]
+        local observed=((units.proof or {}).units or {})[guid]
+        local entry=live[guid]
+        local abilities=definitions(guid)
+        local ability=saved and abilities and not abilities.multi and abilities[saved.ability]
+        local target=(lock.targets or {})[source.key]
+        if source.kind=="unit" and source.key==guid and source.activationIndex==1
+            and saved and observed and observed.active and not observed.ready and observed.unwounded
+            and not observed.attached and saved.ability==observed.ability
+            and ability and not ability.manaCost and entry and entry.ready==false
+            and entry.unwounded==true and ready(entry.unit) and not injured[guid]
+            and not next((layout.bannersByUnit or {})[guid] or {})
+            and not (lock.sourceKeys or {})[guid] and not (lock.spentRange or {})[guid]
+            and not source.noAttackPhase and destinations[target] then
+            local numeric,valid={},true
+            for key,value in pairs(ability) do
+                if fields[key] and type(value)=="number" and value>=0 then numeric[key]=value
+                elseif not display[key] then valid=false end
+            end
+            local family,count=nil,0
+            for _,f in ipairs({"attack","ranged","siege"}) do
+                if (source[f] or 0)>0 then family=f count=count+1 end
+            end
+            for key,value in pairs(numeric) do
+                if value>0 and (not family or key:sub(1,#family)~=family) then valid=false end
+            end
+            if valid and count==1 and same(numeric,saved.resources)
+                and same(numeric,source.resources) then
+                out[guid]={source=copy(source),target=target,family=family,ability=saved.ability}
+            end
+        end
+    end
+    return out
+end
 return M

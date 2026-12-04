@@ -107,6 +107,18 @@ function M.process(context)
             end
         end
     end
+    local committedUnitSources={}
+    do
+        local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+        local ledger=storage.peek(gStates,seatPos)
+        if ledger and ledger.coopCommit and ledger.coopCommit.status=="complete"
+            and not ledger.coopCommit.lateTargetsImported and storage.activeSeat(gStates,turnOrder)==seatPos
+            and storage.validCoopReceipt(gStates,turnOrder,ledger) then
+            local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
+            committedUnitSources=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
+                ledger.phaseLock,unitState,function(guid) return unitResourceDefinitions[guid] end,physical.readyForXZ)
+        end
+    end
     local selectedUnitAttacks={}
     local activationByRecordKey={}
     local shocktroopsBoosts=0
@@ -152,6 +164,12 @@ function M.process(context)
                             break
                         end
                     end
+                end
+                local saved=committedUnitSources[unitGUID]
+                if saved and useIndex==1 and currentActivation==activation and unwounded then
+                    -- Restore only the choice of an existing real activation.
+                    require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHandoff").unitChoice(
+                        {seat=seatPos,unitChoices={[unitGUID]=saved.ability}},unit,abilities,activation,counts,unitManaDecision)
                 end
                 local decision=unitManaDecision(unit,abilities,activation,counts)
                 local moveRole=combatConfig.unitMoveRole(recordKey,false)

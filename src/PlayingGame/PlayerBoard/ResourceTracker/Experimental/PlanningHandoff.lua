@@ -296,7 +296,7 @@ end
 -- saved receipt, independently of the disposable private UI context.
 -- Call only on the first fresh active-seat production scan, before late
 -- sources are decorated with damagePhaseWound. Never modify the phase lock.
-function M.committedTargets(ledger,sources,entries,state,available,accepts,clearArrow)
+function M.committedTargets(ledger,sources,entries,state,available,accepts,clearArrow,lateUnits)
     local receipt=ledger and ledger.coopCommit
     local lock=ledger and ledger.phaseLock
     if not receipt or receipt.status~="complete" or receipt.lateTargetsImported
@@ -352,6 +352,19 @@ function M.committedTargets(ledger,sources,entries,state,available,accepts,clear
                     phasePolicy.apply(source,state)
                 end
             end
+        end
+    end
+    for guid,record in pairs(lateUnits or {}) do
+        local source=byKey[guid]
+        local saved=record.source
+        local target=record.target
+        if not duplicate[guid] and source and source.kind=="unit" and source.guid==guid
+            and source.activationIndex==1 and saved and live[target] and assigned[target] and survivors[target]
+            and not state.explicit[guid] and accepts(source,target)
+            and sameSpec(source.resources or {},saved.resources or {}) then
+            if clearArrow then clearArrow(guid) end
+            state.targets[guid]=target
+            state.explicit[guid]=true
         end
     end
     -- Do not overwrite later active-player edits or repeat the import on reload.

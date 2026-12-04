@@ -21,3 +21,28 @@ observation.units.u.ready=true
 assert(not policy.describe(result,units))
 assert(proof.units.u.ready==false)
 print("Cooperative Unit commitment preflight passed")
+
+-- Surviving independent Unit attacks are projections of existing activation
+-- proof, never a new command use. Injury or spent range excludes them.
+local late=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment")
+local lock={earlyEntries={{guid="enemy",name="Enemy"}},earlyGroups={{members={1}}},
+    targets={u="enemy"},sources={{guid="u",key="u",kind="unit",activationIndex=1,attack=3,resources={attack=3}}},
+    coopUnits={sources={u={ability=1,resources={attack=3}}},proof={units={u={active=true,ready=false,unwounded=true,ability=1}}},consequences={}}}
+local layout={units={{guid="u",unit={},ready=false,unwounded=true}}}
+local function definitions() return {{attack=3}} end
+local function ready() return true end
+local result=late.lateSources(lock,layout,definitions,ready)
+assert(result.u and result.u.target=="enemy" and result.u.source.attack==3)
+result.u.source.attack=99
+assert(lock.sources[1].attack==3)
+layout.units[1].ready=true
+assert(not next(late.lateSources(lock,layout,definitions,ready)))
+layout.units[1].ready=false
+lock.coopUnits.consequences={{guid="u",wounds=1}}
+assert(not next(late.lateSources(lock,layout,definitions,ready)))
+lock.coopUnits.consequences={}
+lock.spentRange={u=true}
+assert(not next(late.lateSources(lock,layout,definitions,ready)))
+lock.spentRange={}
+assert(not next(late.lateSources(lock,layout,function() return {{attack=3,manaCost="Red"}} end,ready)))
+print("Surviving committed Unit attack proof passed")
