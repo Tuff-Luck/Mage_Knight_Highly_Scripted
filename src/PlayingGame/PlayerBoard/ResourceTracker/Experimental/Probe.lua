@@ -128,7 +128,15 @@ local function readBasic(context)
                             return (gameCards or {})[id]
                         end or nil)
                 end
+                local function boostProof(guid)
+                    return phase.observeLateBoost(gStates,context.seat,onMat[guid],zone,objects,physical,skillTokens,
+                        function(id) return (gameCards or {})[id] end)
+                end
                 local function available(guid,proof)
+                    if proof.boostGUID then
+                        local source,mana=boostProof(guid)
+                        return source==proof.boostGUID and phase.sameLatePayment(mana,proof.boostMana)
+                    end
                     local ok,mana,black,extra,discard=physicalProof(guid,proof.posture)
                     return ok and fingerprint(mana)==fingerprint(proof.mana)
                         and fingerprint(black)==fingerprint(proof.blackMana)
@@ -145,6 +153,15 @@ local function readBasic(context)
                             local hero=turnOrder[context.coopIndex]
                             local day=gStates.dayRound==true and hero.avatarLocation~="dungeon" and hero.avatarLocation~="tomb"
                             local proof=ok and phase.newLateCard(ledger.phaseLock,ledger.coopCommit,guid,data,rule,posture,mana,day,black,extra,discard)
+                            if not proof and posture=="upright" then
+                                local source,mana=boostProof(guid)
+                                if source then
+                                    local support=(gameCards or {})[source]
+                                    local supportRule=support and (cardResourceDefinitions or {})[support.resourceKey]
+                                    proof=phase.newLateBoost(ledger.phaseLock,ledger.coopCommit,guid,data,rule,
+                                        source,support,supportRule,mana,day)
+                                end
+                            end
                             if proof then additions[guid]=proof end
                         end
                     end
