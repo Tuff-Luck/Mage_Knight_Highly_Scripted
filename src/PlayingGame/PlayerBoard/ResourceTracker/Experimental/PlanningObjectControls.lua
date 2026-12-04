@@ -15,8 +15,11 @@ end
 local function enabled(context)
     return context.live and context.visible and context.expanded and context.ready
 end
+local function defenceLocked(context)
+    return context.phaseLock~=nil or context.coopCommitStatus~=nil or context.coopCommitPending
+end
 function M.choice(context,guid)
-    if context.phaseLock then return nil end
+    if defenceLocked(context) then return nil end
     for _,row in ipairs(context.choiceRows or {}) do
         if row.guid==guid then return row end
     end
@@ -24,6 +27,8 @@ end
 function M.targetRows(context)
     local preview=context.combatPreview
     if not preview or (preview.deferred and not preview.targetOnly) or preview.lockInvalid or preview.damageMode then return {} end
+    if context.coopCommitPending or context.coopCommitStatus=="rewind" then return {} end
+    if context.coopCommitStatus=="complete" then return preview.attackRows or {} end
     return (preview.locked and preview.attackRows or preview.rows) or {}
 end
 function M.target(context,guid,family)
@@ -32,7 +37,7 @@ function M.target(context,guid,family)
     end
 end
 function M.cycleAttackSlot(context,guid,family,button)
-    if context.phaseLock or (button~="-1" and button~="-2") then return false end
+    if defenceLocked(context) or (button~="-1" and button~="-2") then return false end
     local row=M.target(context,guid,family)
     if not row or not row.target or not row.slotSignature or #(row.attackSlots or {})<2 then return false end
     local current=1
@@ -66,6 +71,22 @@ function M.beginTarget(context,guid,family,button)
     local row=M.target(context,guid,family)
     if not row or (button~="-1" and button~="-2") then return false end
     local ranged=family=="ranged" or family=="siege"
+    if context.coopCommitStatus=="complete" then
+        if family~="attack" and not ranged then return false end
+        -- A committed source always has a verified destination. Right click
+        -- cancels target selection, rather than clearing saved attack intent.
+        if button=="-2" then context.pendingTarget=nil return true end
+        local possible=false
+        for _,option in ipairs(row.options) do
+            if option.enemy and option.phase=="attack" then possible=true break end
+        end
+        if not possible then return false end
+        local pending=context.pendingTarget
+        if pending and pending.guid==guid and pending.family==family then context.pendingTarget=nil
+        else context.pendingTarget={guid=guid,family=family,phase="attack"} end
+        context.openChoice=nil
+        return true
+    end
     if button=="-2" and not ranged then
         context.combatDraft.assignments[row.key]=nil
         if context.combatDraft.attackSlots then context.combatDraft.attackSlots[row.key]=nil end
@@ -105,7 +126,13 @@ function M.finishTarget(context,guid,alt)
             local draft=context.combatDraft
             if draft.attackSlots then draft.attackSlots[row.key]=nil end
             draft.manualMelee=draft.manualMelee or {}
-            if alt or draft.assignments[row.key]==option.key then
+            if context.coopCommitStatus=="complete" then
+                -- Same target is idempotent; alternate click cancels.
+                if not alt then
+                    draft.assignments[row.key]=option.key
+                    draft.manualMelee[row.key]=row.family=="ranged" or row.family=="siege" or nil
+                end
+            elseif alt or draft.assignments[row.key]==option.key then
                 draft.assignments[row.key]=nil
                 draft.manualMelee[row.key]=nil
             else
@@ -216,7 +243,7 @@ function M.sync(context,deps)
         desired[guid]=desired[guid] or {}
         desired[guid][#desired[guid]+1]=spec
     end
-    if not context.phaseLock then
+    if not defenceLocked(context) then
         for _,row in ipairs(context.choiceRows or {}) do
             local expanded=context.openChoice==row.guid
             local hasSelected=false
@@ -232,7 +259,7 @@ function M.sync(context,deps)
             end
         end
     end
-    if not context.phaseLock then
+    if not defenceLocked(context) then
         for guid in pairs(context.moveRoleControls or {}) do
             if context.openChoice~=guid then
                 local combat=context.moveRoles[guid]=="combat"
@@ -240,7 +267,7 @@ function M.sync(context,deps)
             end
         end
     end
-    if not context.phaseLock then
+    if not defenceLocked(context) then
         for guid in pairs(context.influenceRoleControls or {}) do
             if context.openChoice~=guid then
                 local combat=context.influenceRoles[guid]=="combat"
@@ -256,7 +283,7 @@ function M.sync(context,deps)
             add(target.guid,{action="target_"..target.family,icon="target",
                 mark=effectMark,fallback=effectMark or "+",
                 active=pending and pending.guid==target.guid and pending.family==target.family})
-            if not context.phaseLock and #(target.attackSlots or {})>1 then
+            if not defenceLocked(context) and #(target.attackSlots or {})>1 then
                 local label="A"..tostring(target.attackSlot or "?")
                 add(target.guid,{action="slot_"..target.family,fallback=label})
             end

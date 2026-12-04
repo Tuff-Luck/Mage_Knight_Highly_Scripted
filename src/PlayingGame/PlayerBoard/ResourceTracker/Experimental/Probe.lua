@@ -175,7 +175,19 @@ local function readBasic(context)
         end
         context.lastRead=nil
         context.move=0
-        clearPlanningObjects(context)
+        context.choiceRows={}
+        context.moveRoleControls={}
+        context.influenceRoleControls={}
+        context.openChoice=nil
+        highlights.clear(context,highlightDeps)
+        context.desiredHighlights=nil
+        -- Retain a pending melee selection across fresh observations. sync()
+        -- removes stale controls if the source or legal destination vanished.
+        if context.coopCommitStatus=="complete" and not context.coopCommitPending then
+            objectControls.sync(context,objectDeps)
+        else
+            objectControls.clear(context,objectDeps)
+        end
         publishVisuals(context)
         panels.render(UI,context)
         return true
@@ -905,10 +917,20 @@ function resourceTrackerExperimentObjectClicked(player,button,id)
     if not player or (button~="-1" and button~="-2") then return end
     local seat,guid,action=objectControls.parse(id)
     local context=seat and planningOwner(seat,player.color)
-    if not context or context.coopCommitPending or committedReceipt(context)
+    if not context or context.coopCommitPending
         or not context.planningControlObjects or not context.planningControlObjects[guid] then return end
+    local committed=committedReceipt(context)
+    if committed and (committed~="complete" or not action:match("^target_")) then return end
     if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
     if not refreshBasic(context) or not context.planningControlObjects[guid] then return end
+    if committed then
+        local family=action:match("^target_(.+)$")
+        if committedReceipt(context)=="complete" and family
+            and objectControls.beginTarget(context,guid,family,button) then
+            objectControls.sync(context,objectDeps)
+        end
+        return
+    end
     if action=="options" then
         if not objectControls.choice(context,guid) then return end
         if context.openChoice==guid then context.openChoice=nil else context.openChoice=guid end
@@ -940,12 +962,22 @@ end
 function resourceTrackerExperimentEnemyClicked(obj,color,alt)
     if not liveMode or not obj then return end
     for seat,context in pairs(contexts or {}) do
-        if not context.coopCommitPending and not committedReceipt(context)
+        local committed=committedReceipt(context)
+        if not context.coopCommitPending and (not committed or committed=="complete")
             and context.color==color and context.planningEnemyObjects and context.planningEnemyObjects[obj.guid]
             and planningOwner(seat,color)==context then
             if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
             if refreshBasic(context) and context.planningEnemyObjects[obj.guid]
-                and objectControls.finishTarget(context,obj.guid,alt==true) then refreshBasic(context) end
+                and objectControls.finishTarget(context,obj.guid,alt==true) then
+                if committed then
+                    local ledger=woundStorage.peek(gStates,seat)
+                    if committedReceipt(context)=="complete" and ledger and ledger.coopCommit
+                        and woundStorage.validCoopReceipt(gStates,turnOrder,ledger) then
+                        phase.saveCommittedAttackTarget(ledger.coopCommit,context.combatPreview.attackRows,context.combatDraft)
+                    end
+                end
+                refreshBasic(context)
+            end
             return
         end
     end

@@ -38,3 +38,30 @@ print("Independent physical planning control policy tests passed")
 local f=assert(io.open("src/PlayingGame/PlayerBoard/ResourceTracker/Experimental/PlanningObjectControls.lua","r"))
 local source=f:read("*a") f:close()
 assert(not source:find("visibility=context.color",1,true))
+
+-- Completed receipts use the same visible buttons, but only for melee.
+context.coopCommitStatus="complete"
+context.phaseLock=nil -- also covers a reload without the draft lock
+context.combatPreview={locked=true,attackRows={{key="abc123#ranged",guid="abc123",family="ranged",
+    options={{key="def456#attack",enemy="def456",phase="attack"},{key="fed654#attack",enemy="fed654",phase="attack"}}}}}
+context.combatDraft.assignments["abc123#ranged"]="def456#attack"
+assert(not controls.choice(context,"abc123"))
+assert(not controls.beginTarget(context,"abc123","block","-1"))
+assert(controls.beginTarget(context,"abc123","ranged","-1"))
+assert(context.pendingTarget.phase=="attack")
+assert(controls.finishTarget(context,"def456",false))
+assert(context.combatDraft.assignments["abc123#ranged"]=="def456#attack","Same target never clears committed intent")
+assert(controls.beginTarget(context,"abc123","ranged","-1"))
+assert(controls.finishTarget(context,"fed654",false))
+assert(context.combatDraft.assignments["abc123#ranged"]=="fed654#attack" and context.combatDraft.manualMelee["abc123#ranged"])
+assert(controls.beginTarget(context,"abc123","ranged","-1"))
+assert(controls.finishTarget(context,"def456",true))
+assert(context.combatDraft.assignments["abc123#ranged"]=="fed654#attack","Alt click cancels")
+assert(controls.beginTarget(context,"abc123","ranged","-1"))
+assert(controls.beginTarget(context,"abc123","ranged","-2") and not context.pendingTarget)
+context.coopCommitStatus="rewind"
+assert(not controls.beginTarget(context,"abc123","ranged","-1"))
+context.coopCommitStatus="complete"
+context.coopCommitPending=true
+assert(not controls.beginTarget(context,"abc123","ranged","-1"))
+print("Committed melee physical targeting policy passed")
