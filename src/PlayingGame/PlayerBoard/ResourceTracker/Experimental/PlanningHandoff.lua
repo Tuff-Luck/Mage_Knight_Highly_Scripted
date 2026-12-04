@@ -313,11 +313,15 @@ function M.committedTargets(ledger,sources,entries,state,available,accepts,clear
     end
     local assigned={}
     for _,enemy in ipairs(receipt.scope and receipt.scope.enemies or {}) do assigned[enemy]=true end
-    for guid,proof in pairs(lock.coopLateCards or {}) do
+    local latePhase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+    for guid,proof in pairs(latePhase.committedLateProofs(lock,receipt)) do
         local family=proof.family
         local key=guid.."#"..tostring(family)
         local target=(receipt.lateTargets or {})[key] or (lock.targets or {})[guid]
         local source,saved=byKey[guid],original[guid]
+        if not saved and (receipt.lateAddedCards or {})[guid] then
+            saved={guid=guid,resources=proof.resources,[family]=proof.amount}
+        end
         if target and assigned[target] and live[target] and survivors[target]
             and not duplicate[guid] and source and saved
             and source.guid==guid and source.kind=="card" and saved.guid==guid

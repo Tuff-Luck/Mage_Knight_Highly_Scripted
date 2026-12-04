@@ -56,6 +56,11 @@ function M.committedAttackPreview(lock,receipt,scope,available)
     local rows=phase.committedAttackRows(lock,receipt,scope,available,true)
     local saved,allocated,editable={},{},{}
     for _,source in ipairs(lock.sources or {}) do saved[source.key]=source end
+    for guid,proof in pairs(receipt.lateAddedCards or {}) do
+        if not saved[guid] then
+            saved[guid]={key=guid,guid=guid,kind="card",resources=phase.copy(proof.resources),[proof.family]=proof.amount}
+        end
+    end
     for _,row in ipairs(rows) do
         local source=saved[row.guid]
         if source and source.kind=="card" and source.guid==row.guid

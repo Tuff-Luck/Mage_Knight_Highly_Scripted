@@ -292,3 +292,23 @@ assert(preview.enemies[1].attack==3,"Spent Ranged excluded")
 locked.earlyEntries[2].attackPhaseDestroyed=true
 assert(not combat.committedAttackPreview(locked,receipt2,scope2,function() return true end),"Partially destroyed group deferred")
 print("Committed melee subtotal projection passed")
+
+-- New post-wound cards are fixed, independent printed effects only.
+locked.earlyEntries[2].attackPhaseDestroyed=nil
+locked.coopLateNewAllowed=true
+locked.coopPreDamageObjects={card1=true,card2=true,shot=true,old=true}
+local newData={cardType="Starting",name={"New Attack"}}
+local newRule={normal={attackFire=3},powered={attackFire=5}}
+local newProof=assert(latePhase.newLateCard(locked,receipt2,"new",newData,newRule))
+assert(newProof.family=="attack" and newProof.amount==3)
+assert(not latePhase.newLateCard(locked,receipt2,"old",newData,newRule))
+assert(not latePhase.newLateCard(locked,receipt2,"new",newData,{normal={attack=2,block=2}}))
+assert(not latePhase.newLateCard(locked,receipt2,"new",newData,{normal={attack=2},enemyEffect={}}))
+receipt2.lateAddedCards={new=newProof}
+preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
+assert(preview.enemies[1].attack==6,"New elemental Attack joins frozen group subtotal")
+locked.coopLateNewAllowed=false
+assert(not latePhase.newLateCard(locked,receipt2,"new",newData,newRule))
+preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
+assert(preview.enemies[1].attack==3,"No new sources after hand discard")
+print("New fixed post-damage card projection passed")

@@ -134,6 +134,18 @@ local function readBasic(context)
                     end
                     return true
                 end
+                if scope and fingerprint(scope)==fingerprint(ledger.coopCommit.scope) then
+                    local additions={}
+                    for guid,obj in pairs(onMat) do
+                        local data=(gameCards or {})[guid]
+                        local rule=data and (cardResourceDefinitions or {})[data.resourceKey]
+                        local proof=phase.newLateCard(ledger.phaseLock,ledger.coopCommit,guid,data,rule)
+                        if proof and available(guid,proof) then additions[guid]=proof end
+                    end
+                    -- Persist only current independent observations. Removed
+                    -- or newly powered cards must no longer count.
+                    ledger.coopCommit.lateAddedCards=additions
+                end
                 projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available)
                 rows=projection and projection.attackRows
                     or phase.committedAttackRows(ledger.phaseLock,ledger.coopCommit,scope,available)
@@ -152,6 +164,15 @@ local function readBasic(context)
                 or "Wounds committed. Further attack adjustments resume on your active turn.")
                 or "Incomplete cooperative damage receipt. Use Rewind Time."}
         context.combatPreview.targetLabel=phase.targetLabel(rows,context.combatDraft)
+        -- Record default destinations as well as edits for newly added cards.
+        if ledger and projection then
+            for _,row in ipairs(projection.rows or {}) do
+                if (ledger.coopCommit.lateAddedCards or {})[row.guid] then
+                    context.combatDraft.assignments[row.key]=row.target.key
+                end
+            end
+            phase.saveCommittedAttackTarget(ledger.coopCommit,projection.rows,context.combatDraft)
+        end
         context.lastRead=nil
         context.move=0
         clearPlanningObjects(context)

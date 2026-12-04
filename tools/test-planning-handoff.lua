@@ -214,3 +214,14 @@ targetState={targets={},explicit={}}
 assert(M.committedTargets(committed,liveSources,{{guid="a"},{guid="b"},{guid="dead"}},targetState,yes,yes))
 assert(targetState.targets.card=="a" and not targetState.targets.ranged,"Only group leader accepts committed preference")
 print("Committed joined target import passed")
+
+committed.coopCommit.lateTargetsImported=nil
+committed.phaseLock.coopLateNewAllowed=true
+committed.phaseLock.coopPreDamageObjects={card=true,ranged=true,changed=true,frozen=true,deadcard=true}
+committed.coopCommit.lateAddedCards={fresh={family="attack",amount=4,resources={attack=4}}}
+committed.coopCommit.lateTargets["fresh#attack"]="a"
+liveSources[#liveSources+1]=simple("fresh","attack",4)
+targetState={targets={},explicit={}}
+assert(M.committedTargets(committed,liveSources,{{guid="a"},{guid="b"},{guid="dead"}},targetState,yes,yes))
+assert(targetState.targets.fresh=="a","New late source preference reaches production")
+print("New late card handover passed")

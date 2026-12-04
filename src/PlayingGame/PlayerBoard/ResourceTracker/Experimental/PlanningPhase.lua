@@ -189,13 +189,52 @@ function M.committedDestinations(lock)
     end
     return destinations
 end
+-- New late cards must be absent from the original observation, unpowered
+-- and independent. A fixed normal effect is read from the real catalogue,
+-- not inferred from a stale target preference.
+function M.newLateCard(lock,receipt,guid,data,rule)
+    if not lock or not receipt or receipt.status~="complete"
+        or lock.coopLateNewAllowed~=true or type(lock.coopPreDamageObjects)~="table"
+        or lock.coopPreDamageObjects[guid] or (lock.objectKeys or {})[guid]
+        or (lock.coopUnavailableAttack or {})[guid] or (receipt.delivered or {})[guid]
+        or not data or data.resourceTracked==false or data.resourceAlwaysNeutral
+        or (data.cardType~="Starting" and data.cardType~="Advanced Action")
+        or type(rule)~="table" or type(rule.normal)~="table" then return nil end
+    for key in pairs(rule) do
+        if key~="normal" and key~="powered" then return nil end
+    end
+    local family,amount,resources=nil,0,{}
+    for key,value in pairs(rule.normal) do
+        if type(key)~="string" or type(value)~="number" or value<0 or value%1~=0 then return nil end
+        local f=key:match("^(attack)") or key:match("^(ranged)") or key:match("^(siege)")
+        local suffix=f and key:sub(#f+1)
+        if not f or not ({[""]=true,Fire=true,Ice=true,ColdFire=true,Psychic=true})[suffix] then return nil end
+        if value>0 then
+            if family and family~=f then return nil end
+            family=f amount=amount+value resources[key]=value
+        end
+    end
+    if not family or amount<=0 then return nil end
+    return {family=family,posture="upright",name=type(data.name)=="table" and data.name[1] or data.name or guid,
+        resources=resources,amount=amount}
+end
+function M.committedLateProofs(lock,receipt)
+    local proofs={}
+    for guid,proof in pairs(lock.coopLateCards or {}) do proofs[guid]=proof end
+    if lock.coopLateNewAllowed==true and type(lock.coopPreDamageObjects)=="table" then
+        for guid,proof in pairs(receipt.lateAddedCards or {}) do
+            if not proofs[guid] and not lock.coopPreDamageObjects[guid] then proofs[guid]=proof end
+        end
+    end
+    return proofs
+end
 -- Only target intent; the production reader revalidates current sources.
 function M.committedAttackRows(lock,receipt,scope,available,includeSingle)
     local rows={}
     if not lock or not receipt or receipt.status~="complete" or not scope
         or not equal(scope,receipt.scope) then return rows end
     local survivors=M.committedDestinations(lock)
-    for guid,proof in pairs(lock.coopLateCards or {}) do
+    for guid,proof in pairs(M.committedLateProofs(lock,receipt)) do
         if not (lock.objectKeys or {})[guid] and not (lock.sourceKeys or {})[guid]
             and not (lock.spentRange or {})[guid] and not (lock.coopUnavailableAttack or {})[guid]
             and available(guid,proof) then
@@ -209,6 +248,9 @@ function M.committedAttackRows(lock,receipt,scope,available,includeSingle)
                     if wanted==enemy then row.target=option end
                 end
             end
+            -- New independent resources default to the first legal frozen
+            -- destination until the player explicitly chooses another.
+            if not row.target and (receipt.lateAddedCards or {})[guid] then row.target=row.options[1] end
             if (#row.options>1 or (includeSingle and #row.options==1)) and row.target then rows[#rows+1]=row end
         end
     end

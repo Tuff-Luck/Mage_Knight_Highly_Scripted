@@ -462,6 +462,9 @@ function M.build(config,lock,candidate,plan,preview,result,entries,turn,position
     -- Only independent, unpaid, single-family Deeds; no early phase source,
     -- linked, wounded Unit, or conditional effect may be retargeted here.
     snapshot.coopLateCards={}
+    snapshot.coopPreDamageObjects={}
+    for guid in pairs(observed) do snapshot.coopPreDamageObjects[guid]=true end
+    snapshot.coopLateNewAllowed=not plan.consequences.handDiscard
     local paidOwners={}
     for _,payment in pairs(payments) do paidOwners[payment.owner]=true end
     do
