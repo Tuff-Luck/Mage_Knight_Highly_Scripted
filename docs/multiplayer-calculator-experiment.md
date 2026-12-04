@@ -451,3 +451,7 @@ CI at 1f68b319 passed 156 of 159 Lua regression files. The remaining three failu
 ### Integration audit: fourth corrective pass
 
 CI at 30bb2d6 passed 157 of 159 regression files; the assembly audit passed, but the two catalogue extraction fixtures still failed at their table boundary. Load the actual static Data.lua in a separate environment and use its card/Skill definitions directly. This removes dependency on textual formatting and keeps the mocked planning globals isolated. No production or commitment-gating changes in this corrective pass.
+
+### Integration audit: cooperative Action payment ownership
+
+CI at 98656a1 reached the real card and Skill evaluators; both remaining fixtures failed because those production modules read their authoritative catalogue globals. Publish only the required catalogue in each isolated test process. Audit the production ActionLinks resolver: its existing commitment predicate covered stronger-side and mandatory discard links but not Maximal Effect repeat targets, throw-away costs or optional discard boosts. Apply the same predicate to those modes so frozen cooperative physical objects cannot be consumed or initiate a new incompatible link after handover. Extend the real resolver regression to cover all three bypasses and preserve uncommitted payment eligibility. Public independent Give Wounds remains disabled; live and CI validation are still required.

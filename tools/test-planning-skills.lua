@@ -8,7 +8,8 @@ local read=require(root.."Experimental.BasicRead")
 -- than parsing Lua source text or overwriting the mock game state.
 local catalogue=setmetatable({}, {__index=_G})
 assert(loadfile("src/Data.lua","t",catalogue))()
-local skillResourceDefinitions=assert(catalogue.skillResourceDefinitions)
+-- The shared production evaluator reads this authoritative global.
+skillResourceDefinitions=assert(catalogue.skillResourceDefinitions)
 local function token(guid,flipped)
     return {guid=guid,type="Tile",is_face_down=flipped,getName=function() return guid end}
 end

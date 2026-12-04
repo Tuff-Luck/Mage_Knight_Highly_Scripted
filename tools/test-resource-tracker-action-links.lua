@@ -28,8 +28,11 @@ local function wound(guid,x)
     return {guid=guid,posture="discard",getGMNotes=function() return "Wound" end}
 end
 local broken={}
+local commitment
+local coopLinks=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopLinkCommitment")
 local resolve=assert(loadfile("src/PlayingGame/PlayerBoard/ResourceTracker/Cards/ActionLinks.lua","t",env))()({
     overlapArea=physical.overlapArea,cardPosture=function(c) return c.posture end,
+    committedLinkAllowed=function(source,target,mode) return coopLinks.allows(commitment,source,target,mode) end,
     canPayDiscard=function(c) return not c.is_face_down and c.posture=="discard" end,
     resourceCardsArtifactBroken=function(guid,c) return broken[guid]==true or c.is_face_down==true end,
     linkedColorChoices=function(rule,guid,powered)
@@ -193,4 +196,27 @@ links,boost,source,discarded,paid,linked=scan({staff,colourless,matching})
 eq(paid.staff,true,"Matching coloured deed pays Staff")
 eq(linked.staff,matching.guid,"Colour eligibility precedes overlap")
 eq(discarded.colourless,nil,"Invalid cost not consumed")
+-- All consuming paths must honour a frozen cooperative link, not just
+-- ordinary stronger-side and mandatory discard paths.
+local frozen=card("frozen","ordinary",0,nil,true)
+local free=card("free","ordinary",0.6)
+commitment={objects={frozen=true},boost={},discard={}}
+links,boost,source,discarded,paid,linked,repeats=scan({max,frozen,free})
+eq(discarded.frozen,nil,"Committed card cannot become Maximal Effect target")
+eq(discarded.free,"max","Uncommitted repeat target remains eligible")
+links,boost,source,discarded,paid=scan({thrown,frozen,free})
+eq(discarded.frozen,nil,"Committed card cannot pay throw-away")
+eq(discarded.free,"thrown","Uncommitted throw-away remains eligible")
+frozen.is_face_down=false
+frozen.posture="discard"
+free.posture="discard"
+links,boost,source,discarded,paid,linked,repeats,bonuses=scan({optional,frozen,free},nil,{optional=true})
+eq(discarded.frozen,nil,"Committed card cannot pay optional discard")
+eq(discarded.free,"optional","Uncommitted optional discard remains eligible")
+eq(bonuses.optional,2,"Only uncommitted optional payment contributes")
+commitment={objects={optional=true},boost={},discard={}}
+links,boost,source,discarded,paid,linked,repeats,bonuses=scan({optional,free},nil,{optional=true})
+eq(discarded.free,nil,"Committed source cannot initiate new optional links")
+eq(bonuses.optional,nil,"Committed source gains no new discard bonus")
+commitment=nil
 print("Action link priority, stronger grants, repeated payments and discard exclusions passed")

@@ -104,7 +104,8 @@ return function(deps)
                 local target=nearestOverlap(source,function(candidate)
                     local other=gameCards[candidate.guid]
                     local otherRule=other~=nil and cardResourceDefinitions[other.resourceKey] or nil
-                    return other~=nil
+                    return committedLinkAllowed(source.guid,candidate.guid,"repeat")
+                        and other~=nil
                         and (other.cardType=="Starting" or other.cardType=="Advanced Action")
                         and discarded[candidate.guid]==nil and not boostClaimed[candidate.guid]
                         -- Additional mana may look like ordinary power before
@@ -150,7 +151,8 @@ return function(deps)
                 for index=1,need do
                     local target=nearestOverlap(source,function(candidate)
                         local other=gameCards[candidate.guid]
-                        return other~=nil
+                        return committedLinkAllowed(source.guid,candidate.guid,"throwAway")
+                            and other~=nil
                             and (other.cardType=="Starting" or other.cardType=="Advanced Action")
                             and unusedCost(candidate) and handDeedCost(candidate)
                             and cardPosture(candidate)=="upright"
@@ -245,6 +247,7 @@ return function(deps)
                     local isWound=target.getGMNotes()=="Wound"
                     local eligible=isWound or handDeedCost(target)
                     if target.guid~=source.guid and eligible
+                        and committedLinkAllowed(source.guid,target.guid,"discardBoost")
                         and (not spec.woundOnly or isWound)
                         -- Maximal Effect repeats independent Stout Resolve payments.
                         and (not isWound or woundPayments<(spec.maxWounds or 0)

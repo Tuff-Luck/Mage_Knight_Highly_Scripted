@@ -9,7 +9,8 @@ local links=require(root.."Experimental.PlanningLinks")
 -- than parsing Lua source text or overwriting the mock game state.
 local catalogue=setmetatable({}, {__index=_G})
 assert(loadfile("src/Data.lua","t",catalogue))()
-local cardResourceDefinitions=assert(catalogue.cardResourceDefinitions)
+-- The shared production evaluator reads this authoritative global.
+cardResourceDefinitions=assert(catalogue.cardResourceDefinitions)
 gameCards={}
 for guid,key in pairs({conc="concentration",will="willFocus",swift="swiftness",rage="rage",imp="improvisation",cost="march"}) do
     gameCards[guid]={resourceKey=key,cardType="Starting",
