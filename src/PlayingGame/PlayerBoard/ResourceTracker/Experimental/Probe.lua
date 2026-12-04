@@ -169,12 +169,9 @@ local function readBasic(context)
                     -- or newly powered cards must no longer count.
                     ledger.coopCommit.lateAddedCards=additions
                 end
-                local lateUnits=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
-                    ledger.phaseLock,unitLayoutResourceState(context.seat),
-                    function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ,
-                    function(token,guid)
-                        return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
-                    end,ledger.coopCommit.lateUnitChoices)
+                local lateUnits=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").liveLateSources(
+                    ledger.phaseLock,gStates,context.seat,unitLayoutResourceState(context.seat),
+                    function(guid) return (unitResourceDefinitions or {})[guid] end,physical,ledger.coopCommit.lateUnitChoices)
                 if scope and fingerprint(scope)==fingerprint(ledger.coopCommit.scope) then
                     lateChoices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateChoiceRows(lateUnits)
                 end

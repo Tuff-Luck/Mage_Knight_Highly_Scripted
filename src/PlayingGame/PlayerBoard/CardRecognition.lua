@@ -4460,12 +4460,9 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                         return resourceCardsCombatTargetAcceptsSource(source.key,target,source)
                     end,function(key)
                         attackAssignmentsClearForObject(key,true)
-                    end,require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
-                        lock,unitLayoutResourceState(currentSeat),
-                        function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ,
-                        function(token,guid)
-                            return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
-                        end,ledger.coopCommit.lateUnitChoices),require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills").liveLateSources(
+                    end,require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").liveLateSources(
+                        lock,gStates,currentSeat,unitLayoutResourceState(currentSeat),
+                        function(guid) return (unitResourceDefinitions or {})[guid] end,physical,ledger.coopCommit.lateUnitChoices),require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningSkills").liveLateSources(
                             lock,gStates,gStates.turnNumber,getObjectFromGUID(playerPlayAreas[currentSeat]),physical))
             end
         end

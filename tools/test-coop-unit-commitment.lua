@@ -82,3 +82,26 @@ assert(late.commandAvailable({currentRound=2}, "cmd","v"))
 assert(not late.commandAvailable({currentRound=2,unitSpentCommandTokens={round=2,tokens={cmd=true}}},"cmd","v"))
 assert(not late.commandAvailable({currentRound=2,unitSpentCommandTokens={round=2,owners={cmd="other"}}},"cmd","v"))
 print("New committed Unit activation proof passed")
+
+-- Paid choices override free ones, and an invalid physical payment does
+-- not fall back to an apparently legal unpowered attack.
+local function paidRules() return {{attack=2},{attackFire=4,manaCost="Red"},{rangedIce=3,manaCost="Blue"}} end
+local function red() return {Red=1} end
+local powered=late.lateSources(lock,layout,paidRules,ready,commandAllowed,{v=1},red,true)
+assert(powered.v.ability==2 and powered.v.source.resources.attackFire==4)
+local function gold() return {Gold=1} end
+assert(late.lateSources(lock,layout,paidRules,ready,commandAllowed,{v=3},gold,true).v.ability==3)
+assert(late.lateSources(lock,layout,paidRules,ready,commandAllowed,{v=3},gold,false).v.ability==1)
+assert(not late.lateSources(lock,layout,paidRules,ready,commandAllowed,nil,function() return nil end,true).v)
+local function mixed() return {{attack=2},{block=4,manaCost="Red"}} end
+assert(not late.lateSources(lock,layout,mixed,ready,commandAllowed,nil,red,true).v)
+local physical={footprint=function(o) return o.area end,overlaps=function(a,b) return math.abs(a.x-b.x)<a.halfX+b.halfX end,
+    manaColor=function(o) return o.color end,readyForXZ=function(o) return not o.moving end}
+local mat={units={{guid="v",unit={area={x=0,z=0,halfX=1,halfZ=1}}}}}
+local token={guid="die",type="Dice",color="Red",area={x=0,z=0,halfX=0.2,halfZ=0.2}}
+assert(late.observeLateMana({},2,mat,{token},physical).v.Red==1)
+assert(not late.observeLateMana({manaMirror={die="real"}},2,mat,{token},physical).v)
+assert(not late.observeLateMana({coopAssaultDice={"die"}},2,mat,{token},physical).v)
+local second={guid="other",type="Dice",color="Blue",area=token.area}
+assert(not late.observeLateMana({},2,mat,{token,second},physical).v)
+print("Paid late Unit choice and physical mana proof passed")

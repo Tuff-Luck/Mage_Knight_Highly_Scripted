@@ -124,7 +124,7 @@ function M.consequences(plan,results,units)
 end
 -- Previously activated, surviving independent offensive Units. This is
 -- read-only evidence, not a new activation or permission to reuse a Unit.
-function M.lateSources(lock,layout,definitions,ready,commandAllowed,choices)
+function M.lateSources(lock,layout,definitions,ready,commandAllowed,choices,manaForUnit,day)
     local out={}
     local units=lock and lock.coopUnits
     if not units or not layout then return out end
@@ -169,8 +169,8 @@ function M.lateSources(lock,layout,definitions,ready,commandAllowed,choices)
         end
     end
     -- A previously Ready Unit may now have its own command on its card.
-    -- Only ordinary unpaid offensive choices; the active calculator creates
-    -- the real activation and revalidates the selected printed ability.
+    -- Paid abilities take priority over free choices, as in production.
+    -- Only a verified single physical payment is supported in this slice.
     if commandAllowed then
         local targets={}
         for guid in pairs(destinations) do targets[#targets+1]=guid end
@@ -189,10 +189,19 @@ function M.lateSources(lock,layout,definitions,ready,commandAllowed,choices)
                 and targets[1] and commandAllowed(entry.commandGUID,guid) then
                 local abilities=definitions(guid)
                 local options,records={},{}
-                local valid=abilities~=nil and not abilities.multi
+                local counts=manaForUnit and manaForUnit(guid,entry) or nil
+                local valid=abilities~=nil and not abilities.multi and (not manaForUnit or counts~=nil)
+                local paid={}
                 for index,ability in ipairs(abilities or {}) do
-                    -- No alternative paid effect may override this preview.
-                    if ability.manaCost then valid=false break end
+                    if ability.manaCost then
+                        if not manaForUnit then valid=false break end
+                        if counts and payment.unitAbilityPaid(ability,counts,function() return day==true end,function() return day~=true end) then
+                            paid[index]=true
+                        end
+                    end
+                end
+                for index,ability in ipairs(abilities or {}) do
+                    local eligible=next(paid) and paid[index] or (not next(paid) and not ability.manaCost)
                     local numeric,family,total,pure={},nil,0,true
                     for key,value in pairs(ability) do
                         if fields[key] and type(value)=="number" and value>=0 then
@@ -201,9 +210,12 @@ function M.lateSources(lock,layout,definitions,ready,commandAllowed,choices)
                                 if not f or (family and family~=f) then pure=false
                                 else family=f total=total+value numeric[key]=value end
                             end
-                        elseif not display[key] then pure=false end
+                        elseif not display[key] and key~="manaCost" then pure=false end
                     end
-                    if pure and family and total>0 then
+                    -- A payable non-offensive/complex ability can override
+                    -- the preview; defer instead of hiding that conflict.
+                    if paid[index] and not (pure and family and total>0) then valid=false end
+                    if eligible and pure and family and total>0 then
                         records[index]={source={guid=guid,key=guid,kind="unit",activationIndex=1,
                             name=guid,resources=numeric,[family]=total},target=targets[1],
                             family=family,ability=index,commandGUID=entry.commandGUID,newActivation=true}
@@ -223,6 +235,73 @@ function M.lateSources(lock,layout,definitions,ready,commandAllowed,choices)
         end
     end
     return out
+end
+-- Observe only the two seat-local zones. Count an isolated, settled token
+-- centred on exactly one Unit; ambiguous or reserved overlap invalidates
+-- that Unit's proof, rather than treating it as an unpaid activation.
+function M.observeLateMana(state,seat,layout,objects,physical)
+    local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment")
+    local counts,invalid,seen,areas,cards={},{},{},{},{}
+    for _,entry in ipairs(layout and layout.units or {}) do
+        areas[entry.guid]=physical.footprint(entry.unit)
+        counts[entry.guid]={}
+    end
+    for _,obj in ipairs(objects or {}) do
+        if obj.type=="Card" and not areas[obj.guid] then cards[#cards+1]=physical.footprint(obj) end
+    end
+    for _,obj in ipairs(objects or {}) do
+        if not seen[obj.guid] then
+            seen[obj.guid]=true
+            local color=physical.manaColor(obj)
+            if color or obj.type=="Dice" then
+                local footprint=physical.footprint(obj)
+                local owners={}
+                for guid,area in pairs(areas) do
+                    if physical.overlaps(footprint,area) then owners[#owners+1]=guid end
+                end
+                if #owners>0 then
+                    local owner=owners[1]
+                    local area=areas[owner]
+                    local ambiguous=#owners~=1 or math.abs(footprint.x-area.x)>=area.halfX
+                        or math.abs(footprint.z-area.z)>=area.halfZ
+                    for _,card in ipairs(cards) do
+                        if physical.overlaps(footprint,card) then ambiguous=true break end
+                    end
+                    local claim=(state.manaClaimHeldDice or {})[obj.guid]
+                    local available=color and physical.readyForXZ(obj)
+                        and not policy.reserved(state,obj.guid) and not policy.heldForReturn(state,obj.guid)
+                        and not (claim and claim.round==state.currentRound)
+                        and (obj.type~="Dice" or policy.sourcePaymentReady(state,seat,obj.guid))
+                    if ambiguous or not available or next(counts[owner]) then
+                        for _,guid in ipairs(owners) do invalid[guid]=true end
+                    else counts[owner][color]=1 end
+                end
+            end
+        end
+    end
+    for guid in pairs(invalid) do counts[guid]=nil end
+    return counts
+end
+function M.liveLateSources(lock,state,seat,layout,definitions,physical,choices)
+    if not layout then return {} end
+    local objects,seen={},{}
+    for _,zones in ipairs({playerUnitAreas or {},playerPlayAreas or {}}) do
+        local zone=zones[seat] and getObjectFromGUID(zones[seat])
+        if not zone then return {} end
+        for _,obj in ipairs(zone.getObjects()) do
+            if not seen[obj.guid] and physical.zoneFootprintContainsXZ(obj,zone) then
+                seen[obj.guid]=true objects[#objects+1]=obj
+            end
+        end
+    end
+    local counts=M.observeLateMana(state,seat,layout,objects,physical)
+    local day=state.dayRound==true
+    for _,hero in ipairs(turnOrder or {}) do
+        if hero.seatPos==seat and (hero.avatarLocation=="dungeon" or hero.avatarLocation=="tomb") then day=false end
+    end
+    return M.lateSources(lock,layout,definitions,physical.readyForXZ,
+        function(token,guid) return M.commandAvailable(state,token,guid) end,choices,
+        function(guid) return counts[guid] end,day)
 end
 function M.lateChoiceRows(records)
     local rows={}

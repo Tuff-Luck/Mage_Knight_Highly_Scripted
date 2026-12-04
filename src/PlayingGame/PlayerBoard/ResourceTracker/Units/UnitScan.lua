@@ -115,11 +115,8 @@ function M.process(context)
             and not ledger.coopCommit.lateTargetsImported and storage.activeSeat(gStates,turnOrder)==seatPos
             and storage.validCoopReceipt(gStates,turnOrder,ledger) then
             local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
-            committedUnitSources=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
-                ledger.phaseLock,unitState,function(guid) return unitResourceDefinitions[guid] end,physical.readyForXZ,
-                function(token,guid)
-                    return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
-                end,ledger.coopCommit.lateUnitChoices)
+            committedUnitSources=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").liveLateSources(
+                ledger.phaseLock,gStates,seatPos,unitState,function(guid) return unitResourceDefinitions[guid] end,physical,ledger.coopCommit.lateUnitChoices)
         end
     end
     local selectedUnitAttacks={}
