@@ -28,6 +28,11 @@ deps.deal=function(seat,allocations,onCard,onDone,guard)
     onCard("a:1","discard","w3")
     onDone(true)
 end
+assert(M.canOffer(state,order,3,plan,phase),"Verified draft may expose Give Wounds")
+assert(not M.canOffer(state,order,1,plan,phase),"Wrong seat cannot expose Give Wounds")
+phase.coopEffectObjects={unsupported=true}
+assert(not M.canOffer(state,order,3,plan,phase),"Unsupported effect remains draft only")
+phase.coopEffectObjects=nil
 assert(not M.start(state,order,3,"Blue",read,deps))
 assert(M.start(state,order,3,"Red",read,deps))
 assert(busy and dealt==0 and storage.peek(state,3)==nil)
@@ -40,6 +45,7 @@ assert(receipt.applied["a:1"].discard==1 and receipt.coopCommit.delivered.w3.des
 settled(true)
 assert(success and not busy and closed==1 and receipt.coopCommit.status=="complete")
 assert(storage.peek(state,1)==active)
+assert(not M.canOffer(state,order,3,plan,phase),"Committed receipt cannot offer a second Give Wounds")
 assert(not M.start(state,order,3,"Red",read,deps))
 storage.clearSeat(state,3)
 assert(M.start(state,order,3,"Red",read,deps))

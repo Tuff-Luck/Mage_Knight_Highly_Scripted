@@ -1,6 +1,6 @@
 -- Bounded delivery path: ordinary hero/Poison and verified Unit wounds.
 -- The caller owns authorization, fresh observation and the rewind service.
--- Not connected to a public UI until the end-to-end preflight is validated.
+-- The experimental live UI uses this same preflight; manual probes cannot commit.
 local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
 local consequences=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConsequences")
 local fingerprint=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint
@@ -52,6 +52,14 @@ local function prepare(state,order,seat,read)
     if total==0 and #units==0 and not effects.handDiscard and effects.stagedDiscardCount==0 then return nil,"No supported wound delivery" end
     if not storage.validCoopReceipt(state,order,ledger) then return nil,"Assault receipt not verified" end
     return ledger
+end
+
+-- Inert display eligibility only: start() still performs fresh authorization,
+-- physical preflight and post-rewind revalidation.
+function M.canOffer(state,order,seat,plan,phase)
+    if not state or next(state.coopWoundQuarantine or {}) or storage.peek(state,seat) then return false end
+    local candidate=prepare(state,order,seat,function() return plan,phase end)
+    return candidate~=nil
 end
 
 function M.start(state,order,seat,color,read,deps)

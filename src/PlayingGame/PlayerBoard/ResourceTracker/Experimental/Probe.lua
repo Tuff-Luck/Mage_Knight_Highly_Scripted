@@ -16,6 +16,8 @@ local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.Planni
 local coopWounds=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopWoundPlan")
 local coopBaseline=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundBaseline")
 local woundStorage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+local delivery=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopWoundDelivery")
+local fingerprint=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint
 local scheduler=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ReadScheduler")
 local choices=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.ChoiceControls")
 local movement=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningMove")
@@ -77,6 +79,15 @@ local function coopIndex(context)
         or type(resourceCardsCoopPlanningIndex)~="function" then return nil end
     return resourceCardsCoopPlanningIndex(context.seat,context.color)
 end
+local function committedReceipt(context)
+    if not context.live or not context.offturn then return nil end
+    local ledger=woundStorage.peek(gStates,context.seat)
+    local quarantined=gStates and gStates.coopWoundQuarantine and gStates.coopWoundQuarantine[tostring(context.seat)]
+    if quarantined then return "rewind" end
+    if ledger and ledger.coopCommit then
+        return ledger.coopCommit.status=="complete" and "complete" or "rewind"
+    end
+end
 local function readBasic(context)
     if context.basicRead~=true or not context.expanded or (context.live and not context.visible) then return false end
     context.coopIndex=coopIndex(context)
@@ -88,6 +99,22 @@ local function readBasic(context)
     context.coopProductionReason=nil
     context.coopOtherWounds=nil
     context.coopBaselineReason=nil
+    context.coopCommitReady=false
+    context.coopCommitStatus=committedReceipt(context)
+    if context.coopCommitStatus then
+        -- Do not re-read spent mana or wounded Units as a fresh draft.
+        -- Keep saved planning preferences for production handover.
+        context.phaseCandidate=nil
+        context.combatPreview={locked=true,lockInvalid=true,coopLocked=true,
+            text=context.coopCommitStatus=="complete" and "Wounds committed. Attack adjustments resume on your active turn."
+                or "Incomplete cooperative damage receipt. Use Rewind Time."}
+        context.lastRead=nil
+        context.move=0
+        clearPlanningObjects(context)
+        publishVisuals(context)
+        panels.render(UI,context)
+        return true
+    end
     if context.coopIndex then
         local count,detail=coopBaseline.observe(gStates,turnOrder,context.coopIndex,coopBaseline.liveDeps(),
             woundStorage.peek(gStates,context.seat))
@@ -380,6 +407,9 @@ local function readBasic(context)
                 .."read="..result.recognized.." skipped="..result.unsupported)
         end
     end
+    context.coopCommitReady=context.coopIndex~=nil and context.phaseLock~=nil
+        and context.coopProductionPhase~=nil and phase.check(context.phaseLock,context.phaseCandidate)
+        and delivery.canOffer(gStates,turnOrder,context.seat,context.coopWoundPlan,context.coopProductionPhase)
     publishVisuals(context)
     panels.render(UI,context)
     syncObjectControls(context)
@@ -392,6 +422,7 @@ local function refreshBasic(context)
     if ok then return result end
     context.coopScope=nil
     context.coopScopeReason="Read failed"
+    context.coopCommitReady=false
     context.coopWoundPlan=nil
     context.coopWoundReason="Read failed"
     context.coopProductionPhase=nil
@@ -739,11 +770,12 @@ function resourceTrackerExperimentStatus()
                     hand=context.coopWoundPlan.hand,discard=context.coopWoundPlan.discard,
                     units=context.coopWoundPlan.units,knockout=context.coopWoundPlan.knockout,
                     paralyse=context.coopWoundPlan.paralyse,complete=context.coopWoundPlan.complete,
-                    reason=context.coopWoundPlan.reason,physicalCommitEnabled=false} or nil,
+                    reason=context.coopWoundPlan.reason,physicalCommitEnabled=context.coopCommitReady==true and not context.coopCommitPending} or nil,
             coopWoundReason=context and context.coopWoundReason or nil,
             coopProductionReady=context and context.coopIndex~=nil and context.coopIndex==coopIndex(context)
                 and context.coopProductionPhase~=nil and phase.check(context.phaseLock,context.phaseCandidate) or false,
             coopProductionReason=context and context.coopProductionReason or nil,
+            coopCommitStatus=context and committedReceipt(context) or nil,
             coopOtherWounds=context and context.coopIndex~=nil and context.coopIndex==coopIndex(context)
                 and context.coopOtherWounds or nil,
             coopBaselineReason=context and context.coopBaselineReason or nil,
@@ -806,7 +838,8 @@ function resourceTrackerExperimentObjectClicked(player,button,id)
     if not player or (button~="-1" and button~="-2") then return end
     local seat,guid,action=objectControls.parse(id)
     local context=seat and planningOwner(seat,player.color)
-    if not context or not context.planningControlObjects or not context.planningControlObjects[guid] then return end
+    if not context or context.coopCommitPending or committedReceipt(context)
+        or not context.planningControlObjects or not context.planningControlObjects[guid] then return end
     if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
     if not refreshBasic(context) or not context.planningControlObjects[guid] then return end
     if action=="options" then
@@ -840,7 +873,8 @@ end
 function resourceTrackerExperimentEnemyClicked(obj,color,alt)
     if not liveMode or not obj then return end
     for seat,context in pairs(contexts or {}) do
-        if context.color==color and context.planningEnemyObjects and context.planningEnemyObjects[obj.guid]
+        if not context.coopCommitPending and not committedReceipt(context)
+            and context.color==color and context.planningEnemyObjects and context.planningEnemyObjects[obj.guid]
             and planningOwner(seat,color)==context then
             if context.pendingRead then scheduler.cancel(context) refreshBasic(context) return end
             if refreshBasic(context) and context.planningEnemyObjects[obj.guid]
@@ -867,8 +901,41 @@ function resourceTrackerExperimentViewClick(player,button,id)
     local seat=tonumber(id:match("^MKMultiLive_(%d+)_ViewSwitch$"))
     local context=seat and contexts[seat]
     local entry=seat and liveEligible()[seat]
+    if context and context.coopCommitPending then return end
     if liveViews.toggle(context,entry,player.color,button) then
         resourceTrackerRefreshViewerVisibility()
+    end
+end
+
+local function giveCoopWounds(context,color)
+    if context.coopCommitPending or committedReceipt(context) or not context.coopCommitReady
+        or context.pendingRead or not planningOwner(context.seat,color) then return end
+    local displayedPlan=context.coopWoundPlan
+    local displayedPhase=context.coopProductionPhase
+    if not displayedPlan or not displayedPhase then return end
+    local signature=displayedPlan.signature
+    local snapshotSignature=fingerprint(displayedPhase)
+    local function readFresh()
+        if planningOwner(context.seat,color)~=context or coopIndex(context)==nil
+            or committedReceipt(context) then return nil end
+        if not refreshBasic(context) or not context.coopCommitReady then return nil end
+        if context.coopWoundPlan.signature~=signature
+            or fingerprint(context.coopProductionPhase)~=snapshotSignature then return nil end
+        return context.coopWoundPlan,context.coopProductionPhase
+    end
+    if not readFresh() then return end -- changed display: require a new click
+    context.coopCommitPending=true
+    context.openChoice=nil
+    context.pendingTarget=nil
+    panels.render(UI,context)
+    local started,reason=resourceCardsStartCoopWoundDelivery(context.seat,color,readFresh,function()
+        context.coopCommitPending=false
+        if contexts and contexts[context.seat]==context then refreshBasic(context) end
+    end)
+    if not started then
+        context.coopCommitPending=false
+        if reason then safeBroadcastToColor("Co-op Wounds: "..tostring(reason),color,warningColor) end
+        refreshBasic(context)
     end
 end
 
@@ -878,13 +945,18 @@ function resourceTrackerExperimentClick(player,button,id)
         local seat=type(id)=="string" and tonumber(id:match("^MKMultiLive_(%d+)_")) or nil
         local entry=seat and liveEligible()[seat]
         local owner=seat and contexts[seat]
-        if not entry or not owner or not entry.offturn or entry.color~=player.color or entry.hero~=owner.hero then return end
+        if not entry or not owner or not entry.offturn or entry.color~=player.color or entry.hero~=owner.hero or owner.coopCommitPending then return end
     end
     local context,action=panels.click(contexts,player.color,button,id)
     if context~=nil then
+        if action~=nil and (context.coopCommitPending or committedReceipt(context)) then return end
         if action=="phaseLock" then
             if context.phaseLock then
-                if button=="-2" then context.phaseLock=nil else return end
+                if button=="-2" then context.phaseLock=nil
+                elseif button=="-1" and context.live and context.phaseLock.coopScope then
+                    giveCoopWounds(context,player.color)
+                    return
+                else return end
             else
                 if button~="-1" or context.pendingRead~=nil then return end
                 local displayed=context.phaseCandidate
