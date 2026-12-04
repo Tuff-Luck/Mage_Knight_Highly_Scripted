@@ -477,6 +477,24 @@ function M.matchesLateDiscard(proof,guid,linked,discarded,hasDiscard)
         and linked==proof.discardGUID and discarded==guid
 end
 
+function M.matchesLateDiscardRecords(proof,guid,record,cost,usedMana)
+    if not proof or not proof.discardGUID or not record or not cost or record.complete~=true
+        or record.compositeAction or record.repeatLink or record.linkedSkill
+        or not M.matchesLateChoicePayment(proof,guid,record.powered,usedMana,
+            proof.mana and {[proof.mana.color]=true} or nil) then return false end
+    local found=false
+    for _,link in ipairs(record.links or {}) do
+        if link==proof.discardGUID and not found then found=true
+        elseif not proof.mana or link~=proof.mana.guid then return false end
+    end
+    if not found or #(cost.links or {})~=1 or cost.links[1]~=guid then return false end
+    for _,value in pairs(cost.resources or {}) do
+        if type(value)=="number" and value~=0 then return false end
+    end
+    for _,owner in pairs(usedMana or {}) do if owner==proof.discardGUID then return false end end
+    return true
+end
+
 function M.sameLatePayment(a,b)
     if a==nil or b==nil then return a==b end
     return a.guid==b.guid and a.color==b.color and a.kind==b.kind
