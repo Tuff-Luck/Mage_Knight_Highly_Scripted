@@ -25,6 +25,7 @@ function M.observe(state,context,counts,owners,day)
         local banners=(state.bannersByUnit or {})[entry.guid]
         proof.units[entry.guid]={ready=entry.ready==true,unwounded=entry.unwounded==true,
             woundCount=entry.woundCount or 0,attached=banners~=nil and next(banners)~=nil,
+            commandGUID=entry.commandGUID,commandSettled=entry.commandSettled==true,
             active=(context.unitActive or {})[entry.guid]==true,
             ability=(context.unitDisplayedChoices or {})[entry.guid],
             counts=copy((counts or {})[entry.guid])}
@@ -123,7 +124,7 @@ function M.consequences(plan,results,units)
 end
 -- Previously activated, surviving independent offensive Units. This is
 -- read-only evidence, not a new activation or permission to reuse a Unit.
-function M.lateSources(lock,layout,definitions,ready)
+function M.lateSources(lock,layout,definitions,ready,commandAllowed)
     local out={}
     local units=lock and lock.coopUnits
     if not units or not layout then return out end
@@ -167,6 +168,58 @@ function M.lateSources(lock,layout,definitions,ready)
             end
         end
     end
+    -- A previously Ready Unit may now have its own command on its card.
+    -- Only simple unpaid Units with a single ordinary offensive ability
+    -- are supported here; the active calculator creates the real activation.
+    if commandAllowed then
+        local targets={}
+        for guid in pairs(destinations) do targets[#targets+1]=guid end
+        table.sort(targets)
+        local pre=(units.proof or {}).units or {}
+        for guid,entry in pairs(live) do
+            local observed=pre[guid]
+            if not out[guid] and observed and observed.ready and observed.unwounded
+                and not observed.active and not observed.attached and observed.commandSettled
+                and observed.commandGUID and observed.commandGUID==entry.commandGUID
+                and entry.commandOnUnit and entry.commandSettled and entry.ready==false
+                and entry.unwounded==true and ready(entry.unit) and not injured[guid]
+                and not next((layout.bannersByUnit or {})[guid] or {})
+                and not (units.sources or {})[guid] and not (lock.objectKeys or {})[guid]
+                and not (lock.sourceKeys or {})[guid] and not (lock.spentRange or {})[guid]
+                and targets[1] and commandAllowed(entry.commandGUID,guid) then
+                local abilities=definitions(guid)
+                local selected,valid=nil,abilities~=nil and not abilities.multi
+                for index,ability in ipairs(abilities or {}) do
+                    -- No alternative paid effect may override this preview.
+                    if ability.manaCost then valid=false break end
+                    local numeric,family,total,pure={},nil,0,true
+                    for key,value in pairs(ability) do
+                        if fields[key] and type(value)=="number" and value>=0 then
+                            if value>0 then
+                                local f=key:match("^(attack)") or key:match("^(ranged)") or key:match("^(siege)")
+                                if not f or (family and family~=f) then pure=false
+                                else family=f total=total+value numeric[key]=value end
+                            end
+                        elseif not display[key] then pure=false end
+                    end
+                    if pure and family and total>0 then
+                        if selected then valid=false break end
+                        selected={source={guid=guid,key=guid,kind="unit",activationIndex=1,
+                            name=guid,resources=numeric,[family]=total},target=targets[1],
+                            family=family,ability=index,commandGUID=entry.commandGUID,newActivation=true}
+                    end
+                end
+                if valid and selected then out[guid]=selected end
+            end
+        end
+    end
     return out
+end
+-- Read existing round-scoped command ownership without mutating history.
+function M.commandAvailable(state,token,guid)
+    local spent=state and state.unitSpentCommandTokens
+    if not spent or spent.round~=(tonumber(state.currentRound) or 0) then return true end
+    return not (spent.tokens or {})[token]
+        and (not (spent.owners or {})[token] or spent.owners[token]==guid)
 end
 return M

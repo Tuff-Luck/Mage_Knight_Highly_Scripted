@@ -337,6 +337,16 @@ function unitLayoutResourceState(seatPos)
         local halfZ=size~=nil and (size.z or size[3])*0.46 or 1.5
         local cx,cz=center.x or center[1],center.z or center[3]
         local state={guid=unit.guid,unit=unit,ready=true,unwounded=true,woundCount=0}
+        -- Retain the native slot's actual command identity for a later
+        -- cooperative Ready -> activated observation.
+        local slot=layout.unitSlotByGuid[unit.guid]
+        local command=slot and layout.commands[slot]
+        if command then
+            state.commandGUID=command.guid
+            state.commandOnUnit=unitLayoutTokenOnUnit(command,unit)==true
+            state.commandSettled=(command.held_by_color==nil or command.held_by_color=="")
+                and not command.isSmoothMoving()
+        end
         for _,token in ipairs(commandTokens) do
             if math.abs(token.x-cx)<halfX and math.abs(token.z-cz)<halfZ then
                 state.ready=false

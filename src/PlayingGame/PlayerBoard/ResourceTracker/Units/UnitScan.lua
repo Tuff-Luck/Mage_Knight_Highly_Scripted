@@ -116,7 +116,10 @@ function M.process(context)
             and storage.validCoopReceipt(gStates,turnOrder,ledger) then
             local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
             committedUnitSources=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
-                ledger.phaseLock,unitState,function(guid) return unitResourceDefinitions[guid] end,physical.readyForXZ)
+                ledger.phaseLock,unitState,function(guid) return unitResourceDefinitions[guid] end,physical.readyForXZ,
+                function(token,guid)
+                    return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
+                end)
         end
     end
     local selectedUnitAttacks={}
@@ -166,7 +169,8 @@ function M.process(context)
                     end
                 end
                 local saved=committedUnitSources[unitGUID]
-                if saved and useIndex==1 and currentActivation==activation and unwounded then
+                if saved and useIndex==1 and currentActivation==activation and unwounded
+                    and (not saved.commandGUID or saved.commandGUID==activation.tokenGUID) then
                     -- Restore only the choice of an existing real activation.
                     require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHandoff").unitChoice(
                         {seat=seatPos,unitChoices={[unitGUID]=saved.ability}},unit,abilities,activation,counts,unitManaDecision)

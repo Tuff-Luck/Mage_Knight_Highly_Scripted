@@ -4462,7 +4462,10 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                         attackAssignmentsClearForObject(key,true)
                     end,require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
                         lock,unitLayoutResourceState(currentSeat),
-                        function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ))
+                        function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ,
+                        function(token,guid)
+                            return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
+                        end))
             end
         end
         entries=combatFrozenCopy(lock.entries) or entries

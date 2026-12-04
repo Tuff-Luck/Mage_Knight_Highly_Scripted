@@ -170,7 +170,10 @@ local function readBasic(context)
                 end
                 local lateUnits=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").lateSources(
                     ledger.phaseLock,unitLayoutResourceState(context.seat),
-                    function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ)
+                    function(guid) return (unitResourceDefinitions or {})[guid] end,physical.readyForXZ,
+                    function(token,guid)
+                        return require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.CoopUnitCommitment").commandAvailable(gStates,token,guid)
+                    end)
                 projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available,lateUnits)
                 rows=projection and projection.attackRows
                     or phase.committedAttackRows(ledger.phaseLock,ledger.coopCommit,scope,available)

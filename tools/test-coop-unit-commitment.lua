@@ -46,3 +46,27 @@ assert(not next(late.lateSources(lock,layout,definitions,ready)))
 lock.spentRange={}
 assert(not next(late.lateSources(lock,layout,function() return {{attack=3,manaCost="Red"}} end,ready)))
 print("Surviving committed Unit attack proof passed")
+
+-- Only a Ready pre-damage Unit with the same settled command may activate.
+lock.coopUnits.proof.units.v={ready=true,unwounded=true,active=false,commandGUID="cmd",commandSettled=true}
+layout.units[2]={guid="v",unit={},ready=false,unwounded=true,commandGUID="cmd",commandOnUnit=true,commandSettled=true}
+local function commandAllowed(token,guid) return token=="cmd" and guid=="v" end
+local function ordinary(guid) return guid=="v" and {{block=3},{attackFire=4}} or {{attack=3}} end
+result=late.lateSources(lock,layout,ordinary,ready,commandAllowed)
+assert(result.v and result.v.newActivation and result.v.ability==2 and result.v.source.attack==4)
+assert(result.v.source.resources.attackFire==4 and result.v.commandGUID=="cmd")
+assert(not late.lateSources(lock,layout,ordinary,ready,function() return false end).v)
+layout.units[2].commandGUID="other"
+assert(not late.lateSources(lock,layout,ordinary,ready,commandAllowed).v)
+layout.units[2].commandGUID="cmd"
+lock.coopUnits.proof.units.v.ready=false
+assert(not late.lateSources(lock,layout,ordinary,ready,commandAllowed).v)
+lock.coopUnits.proof.units.v.ready=true
+lock.coopUnits.consequences={{guid="v",wounds=1}}
+assert(not late.lateSources(lock,layout,ordinary,ready,commandAllowed).v)
+lock.coopUnits.consequences={}
+assert(not late.lateSources(lock,layout,function() return {{attack=2},{ranged=3}} end,ready,commandAllowed).v)
+assert(late.commandAvailable({currentRound=2}, "cmd","v"))
+assert(not late.commandAvailable({currentRound=2,unitSpentCommandTokens={round=2,tokens={cmd=true}}},"cmd","v"))
+assert(not late.commandAvailable({currentRound=2,unitSpentCommandTokens={round=2,owners={cmd="other"}}},"cmd","v"))
+print("New committed Unit activation proof passed")
