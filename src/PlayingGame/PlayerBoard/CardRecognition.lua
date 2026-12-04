@@ -4456,6 +4456,15 @@ local function refreshCombatEnemyPanel(monsters,calculated)
                                 or not policy.sameLatePayment(extra,proof.effectMana)
                                 or not policy.matchesLateSpellPayment(proof,guid,(seatScan.cards or {})[guid],
                                     seatScan.defenseManaPayments) then return false end
+                        elseif proof.boostGUID then
+                            local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+                            local source,mana=policy.observeLateBoost(gStates,currentSeat,obj,zone,
+                                zone and zone.getObjects() or {},physical,skillTokens,function(id) return gameCards[id] end)
+                            local record=(seatScan.cards or {})[guid]
+                            local support=(seatScan.cards or {})[proof.boostGUID]
+                            if source~=proof.boostGUID or not policy.sameLatePayment(mana,proof.boostMana)
+                                or not policy.matchesLateBoostRecords(proof,guid,record,support,
+                                    seatScan.defenseManaPayments) then return false end
                         elseif proof.discardGUID then
                             local policy=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
                             local data=gameCards[guid]
