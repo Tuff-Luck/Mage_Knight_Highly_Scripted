@@ -165,6 +165,52 @@ M.committedDestinations=require("PlayingGame.PlayerBoard.ResourceTracker.Experim
 -- New late cards must be absent from the original observation and
 -- independent. A fixed printed effect is read from the real catalogue,
 -- not inferred from a stale target preference.
+local function offensiveVector(effect)
+    if type(effect)~="table" then return nil end
+    local family,amount,resources=nil,0,{}
+    for key,value in pairs(effect) do
+        if key~="key" then
+            if type(key)~="string" or type(value)~="number" or value<0 or value%1~=0 then return nil end
+            local f=key:match("^(attack)") or key:match("^(ranged)") or key:match("^(siege)")
+            local suffix=f and key:sub(#f+1)
+            if not f or not ({[""]=true,Fire=true,Ice=true,ColdFire=true,Psychic=true})[suffix] then return nil end
+            if value>0 then
+                if family and family~=f then return nil end
+                family=f amount=amount+value resources[key]=value
+            end
+        end
+    end
+    if not family or amount<=0 then return nil end
+    return {family=family,resources=resources,amount=amount}
+end
+
+-- Only explicit keys or single-field choices have a stable production ID.
+local function offensiveChoices(choices)
+    local options,seen={},{}
+    for _,effect in ipairs(choices or {}) do
+        if type(effect)~="table" then return nil end
+        local key=effect.key
+        if key==nil then
+            for field in pairs(effect) do
+                if key~=nil then return nil end
+                key=field
+            end
+        end
+        if type(key)~="string" or not key:match("^[%w_]+$") or seen[key] then return nil end
+        seen[key]=true
+        local vector=offensiveVector(effect)
+        if vector then
+            local labels={}
+            for field in pairs(vector.resources) do labels[#labels+1]=field end
+            table.sort(labels)
+            vector.key=key
+            vector.label=table.concat(labels,"/").." "..vector.amount
+            options[#options+1]=vector
+        end
+    end
+    return options
+end
+
 function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
     if not lock or not receipt or receipt.status~="complete"
         or lock.coopLateNewAllowed~=true or type(lock.coopPreDamageObjects)~="table"
@@ -184,7 +230,8 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         -- A single ordinary casting token cannot activate a stronger Spell
         -- choice. Only fixed, independent normal effects are admitted here.
         if key~="normal" and key~="powered" and key~="normalChoices"
-            and not (spell and key=="poweredChoices")
+            and not (key=="poweredChoices")
+            and not (not spell and key=="normalPartial")
             and not (not spell and key=="blockedEnemyAttackBonus") then return nil end
     end
     local effect=rule.normal
@@ -205,7 +252,21 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         else
             effect=rule.powered
         end
-    elseif rule.normalChoices then return nil end
+    end
+    local choices=not spell and not mana and rule.normalChoices or nil
+    -- Powered choice support is deliberately deferred until its physical
+    -- payment can also be revalidated before production choice restoration.
+    if not spell and mana and rule.poweredChoices then return nil end
+    if choices and rule.blockedEnemyAttackBonus then return nil end
+    local options,selected
+    if choices then
+        options=offensiveChoices(choices)
+        if not options or #options==0 then return nil end
+        local wanted=(receipt.lateCardChoices or {})[guid]
+        selected=options[1]
+        for _,option in ipairs(options) do if option.key==wanted then selected=option break end end
+        effect=selected.resources
+    end
     if type(effect)~="table" then return nil end
     if rule.blockedEnemyAttackBonus then
         -- Older receipts have no independently verified blocked count.
@@ -214,20 +275,42 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day)
         effect=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.BlockedEnemyAttackBonus").apply(
             effect,rule.blockedEnemyAttackBonus,mana~=nil,lock.coopBlockedEnemies)
     end
-    local family,amount,resources=nil,0,{}
-    for key,value in pairs(effect) do
-        if type(key)~="string" or type(value)~="number" or value<0 or value%1~=0 then return nil end
-        local f=key:match("^(attack)") or key:match("^(ranged)") or key:match("^(siege)")
-        local suffix=f and key:sub(#f+1)
-        if not f or not ({[""]=true,Fire=true,Ice=true,ColdFire=true,Psychic=true})[suffix] then return nil end
-        if value>0 then
-            if family and family~=f then return nil end
-            family=f amount=amount+value resources[key]=value
+    local vector=offensiveVector(effect)
+    if not vector then return nil end
+    vector.posture="upright"
+    vector.name=name
+    vector.mana=mana and M.copy(mana) or nil
+    if selected then
+        vector.choice=selected.key
+        vector.options=options
+    end
+    return vector
+end
+
+function M.lateCardChoiceRows(proofs)
+    local rows={}
+    for guid,proof in pairs(proofs or {}) do
+        if proof.choice and #(proof.options or {})>1 then
+            rows[#rows+1]={guid=guid,kind="card",lateCard=true,selected=proof.choice,
+                options=M.copy(proof.options)}
         end
     end
-    if not family or amount<=0 then return nil end
-    return {family=family,posture="upright",name=name,
-        resources=resources,amount=amount,mana=mana and M.copy(mana) or nil}
+    table.sort(rows,function(a,b) return a.guid<b.guid end)
+    return rows
+end
+
+function M.selectLateCardChoice(receipt,row,key)
+    if not receipt or receipt.status~="complete" or not row or not row.lateCard then return false end
+    local proof=(receipt.lateAddedCards or {})[row.guid]
+    if not proof or not proof.choice then return false end
+    for _,option in ipairs(proof.options or {}) do
+        if option.key==key then
+            receipt.lateCardChoices=receipt.lateCardChoices or {}
+            receipt.lateCardChoices[row.guid]=key
+            return true
+        end
+    end
+    return false
 end
 -- A late payment is only a reversible observation, never a reservation.
 -- Reject dice still in Source transition and all committed/queued tokens.
