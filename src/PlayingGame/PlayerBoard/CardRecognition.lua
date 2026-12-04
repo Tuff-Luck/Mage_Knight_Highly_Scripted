@@ -6792,8 +6792,8 @@ local function renderSeat(seatPos)
             end
         end
     end
-    -- Restore independent normal late Deed choices only after the live
-    -- payment/link resolver confirms that they still use their normal side.
+    -- Restore independent late Deed choices only after the live payment
+    -- resolver confirms the same physical payment and printed side.
     do
         local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
         local ledger=storage.peek(gStates,seatPos)
@@ -6806,21 +6806,33 @@ local function renderSeat(seatPos)
             for _,obj in ipairs(cards) do
                 local guid=obj.guid
                 local proof=(receipt.lateAddedCards or {})[guid]
-                if proof and proof.choice and not proof.mana and not powered[guid]
+                if proof and policy.matchesLateChoicePayment(proof,guid,powered[guid],usedMana,powerManaColorsByCard[guid])
                     and not boostBy[guid] and not repeatByTarget[guid] and not discarded[guid]
                     and not skillLinksByTarget[guid] and not linkedCardBySource[guid]
                     and obj.is_face_down~=true and physical.readyForXZ(obj)
                     and cardPosture(obj)=="upright" and zone and physical.zoneFootprintContainsXZ(obj,zone) then
                     local isolated=true
                     local area=physical.footprint(obj)
+                    local mana=nil
                     for _,other in ipairs(objects) do
                         if other.guid~=guid and (other.type=="Card" or other.type=="Dice"
                             or physical.manaColor(other)~=nil or (skillTokens or {})[other.guid])
-                            and physical.overlaps(area,physical.footprint(other)) then isolated=false break end
+                            and physical.overlaps(area,physical.footprint(other)) then
+                            local saved=proof.mana
+                            if not saved or mana or other.guid~=saved.guid or other.type~=saved.kind
+                                or not physical.readyForXZ(other) or physical.manaColor(other)~=saved.color
+                                or not physical.zoneFootprintContainsXZ(other,zone)
+                                or not policy.lateManaAvailable(gStates,seatPos,other.guid,other.type) then
+                                isolated=false break
+                            end
+                            mana={guid=other.guid,kind=other.type,color=saved.color}
+                        end
                     end
+                    if proof.mana and not mana then isolated=false end
                     local data=gameCards[guid]
                     local rule=data and cardResourceDefinitions[data.resourceKey]
-                    local fresh=isolated and policy.newLateCard(ledger.phaseLock,receipt,guid,data,rule,"upright")
+                    local fresh=isolated and policy.newLateCard(ledger.phaseLock,receipt,guid,data,rule,"upright",
+                        mana,resourceCardsUsesDayMana())
                     if fresh and fresh.choice==proof.choice and fresh.family==proof.family
                         and fresh.amount==proof.amount then
                         local choice=selectedResourceByGUID[guid] or {}
