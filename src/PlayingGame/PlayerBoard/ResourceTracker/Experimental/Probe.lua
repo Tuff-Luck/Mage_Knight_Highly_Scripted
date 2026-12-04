@@ -105,7 +105,7 @@ local function readBasic(context)
         -- Do not recalculate committed damage from now-wounded Units. Offer
         -- only independently verified pre-existing late target preferences.
         context.phaseCandidate=nil
-        local rows={}
+        local rows,projection={},nil
         local ledger=woundStorage.peek(gStates,context.seat)
         if context.coopCommitStatus=="complete" and context.coopIndex
             and woundStorage.validCoopReceipt(gStates,turnOrder,ledger) then
@@ -118,12 +118,25 @@ local function readBasic(context)
                 local scope=participants.cityScope(gStates,turnOrder,context.coopIndex,enemies)
                 local onMat={}
                 for _,obj in ipairs(objects) do onMat[obj.guid]=obj end
-                rows=phase.committedAttackRows(ledger.phaseLock,ledger.coopCommit,scope,function(guid,proof)
+                local function available(guid,proof)
                     local obj=onMat[guid]
-                    return obj and obj.type=="Card" and not obj.is_face_down
-                        and physical.readyForXZ(obj) and physical.cardPosture(obj)==proof.posture
-                        and physical.zoneFootprintContainsXZ(obj,zone)
-                end)
+                    if not obj or obj.type~="Card" or obj.is_face_down
+                        or not physical.readyForXZ(obj) or physical.cardPosture(obj)~=proof.posture
+                        or not physical.zoneFootprintContainsXZ(obj,zone) then return false end
+                    -- Only the previously verified unpowered, independent
+                    -- card is counted. Overlapping cards/mana/Skills might
+                    -- change the resource vector; defer rather than guess.
+                    local footprint=physical.footprint(obj)
+                    for _,other in ipairs(objects) do
+                        if other.guid~=guid and (other.type=="Card" or other.type=="Dice"
+                            or physical.manaColor(other)~=nil or (skillTokens or {})[other.guid])
+                            and physical.overlaps(footprint,physical.footprint(other)) then return false end
+                    end
+                    return true
+                end
+                projection=combatRead.committedAttackPreview(ledger.phaseLock,ledger.coopCommit,scope,available)
+                rows=projection and projection.attackRows
+                    or phase.committedAttackRows(ledger.phaseLock,ledger.coopCommit,scope,available)
             end
         end
         context.combatDraft=context.combatDraft or {assignments={}}
@@ -132,13 +145,13 @@ local function readBasic(context)
             context.combatDraft.manualMelee=context.combatDraft.manualMelee or {}
             context.combatDraft.manualMelee[row.key]=row.family~="attack" or nil
         end
-        context.combatPreview={locked=true,lockInvalid=#rows==0,coopLocked=true,
+        context.combatPreview=projection or {locked=true,lockInvalid=#rows==0,coopLocked=true,
             multi=#rows>0,deferred=true,targetOnly=true,rows=rows,attackRows=rows,
-            targetLabel=phase.targetLabel(rows,context.combatDraft),
             text=context.coopCommitStatus=="complete" and (#rows>0
                 and "Wounds committed. Adjust verified attack targets; totals checked on your active turn."
                 or "Wounds committed. Further attack adjustments resume on your active turn.")
                 or "Incomplete cooperative damage receipt. Use Rewind Time."}
+        context.combatPreview.targetLabel=phase.targetLabel(rows,context.combatDraft)
         context.lastRead=nil
         context.move=0
         clearPlanningObjects(context)

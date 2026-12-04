@@ -161,7 +161,7 @@ function M.attackRows(preview)
 end
 -- Only target intent, not a new calculation: the production reader will
 -- revalidate the live resource and immunity/armour outcome at handover.
-function M.committedAttackRows(lock,receipt,scope,available)
+function M.committedAttackRows(lock,receipt,scope,available,includeSingle)
     local rows={}
     if not lock or not receipt or receipt.status~="complete" or not scope
         or not equal(scope,receipt.scope) or next(lock.joined or {}) then return rows end
@@ -183,7 +183,7 @@ function M.committedAttackRows(lock,receipt,scope,available)
                     if wanted==enemy then row.target=option end
                 end
             end
-            if #row.options>1 and row.target then rows[#rows+1]=row end
+            if (#row.options>1 or (includeSingle and #row.options==1)) and row.target then rows[#rows+1]=row end
         end
     end
     table.sort(rows,function(a,b) return a.key<b.key end)

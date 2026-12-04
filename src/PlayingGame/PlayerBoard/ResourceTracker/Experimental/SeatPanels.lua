@@ -291,6 +291,7 @@ local function renderLive(ui,context)
     local invalid=preview.lockInvalid==true
     local multi=preview.multi==true
     local targetActive=(mode and not locked) or (multi and not mode and not invalid)
+    if context.coopCommitStatus then targetActive=#(preview.attackRows or {})>0 end
     local controls=damage~=nil or multi or locked
     local enemies=not mode and not invalid and not preview.deferred and (preview.enemies or (preview.guid and {preview})) or {}
     local start=math.floor(((preview.focus or 1)-1)/6)*6
@@ -305,6 +306,7 @@ local function renderLive(ui,context)
                 Armour=e.armour,Range=e.range,EnemyAttack=e.rangeDefeat and "-" or e.printedAttacks,
                 Block=e.rangeDefeat and "-" or e.blockAmounts,Attack=e.rangeDefeat and "-" or e.attack,
                 Result=e.rangeDefeat and "R/S defeat" or e.summonPending and "Summon pending" or (e.attackSufficient and "Attack sufficient" or "Attack short")..(e.damage>0 and " / Dmg "..e.damage or "")}
+            if e.committedResult then values.Result=e.committedResult end
             if e.attackOnly then
                 values.Armour,values.Range,values.Attack="-","-","-"
                 values.Result=e.summonPending and "Summon pending" or e.damage>0 and ("Damage "..e.damage) or "Blocked"
@@ -317,7 +319,8 @@ local function renderLive(ui,context)
         end
     end
     local summary
-    if mode then summary=damage.text
+    if preview.committedSubtotal then summary=preview.text
+    elseif mode then summary=damage.text
     elseif invalid or preview.deferred then summary=preview.text
     else
         summary=context.coopScope and "Co-op assault: planning" or "Planning only"

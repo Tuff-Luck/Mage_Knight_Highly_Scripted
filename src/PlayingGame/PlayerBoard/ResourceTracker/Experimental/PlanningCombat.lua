@@ -42,6 +42,64 @@ local ordinary={green=true,grey=true,gray=true,brown=true,tan=true,yellow=true,v
 local perkKeys={armour=true,attack=true,boost=true,elemental=true,fortified=true,wallFortified=true,
     unfortified=true,pResist=true,fResist=true,iResist=true,mResist=true,swiftness=true,brutal=true,
     poison=true,paralyse=true,assassination=true,cumbersome=true,elusive=true,defend=true,vampiric=true}
+-- Receipt-backed, read-only melee projection. Use the production resistance
+-- arithmetic and frozen early-phase armour; never derive Damage again from
+-- the physical board. The bounded rows do not represent all possible late
+-- cards or Unit/Skill effects, so this is a verified subtotal, not a verdict.
+function M.committedAttackPreview(lock,receipt,scope,available)
+    local phase=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningPhase")
+    if not lock or not receipt or receipt.status~="complete" or not scope
+        or require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint(scope)
+            ~=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundConfirmation").decisionFingerprint(receipt.scope)
+        or next(lock.joined or {}) or type(lock.earlyGroups)~="table"
+        or type(lock.earlyEntries)~="table" or type(lock.rowBlock)~="table" then return nil end
+    local rows=phase.committedAttackRows(lock,receipt,scope,available,true)
+    local saved,allocated,editable={},{},{}
+    for _,source in ipairs(lock.sources or {}) do saved[source.key]=source end
+    for _,row in ipairs(rows) do
+        local source=saved[row.guid]
+        if source and source.kind=="card" and source.guid==row.guid
+            and (source[row.family] or 0)>0 then
+            local list=allocated[row.target.enemy] or {}
+            allocated[row.target.enemy]=list
+            -- Copy the exact committed resource vector; the calculator
+            -- applies resistance to the aggregate, not card by card.
+            list[#list+1]=phase.copy(source)
+            if #row.options>1 then editable[#editable+1]=row end
+        end
+    end
+    local bonuses=vampiricArmour.byOwner(lock.defenseOutcome,lock.damageResults)
+    local enemies={}
+    for _,group in ipairs(lock.earlyGroups) do
+        if #(group.members or {})~=1 or group.bossSpecial or not group.entry
+            or type(group.attackArmour)~="number" then return nil end
+        local index=group.members[1]
+        local entry=lock.earlyEntries[index]
+        local block=lock.rowBlock[index]
+        if not entry or not block or entry.attackOnly or entry.preview then return nil end
+        local dead=group.rangeDefeated==true or entry.rangeDead==true
+        local destroyed=group.destroyed==true or entry.destroyed==true
+        local armour=group.attackArmour
+        if not dead and not destroyed and not entry.removeAbilities
+            and defence.hasTrait(entry.data,entry.perks,"vampiric") then
+            armour=armour+(bonuses[entry.guid] or 0)
+        end
+        local sources=allocated[entry.guid] or {}
+        local total=not dead and not destroyed and defence.attackTotal({
+            {sources=sources,category="attack"},
+            {sources=sources,category="ranged"},
+            {sources=sources,category="siege"}},group.entry.data,group.entry.perks,"attack") or 0
+        enemies[#enemies+1]={guid=entry.guid,name=entry.name or entry.data.name or entry.guid,
+            armour=armour,range=group.rangeTotal or 0,rangeDefeat=dead,
+            printedAttacks="Locked",blockAmounts="Locked",damage=block.damage or 0,
+            attack=total,attackSufficient=false,
+            committedResult=dead and "R/S defeat" or destroyed and "Defeated (locked)"
+                or ("Verified "..total.."/"..armour)}
+    end
+    return {enemies=enemies,rows=rows,attackRows=editable,locked=true,coopLocked=true,
+        committedSubtotal=true,multi=#enemies>1 or #editable>0,
+        text="Wounds committed | Verified melee subtotal only; additional effects checked on active turn."}
+end
 function M.isEnemy(obj,catalog,bossLookup)
     local data=obj and catalog[obj.guid]
     if data~=nil then return data.name~="Ruin" end

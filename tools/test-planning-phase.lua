@@ -250,3 +250,32 @@ assert(#latePhase.committedAttackRows(lock,receipt,{seat=3},function() return tr
 receipt.status="applying"
 assert(#latePhase.committedAttackRows(lock,receipt,scope,function() return true end)==0)
 print("Committed late target intent checks passed")
+
+-- Committed projection: aggregate resisted attack before halving, preserve
+-- frozen Elusive/Vampiric armour, and never report a final combat verdict.
+local combat=require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningCombat")
+local scope2={seat=2,enemies={"a","b","dead"}}
+local receipt2={status="complete",scope=scope2,lateTargets={["card2#attack"]="a"}}
+local locked={joined={},objectKeys={},targets={card1="a",card2="b",shot="b"},
+    earlyEntries={{guid="a",name="Resistant",data={pResist=true,vampiric=true}},
+        {guid="b",name="Other",data={}},{guid="dead",name="Dead",data={},rangeDead=true}},
+    earlyGroups={{members={1},entry={data={pResist=true},perks={}},attackArmour=4,rangeTotal=0},
+        {members={2},entry={data={},perks={}},attackArmour=3,rangeTotal=0},
+        {members={3},entry={data={},perks={}},attackArmour=2,rangeTotal=2,rangeDefeated=true}},
+    rowBlock={{damage=3},{damage=0},{damage=0}},
+    defenseOutcome={{key="a:1",owner="a",type="P"}},
+    damageResults={["a:1"]={heroWounds=1,units={}}},
+    coopLateCards={card1={family="attack"},card2={family="attack"},shot={family="ranged"}},
+    sources={{guid="card1",key="card1",kind="card",attack=3,resources={attack=3}},
+        {guid="card2",key="card2",kind="card",attack=3,resources={attack=3}},
+        {guid="shot",key="shot",kind="card",ranged=3,resources={rangedFire=3}}}}
+local preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
+assert(preview.enemies[1].attack==3 and preview.enemies[1].armour==5,"Aggregate resistance and Vampiric armour")
+assert(preview.enemies[2].attack==3 and preview.enemies[3].rangeDefeat)
+assert(not preview.enemies[2].attackSufficient and preview.committedSubtotal)
+assert(#preview.attackRows==3 and locked.earlyGroups[1].attackArmour==4)
+preview=assert(combat.committedAttackPreview(locked,receipt2,scope2,function(guid) return guid~="card2" end))
+assert(preview.enemies[1].attack==1,"Unavailable physical source is excluded")
+locked.joined.b=true
+assert(not combat.committedAttackPreview(locked,receipt2,scope2,function() return true end))
+print("Committed melee subtotal projection passed")
