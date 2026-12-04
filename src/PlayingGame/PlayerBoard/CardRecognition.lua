@@ -4427,6 +4427,31 @@ local function refreshCombatEnemyPanel(monsters,calculated)
         end
     end
     if lock~=nil then
+        -- A cooperative commitment has a phase lock by design. Its saved
+        -- late targets are not an ordinary planning handoff, and must be
+        -- imported even when no private calculator context survived.
+        if calculated==true and seatScan~=nil then
+            local storage=require("PlayingGame.PlayerBoard.ResourceTracker.Combat.WoundLedger")
+            local ledger=storage.peek(gStates,currentSeat)
+            if ledger and ledger.coopCommit and ledger.phaseLock==lock
+                and not ledger.coopCommit.lateTargetsImported
+                and storage.activeSeat(gStates,turnOrder)==currentSeat
+                and storage.validCoopReceipt(gStates,turnOrder,ledger) then
+                local physical=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.PhysicalObjects")
+                require("PlayingGame.PlayerBoard.ResourceTracker.Experimental.PlanningHandoff").committedTargets(
+                    ledger,sources,entries,combatAssignmentState,function(guid,proof)
+                        local obj=getObjectFromGUID(guid)
+                        local zone=getObjectFromGUID(playerPlayAreas[currentSeat])
+                        return obj~=nil and obj.type=="Card" and not obj.is_face_down
+                            and physical.readyForXZ(obj) and physical.cardPosture(obj)==proof.posture
+                            and physical.zoneFootprintContainsXZ(obj,zone)
+                    end,function(source,target)
+                        return resourceCardsCombatTargetAcceptsSource(source.key,target,source)
+                    end,function(key)
+                        attackAssignmentsClearForObject(key,true)
+                    end)
+            end
+        end
         entries=combatFrozenCopy(lock.entries) or entries
         combatAssignmentJoined=combatFrozenCopy(lock.joined or {}) or {}
     end

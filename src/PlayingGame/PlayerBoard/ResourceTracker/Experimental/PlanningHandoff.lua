@@ -292,4 +292,67 @@ function M.targets(snapshot,sources,entries,state,joined,accepts)
     end
     for _,source in ipairs(sources) do phasePolicy.apply(source,state) end
 end
+-- Apply a committed participant's late target intent directly from the
+-- saved receipt, independently of the disposable private UI context.
+-- Call only on the first fresh active-seat production scan, before late
+-- sources are decorated with damagePhaseWound. Never modify the phase lock.
+function M.committedTargets(ledger,sources,entries,state,available,accepts,clearArrow)
+    local receipt=ledger and ledger.coopCommit
+    local lock=ledger and ledger.phaseLock
+    if not receipt or receipt.status~="complete" or receipt.lateTargetsImported
+        or not lock or next(lock.joined or {}) then return false end
+    local live,survivors,original,byKey,duplicate={},{},{},{},{}
+    for _,entry in ipairs(entries or {}) do
+        if not entry.preview and not entry.attackOnly and not entry.destroyed then live[entry.guid]=true end
+    end
+    for _,entry in ipairs(lock.earlyEntries or {}) do
+        if not entry.rangeDead and not entry.destroyed and not entry.attackOnly then survivors[entry.guid]=true end
+    end
+    for _,source in ipairs(lock.sources or {}) do original[source.key]=source end
+    for _,source in ipairs(sources or {}) do
+        if byKey[source.key] then duplicate[source.key]=true end
+        byKey[source.key]=source
+    end
+    local assigned={}
+    for _,enemy in ipairs(receipt.scope and receipt.scope.enemies or {}) do assigned[enemy]=true end
+    for guid,proof in pairs(lock.coopLateCards or {}) do
+        local family=proof.family
+        local key=guid.."#"..tostring(family)
+        local target=(receipt.lateTargets or {})[key] or (lock.targets or {})[guid]
+        local source,saved=byKey[guid],original[guid]
+        if target and assigned[target] and live[target] and survivors[target]
+            and not duplicate[guid] and source and saved
+            and source.guid==guid and source.kind=="card" and saved.guid==guid
+            and not (lock.objectKeys or {})[guid] and not (lock.sourceKeys or {})[guid]
+            and not (lock.coopUnavailableAttack or {})[guid]
+            and (family=="attack" or family=="ranged" or family=="siege")
+            and (tonumber(source[family]) or 0)>0 and source[family]==saved[family]
+            and available(guid,proof,source) and accepts(source,target)
+            and not state.explicit[guid] then
+            local same=true
+            for field,value in pairs(source.resources or {}) do
+                if value~=(saved.resources or {})[field] then same=false end
+            end
+            for field,value in pairs(saved.resources or {}) do
+                if value~=(source.resources or {})[field] then same=false end
+            end
+            for _,other in ipairs({"attack","ranged","siege","block","move","psychicInfluence"}) do
+                if other~=family and (tonumber(source[other]) or 0)>0 then same=false end
+            end
+            if same and (family=="attack" or phasePolicy.canReserve(source,family)) then
+                if clearArrow then clearArrow(guid) end
+                state.targets[guid]=target
+                state.explicit[guid]=true
+                if family~="attack" then
+                    state.rangeMelee=state.rangeMelee or {}
+                    state.rangeMelee[guid]={target=target,family=family}
+                    phasePolicy.apply(source,state)
+                end
+            end
+        end
+    end
+    -- Do not overwrite later active-player edits or repeat the import on reload.
+    receipt.lateTargetsImported=true
+    return true
+end
 return M

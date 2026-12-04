@@ -176,3 +176,31 @@ liveChoices={a={["spear#effect1"]=1}}
 M.restoreEffectSlots(snapshot,liveEntry,liveChoices,inspect)
 assert(liveChoices.a["spear#effect1"]==1)
 print("Enemy-effect handover and production attack-slot revalidation passed")
+
+-- Production receipt import must work with no private context and preserve
+-- frozen targets, reject changed sources and never overwrite subsequent edits.
+local committed={coopCommit={status="complete",scope={enemies={"a","b","dead"}},
+    lateTargets={["card#attack"]="b",["ranged#ranged"]="b",["frozen#attack"]="b",["changed#attack"]="b",["deadcard#attack"]="dead"}},
+    phaseLock={joined={},sourceKeys={frozen=true},objectKeys={frozen=true},targets={card="a",ranged="a",frozen="a",changed="a",deadcard="a"},
+        earlyEntries={{guid="a"},{guid="b"},{guid="dead",rangeDead=true}},
+        coopLateCards={card={family="attack"},ranged={family="ranged"},frozen={family="attack"},changed={family="attack"},deadcard={family="attack"}},
+        sources={}}}
+local function simple(guid,family,n)
+    return {key=guid,guid=guid,kind="card",[family]=n,resources={[family]=n}}
+end
+local liveSources={simple("card","attack",3),simple("ranged","ranged",2),
+    simple("frozen","attack",2),simple("changed","attack",4),simple("deadcard","attack",1)}
+committed.phaseLock.sources={simple("card","attack",3),simple("ranged","ranged",2),simple("frozen","attack",2),simple("changed","attack",2),simple("deadcard","attack",1)}
+local targetState={targets={frozen="a"},explicit={}}
+local cleared={}
+local function yes() return true end
+assert(M.committedTargets(committed,liveSources,{{guid="a"},{guid="b"},{guid="dead"}},targetState,yes,yes,function(key) cleared[key]=true end))
+assert(targetState.targets.card=="b" and targetState.targets.ranged=="b")
+assert(targetState.rangeMelee.ranged.target=="b" and liveSources[2].planningMeleeOnly)
+assert(targetState.targets.frozen=="a" and not targetState.targets.changed and not targetState.targets.deadcard)
+assert(cleared.card and cleared.ranged and not cleared.frozen)
+assert(committed.phaseLock.targets.card=="a" and committed.coopCommit.lateTargetsImported)
+targetState.targets.card="a"
+assert(not M.committedTargets(committed,liveSources,{{guid="a"},{guid="b"}},targetState,yes,yes))
+assert(targetState.targets.card=="a","Do not replay committed target over active edit")
+print("Committed attack target production import passed")

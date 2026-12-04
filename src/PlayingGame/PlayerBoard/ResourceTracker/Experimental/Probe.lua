@@ -822,17 +822,9 @@ function resourceTrackerExperimentBeforeTurnHandoff(nextSeat)
     local current=turnOrder and turnOrder[gStates.turnNumber]
     if current and current.seatPos==nextSeat then return nil end
     local context=contexts[nextSeat]
-    -- Restore saved late preferences even if the private panel was hidden
-    -- or its runtime context was rebuilt after loading.
+    -- Committed late preferences are imported directly from the saved
+    -- wound receipt by production, not via this disposable planning context.
     local snapshot=handoff.capture(context,gStates)
-    local receipt=woundStorage.peek(gStates,nextSeat)
-    if snapshot and receipt and receipt.coopCommit and receipt.coopCommit.status=="complete"
-        and woundStorage.validCoopReceipt(gStates,turnOrder,receipt) then
-        for key,enemy in pairs(receipt.coopCommit.lateTargets or {}) do
-            snapshot.assignments[key]=enemy.."#attack"
-            if key:match("#ranged$") or key:match("#siege$") then snapshot.manualMelee[key]=true end
-        end
-    end
     if context then clearPlanningObjects(context) scheduler.cancel(context) end
     -- A completed active turn must not seed that hero's next planning draft.
     local outgoing=current and contexts[current.seatPos]
