@@ -690,7 +690,26 @@ local rewardClaimDelayWait=nil
 local function combatPreEndTurnRecoveryTryFinish(recovery)
 	if recovery==nil or gStates.combatPreEndTurnRecovery~=recovery then return end
 	if recovery.rewardBoundaryDone==true and recovery.avatarDropDone==true and recovery.stateRefreshDone==true and recovery.skillCleanupDone==true and recovery.unitCleanupDone==true then
+		if recovery.cleanupFailure or recovery.playAreaInFlight then return end
+		if recovery.coop and recovery.playAreaDone~=true then return end
 		gStates.combatPreEndTurnRecovery=nil
+		-- Publish handoff only when every cleanup owner has finished, including
+		-- recovery after a save whose state refresh was already complete.
+		if recovery.coop and gStates.coopAssaultPhase=="combat"
+			and gStates.preEndTurn==true and gStates.turnNumber==recovery.player then
+			gStates.coopCombatHandoffReady=true
+			mainUIUpdate("Co-op combat handoff ready")
+			local completed=recovery.player
+			safeWaitFrames("Combat",function()
+				if gStates.coopAssaultPhase=="combat" and gStates.preEndTurn==true
+					and gStates.turnNumber==completed and gStates.coopCombatHandoffReady==true
+					and gStates.combatPreEndTurnRecovery==nil
+					and gStates.endGameAchieved=="false" and gStates.tacticShown==false then
+					local color=positionToColor(completed)
+					endTurn(Player[color] or {color=color},"-1","CoopCombatComplete")
+				end
+			end,2)
+		end
 	end
 end
 
@@ -721,6 +740,8 @@ local function combatScheduleRewardBoundary(cleanupPlayer,coopCombatCleanup,reco
 				return recovery~=nil and gStates.combatPreEndTurnRecovery==recovery and
 					recovery.avatarDropDone==true and recovery.stateRefreshDone==true and
 					recovery.skillCleanupDone==true and recovery.unitCleanupDone==true
+					and not recovery.cleanupFailure and not recovery.playAreaInFlight
+					and (not recovery.coop or recovery.playAreaDone==true)
 			end)
 		end
 		--Preserve the existing five-second Dragon level timeout independently of cleanup.
@@ -1030,19 +1051,6 @@ end
 
 local function combatSchedulePreEndTurnStateRefresh(player,cleanupPlayer,state,tokenWait,recovery)
 	if recovery~=nil and recovery.stateRefreshDone==true then return end
-	local handoffScheduled=false
-	local function finishCoopCombatHandoff()
-		if gStates.coopAssaultPhase~="combat" or gStates.preEndTurn~=true or gStates.turnNumber~=cleanupPlayer then return end
-		gStates.coopCombatHandoffReady=true
-		mainUIUpdate("Co-op combat handoff ready")
-		if handoffScheduled==true then return end
-		handoffScheduled=true
-		safeWaitFrames("Combat",function()
-			if gStates.coopAssaultPhase=="combat" and gStates.preEndTurn==true and gStates.turnNumber==cleanupPlayer and gStates.coopCombatHandoffReady==true then
-				endTurn(player,"-1","CoopCombatComplete")
-			end
-		end,2)
-	end
 	local stateRefreshFinished=false
 	local function finishStateRefresh()
 		if stateRefreshFinished==true then return end
@@ -1056,9 +1064,6 @@ local function combatSchedulePreEndTurnStateRefresh(player,cleanupPlayer,state,t
 			recovery.stateRefreshDone=true
 			combatPreEndTurnRecoveryTryFinish(recovery)
 		end
-		--Combat Complete is the only confirmation during the combat stage. Once cleanup reaches this
-		--boundary, expose a safe manual fallback and also attempt the normal automatic handoff.
-		if gStates.endGameAchieved=="false" and gStates.tacticShown==false and gStates.coopAssaultPhase=="combat" then finishCoopCombatHandoff() end
 	end
 	safeWaitFrames("Combat",function()
 		safeWaitCondition("Combat",finishStateRefresh,function() return combatReturningObjectsSettled(state) end,2,finishStateRefresh)
@@ -1141,16 +1146,20 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 		gStates.turnForfeited=true
 		--Goblin Warrens is resolved by the normal monster-cleanup result below. Fresh Goblins begin
 		--face up, so checking them here would incorrectly count an untouched/failed fight as success.
-		local queue={}
-		for _,playAreaObj in pairs(playerCombatObjects(turnOrder[cleanupPlayer].seatPos)) do
-			if playAreaObj.type~="Deck" then queue[#queue+1]=playAreaObj.guid end
+		local queue=recovery and recovery.coop and recovery.playAreaQueue or nil
+		if queue==nil then
+			queue={}
+			for _,playAreaObj in pairs(playerCombatObjects(turnOrder[cleanupPlayer].seatPos)) do
+				if playAreaObj.type~="Deck" then queue[#queue+1]=playAreaObj.guid end
+			end
+			if recovery and recovery.coop then recovery.playAreaQueue=queue end
 		end
-		local tokenWait=playAreaCleanup.schedule(queue,function(cleanupObjectGUID)
+		local function processObject(cleanupObjectGUID)
 			if not require("PlayingGame.PlayerBoard.ResourceTracker.Combat.CoopManaCommitment").cleanupAllowed(gStates,turnOrder[cleanupPlayer].seatPos,cleanupObjectGUID) then return end
 			if recovery~=nil then
 				recovery.processedObjects=recovery.processedObjects or {}
 				if recovery.processedObjects[cleanupObjectGUID]==true then return end
-				recovery.processedObjects[cleanupObjectGUID]=true
+				if not recovery.coop then recovery.processedObjects[cleanupObjectGUID]=true end
 			end
 			--Returning an airborne Dragon head restores its real image with reload(), which invalidates
 			--the old TTS Object userdata for all four captured head objects. Identify them by GUID before
@@ -1281,16 +1290,47 @@ local function combatSchedulePreEndTurnCleanup(player,cleanupPlayer,coopCombatRe
 			if site==nil or not (site.cleanedSkills or {})[cleanupObjectGUID] then
 				playAreaCleanup.skill(playAreaObj,cleanupPlayer)
 			end
-		end)
-		safeWaitFrames("Combat",function()
-			playAreaCleanup.finish(scope)
-			tokenRefill()
-		end,tokenWait+1)
-
-		combatSchedulePreEndTurnAvatarDrop(cleanupPlayer,tokenRaised,avatarPos,avatarModel,state,tokenWait,recovery)
-		combatSchedulePreEndTurnStateRefresh(player,cleanupPlayer,state,tokenWait,recovery)
-		combatSchedulePreEndTurnSkillCleanup(cleanupPlayer,tokenWait,recovery)
-		combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
+		end
+		local function finishRemaining(tokenWait)
+			combatSchedulePreEndTurnAvatarDrop(cleanupPlayer,tokenRaised,avatarPos,avatarModel,state,tokenWait,recovery)
+			combatSchedulePreEndTurnStateRefresh(player,cleanupPlayer,state,tokenWait,recovery)
+			combatSchedulePreEndTurnSkillCleanup(cleanupPlayer,tokenWait,recovery)
+			combatCleanupPreEndTurnUnitArea(cleanupPlayer,recovery)
+		end
+		if recovery and recovery.coop then
+			if recovery.playAreaDone then
+				playAreaCleanup.finish(scope)
+				finishRemaining(0)
+				return
+			end
+			playAreaCleanup.schedule(queue,function(guid)
+				if recovery.processedObjects[guid] then return end
+				recovery.playAreaInFlight=guid
+				processObject(guid)
+				recovery.processedObjects[guid]=true
+				recovery.playAreaInFlight=nil
+			end,function(ok,problem)
+				playAreaCleanup.finish(scope)
+				if not ok then
+					recovery.cleanupFailure=tostring(problem or "Interrupted cleanup")
+					safeBroadcastToColor("Cooperative cleanup failed. Use Rewind Time.",player.color,warningColor)
+					return
+				end
+				tokenRefill()
+				recovery.playAreaDone=true
+				finishRemaining(0)
+			end,function()
+				return gStates.combatPreEndTurnRecovery==recovery and gStates.preEndTurn==true
+					and gStates.turnNumber==cleanupPlayer and not recovery.cleanupFailure
+			end)
+		else
+			local tokenWait=playAreaCleanup.schedule(queue,processObject)
+			safeWaitFrames("Combat",function()
+				playAreaCleanup.finish(scope)
+				tokenRefill()
+			end,tokenWait+1)
+			finishRemaining(tokenWait)
+		end
 	end
 
 	if next(pendingSettle or {})==nil then
@@ -1316,6 +1356,15 @@ function combatRecoverPreEndTurn()
 	local recovery=gStates~=nil and gStates.combatPreEndTurnRecovery or nil
 	if recovery==nil or gStates.preEndTurn~=true then return false end
 	local cleanupPlayer=tonumber(recovery.player)
+	if recovery.coop and (recovery.cleanupFailure or recovery.playAreaInFlight
+		or cleanupPlayer~=gStates.turnNumber or gStates.coopAssaultPhase~="combat"
+		or (recovery.playAreaDone~=true and recovery.playAreaQueue==nil and next(recovery.processedObjects or {}))) then
+		recovery.cleanupFailure=recovery.cleanupFailure or "Ambiguous cooperative cleanup recovery"
+		gStates.coopCombatHandoffReady=false
+		setUIButtonEnabled("EndTurnButton",false)
+		setUIButtonEnabled("EndTurnButtonAlt",false)
+		return false
+	end
 	if cleanupPlayer==nil or turnOrder[cleanupPlayer]==nil then gStates.combatPreEndTurnRecovery=nil return false end
 	recovery.processedObjects=recovery.processedObjects or {}
 	local coopCombatCleanup=recovery.coop==true and gStates.coopAssaultPhase=="combat"
@@ -1328,7 +1377,13 @@ function combatRecoverPreEndTurn()
 		gStates.coopCombatHandoffReady=false
 		setUIButtonEnabled("EndTurnButton",false)
 		setUIButtonEnabled("EndTurnButtonAlt",false)
+		if not coopCombatReward then
+			recovery.cleanupFailure="Missing cooperative reward entry"
+			return false
+		end
 	end
+	combatPreEndTurnRecoveryTryFinish(recovery)
+	if gStates.combatPreEndTurnRecovery~=recovery then return true end
 	if recovery.rewardBoundaryDone~=true then combatScheduleRewardBoundary(cleanupPlayer,coopCombatCleanup,recovery) end
 	local avatarModel=recovery.avatarModelGUID~=nil and getObjectFromGUID(recovery.avatarModelGUID) or nil
 	if avatarModel==nil and (recovery.tokenRaised or 0)>0 then avatarModel=mageKnightAvatarObject(cleanupPlayer,false) end

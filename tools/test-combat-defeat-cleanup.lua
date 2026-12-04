@@ -136,4 +136,34 @@ assert(read("src/PlayingGame/Scenarios/ApocalypseDragon.lua"):find(
     "combatBossPartialRewardEligible(obj.guid)",1,true),
     "Dragon head partial level reduction must remain eligible")
 
+-- The production completion boundary must publish a handoff only after
+-- all cleanup owners finish, even if state refresh was completed before reload.
+local finish=assert(load(slice("local function combatPreEndTurnRecoveryTryFinish(recovery)",
+    "local function combatScheduleRewardBoundary").."\nreturn combatPreEndTurnRecoveryTryFinish",
+    "cooperative recovery completion","t",env))()
+local callbacks,handed={},0
+env.mainUIUpdate=function() end
+env.safeWaitFrames=function(_,cb) callbacks[#callbacks+1]=cb end
+env.positionToColor=function() return "White" end
+env.Player={}
+env.endTurn=function() handed=handed+1 end
+local recovery={player=1,coop=true,avatarDropDone=true,stateRefreshDone=true,
+    skillCleanupDone=true,unitCleanupDone=true,rewardBoundaryDone=true}
+env.gStates={combatPreEndTurnRecovery=recovery,coopAssaultPhase="combat",preEndTurn=true,
+    turnNumber=1,endGameAchieved="false",tacticShown=false}
+finish(recovery)
+equal(env.gStates.coopCombatHandoffReady,nil,"Incomplete play queue blocks handoff")
+recovery.playAreaDone=true
+recovery.playAreaInFlight="die"
+finish(recovery)
+equal(env.gStates.coopCombatHandoffReady,nil,"Interrupted object blocks handoff")
+recovery.playAreaInFlight=nil
+finish(recovery)
+equal(env.gStates.combatPreEndTurnRecovery,nil,"Completed receipt retired")
+equal(env.gStates.coopCombatHandoffReady,true,"Recovered state refresh publishes handoff")
+equal(#callbacks,1,"Exactly one handoff scheduled")
+finish(recovery)
+equal(#callbacks,1,"Repeated completion is idempotent")
+callbacks[1]()
+equal(handed,1,"Recovered handoff advances once")
 print("Combat verdict-based cleanup regression checks passed")

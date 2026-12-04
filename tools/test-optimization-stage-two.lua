@@ -162,8 +162,8 @@ assert(events:find("unitLayoutCommandDropped(dropped_object)",1,true),
 -- locking rolling or newly spawning dice. Overlapping arrivals share the lock.
 do
     local manaSource=read("src/PlayingGame/Components/ManaSource.lua")
-    local protection=extract(manaSource,"local sourceArrivalLocks={}",
-        "\nscheduleReturnedSourceMirror=function")
+    package.path="src/?.lua;"..package.path
+    local protection=manaSource
     local objects,zoneDice,arrivalFrames,arrivalWaits={},{},{},{}
     local function makeDie(guid,resting,locked,spawning)
         local obj={guid=guid,type="Dice",resting=resting,spawning=spawning}
@@ -180,6 +180,7 @@ do
     held.held_by_color="Blue"
     local zone={getObjects=function() return zoneDice end}
     local arrivalEnv={
+        gStates={},Wait={stop=function() end},safeWaitTime=function() return 100 end,
         GUID={zone={mana="source"}},
         getObjectFromGUID=function(guid) return guid=="source" and zone or objects[guid] end,
         safeWaitFrames=function(_,callback,delay)
