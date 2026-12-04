@@ -211,7 +211,7 @@ local function offensiveChoices(choices)
     return options
 end
 
-function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana)
+function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana,effectMana)
     if not lock or not receipt or receipt.status~="complete"
         or lock.coopLateNewAllowed~=true or type(lock.coopPreDamageObjects)~="table"
         or lock.coopPreDamageObjects[guid] or (lock.objectKeys or {})[guid]
@@ -219,29 +219,48 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana)
         or not data then return nil end
     local name=type(data.name)=="table" and data.name[1] or data.name or guid
     if posture=="sideways" then
-        if mana or blackMana or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
+        if mana or blackMana or effectMana or not ({Starting=true,["Advanced Action"]=true,Spell=true,Artifact=true})[data.cardType] then return nil end
         return {family="attack",posture="sideways",name=name,resources={attack=1},amount=1}
     end
     local spell=data.cardType=="Spell"
     if (posture and posture~="upright") or data.resourceTracked==false or data.resourceAlwaysNeutral
         or (not spell and data.cardType~="Starting" and data.cardType~="Advanced Action")
         or type(rule)~="table" then return nil end
+    local special=spell and data.resourceKey=="spellManaBolt" and rule.effectManaChoice
     for key in pairs(rule) do
         -- Only fixed, independent Spell effects are admitted here; choices
         -- and conditional effects require their own payment/effect policy.
         if key~="normal" and key~="powered" and key~="normalChoices"
             and not (key=="poweredChoices")
+            and not (special and key=="effectManaChoice")
             and not (not spell and key=="normalPartial")
             and not (not spell and key=="normalTrackerNeutral")
             and not (not spell and key=="blockedEnemyAttackBonus") then return nil end
     end
     local effect=rule.normal
-    if spell and (not mana or rule.normalChoices or (blackMana and rule.poweredChoices)) then return nil end
+    if spell and (not mana or (not special and (rule.normalChoices or (blackMana and rule.poweredChoices)))) then return nil end
+    if effectMana and not special then return nil end
+    if special and not effectMana then return nil end
     if blackMana and (not spell or day~=false or blackMana.color~="Black"
         or not blackMana.guid or blackMana.guid==mana.guid
         or (blackMana.kind~="Dice" and blackMana.kind~="Figurine")) then return nil end
     if not spell and not mana and rule.normalTrackerNeutral then return nil end
-    if mana then
+    local allowed,anyColor
+    if special then
+        -- Mana Bolt: two basic tokens, plus a distinct Black token for
+        -- Thunderbolt. Let production enumerate the legal role assignments.
+        local payments={mana,effectMana}
+        if blackMana then payments[3]=blackMana end
+        local seen={}
+        for _,token in ipairs(payments) do
+            if not token.guid or seen[token.guid] or (token.kind~="Dice" and token.kind~="Figurine")
+                or not ({Red=true,Blue=true,White=true,Green=true,Gold=day==true,Black=day==false})[token.color] then return nil end
+            seen[token.guid]=true
+        end
+        if mana.color=="Black" or effectMana.color=="Black" then return nil end
+        local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
+        allowed,anyColor=payment.effectManaPossibilities(special,payments,blackMana~=nil,day==true,day==false)
+    elseif mana then
         if not ({Red=true,Blue=true,White=true,Green=true,Gold=true})[mana.color] then return nil end
         local payment=require("PlayingGame.PlayerBoard.ResourceTracker.Scanning.ManaPayments")
         local matched=false
@@ -262,14 +281,23 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana)
         end
     end
     local choices
-    if not spell then
+    if special then
+        if blackMana then choices=rule.poweredChoices else choices=rule.normalChoices end
+        if type(choices)~="table" then return nil end
+    elseif not spell then
         if mana then choices=rule.poweredChoices else choices=rule.normalChoices end
     end
     if choices and rule.blockedEnemyAttackBonus then return nil end
     local options,selected
     if choices then
         options=offensiveChoices(choices)
-        if not options or #options==0 then return nil end
+        if not options then return nil end
+        if special and not anyColor then
+            local legal={}
+            for _,option in ipairs(options) do if allowed[option.key] then legal[#legal+1]=option end end
+            options=legal
+        end
+        if #options==0 then return nil end
         local wanted=(receipt.lateCardChoices or {})[guid]
         selected=options[1]
         for _,option in ipairs(options) do if option.key==wanted then selected=option break end end
@@ -291,6 +319,7 @@ function M.newLateCard(lock,receipt,guid,data,rule,posture,mana,day,blackMana)
     if spell then
         vector.spell=true
         vector.blackMana=blackMana and M.copy(blackMana) or nil
+        vector.effectMana=effectMana and M.copy(effectMana) or nil
     end
     if selected then
         vector.choice=selected.key
@@ -302,7 +331,7 @@ end
 -- Match the exact single direct payment that production actually assigned.
 -- A powered flag alone could be supplied by a Skill, link or virtual mana.
 function M.matchesLateChoicePayment(proof,guid,powered,usedMana,powerColors)
-    if not proof or not proof.choice then return false end
+    if not proof or not proof.choice or proof.spell then return false end
     local mana=proof.mana
     if (powered==true)~=(mana~=nil) then return false end
     local count=0
@@ -327,6 +356,10 @@ function M.matchesLateSpellPayment(proof,guid,record,usedMana)
     if proof.blackMana then
         if expected[proof.blackMana.guid] then return false end
         expected[proof.blackMana.guid]=true
+    end
+    if proof.effectMana then
+        if expected[proof.effectMana.guid] then return false end
+        expected[proof.effectMana.guid]=true
     end
     for token,owner in pairs(usedMana or {}) do
         if owner==guid then
@@ -374,12 +407,12 @@ end
 -- Shared settled-card payment observation for private preview and handover.
 -- A Spell may have one casting token and one Black token, in either order.
 -- Everything else retains the original one-token independent-card limit.
-function M.observeLateCardPayment(state,seat,obj,zone,objects,posture,spell,physical,skills)
+function M.observeLateCardPayment(state,seat,obj,zone,objects,posture,spell,physical,skills,special)
     if not obj or not zone or obj.type~="Card" or obj.is_face_down
         or not physical.readyForXZ(obj) or physical.cardPosture(obj)~=posture
         or not physical.zoneFootprintContainsXZ(obj,zone) then return false end
     local footprint=physical.footprint(obj)
-    local mana,black=nil,nil
+    local mana,black,extra=nil,nil,nil
     for _,other in ipairs(objects or {}) do
         if other.guid~=obj.guid and (other.type=="Card" or other.type=="Dice"
             or physical.manaColor(other)~=nil or (skills or {})[other.guid])
@@ -397,13 +430,22 @@ function M.observeLateCardPayment(state,seat,obj,zone,objects,posture,spell,phys
                 if black then return false end
                 black=token
             else
-                if mana then return false end
-                mana=token
+                if mana then
+                    if not special or extra then return false end
+                    extra=token
+                else mana=token end
             end
         end
     end
     if black and not mana then return false end
-    return true,mana,black
+    -- Canonical ordering is only identity storage; roles are enumerated.
+    if extra and extra.guid<mana.guid then mana,extra=extra,mana end
+    return true,mana,black,extra
+end
+
+function M.sameLatePayment(a,b)
+    if a==nil or b==nil then return a==b end
+    return a.guid==b.guid and a.color==b.color and a.kind==b.kind
 end
 
 function M.committedLateProofs(lock,receipt)
